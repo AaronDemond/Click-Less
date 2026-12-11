@@ -975,7 +975,7 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
         app_name=self.apps[self.training_app].name
         score=self.training_score
         self.training_app=None; self.training_last=None; self.training_category=None
-        self.trainer.cancel(); self.observer.practice_prompt=None; self.observer.sequence_listening=False; self.reminder.hide()
+        self.trainer.cancel(); self.observer.sequence_listening=False; self.reminder.hide()
         self.train_button.setText("Train")
         self.status.setText(f"Training ended · {score} successful shortcuts")
         QMessageBox.information(self,"Training complete",f"{reason}\n\n{app_name}: {score} successful shortcut{'s' if score != 1 else ''}.")
@@ -1007,13 +1007,13 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
         now=time.monotonic()
         prompt=Prompt(shortcut,foreground.executable,now,now+self.training_seconds)
         self.trainer.pending=prompt; self.trainer.sequence_buffer=""
+        self.observer.interception.arm(prompt)
         self.observer.sequence_listening=bool(shortcut.keys and shortcut.keys[0]==-1)
         self.reminder.present(prompt,target.name,hard_mode=self.training_hard)
         self.reminder.heading.setText(f"Training{' · Hard mode' if self.training_hard else ''} · {self.training_score} successful")
 
     def tick(self):
         self.observer.sequence_listening = bool(self.trainer.pending and self.trainer.pending.shortcut.keys[0] == -1)
-        self.observer.practice_prompt = self.trainer.pending if not self.training_app else None
         foreground=self.observer.foreground()
         if self.observer.recording and (not foreground or foreground.pid!=os.getpid()):
             self.stop_capture(); self.error.setText("Recording stopped after switching applications.")
@@ -1022,7 +1022,7 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
             return
         prompt=self.trainer.tick(foreground,self.shortcuts,self.apps)
         if prompt:
-            self.observer.practice_prompt=prompt
+            self.observer.interception.arm(prompt)
             self.observer.sequence_listening = bool(prompt.shortcut.keys and prompt.shortcut.keys[0] == -1)
             self.reminder.present(prompt,self.apps[prompt.shortcut.app_id].name,visibility=self.practice_settings["visibility"])
         elif self.trainer.pending:
@@ -1034,7 +1034,7 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
         if self.training_app:
             self.finish_training("Training stopped")
             return
-        self.trainer.cancel(); self.observer.practice_prompt=None; self.observer.sequence_listening=False; self.reminder.hide()
+        self.trainer.cancel(); self.observer.sequence_listening=False; self.reminder.hide()
 
     def monitor_error(self,message):
         self.status.setText(message)

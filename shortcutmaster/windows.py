@@ -15,6 +15,7 @@ import threading
 import time
 from .storage import Application
 from .trainer import Foreground
+from .interception import PracticeInterception
 
 MODIFIERS = {16:16,160:16,161:16,17:17,162:17,163:17,18:18,164:18,165:18,91:91,92:91}
 KEY_NAMES = {8:"Backspace",9:"Tab",13:"Enter",16:"Shift",17:"Ctrl",18:"Alt",19:"Pause",20:"Caps Lock",
@@ -119,7 +120,7 @@ class WindowsObserver:
         self.targets = frozenset()
         self.recording = False
         self.sequence_listening = False
-        self.practice_prompt = None
+        self.interception = PracticeInterception()
         self.thread = None
         self.thread_id = 0
         self.ready = threading.Event()
@@ -230,26 +231,22 @@ class WindowsObserver:
                             mods = {base for physical,base in MODIFIERS.items()
                                     if self.user.GetAsyncKeyState(physical) & 0x8000}
                             keys = frozenset(mods | {vk})
+                            observed=time.monotonic()
+                            foreground=self.foreground()
+                            char=(self.typed_character(vk,event.scanCode,mods)
+                                  if self.sequence_listening or self.interception.needs_characters(observed) else "")
+                            blocked=(not self.recording and self.interception.intercept(keys,char,foreground,observed))
                             if self.recording:
                                 self.on_chord(tuple(sorted(keys)),self.foreground(),time.monotonic())
                             elif self.sequence_listening:
-                                char=self.typed_character(vk,event.scanCode,mods)
                                 # Negative sentinel encodes a translated character; an
                                 # invalid key resets the pending sequence.
                                 self.on_chord((-2-ord(char),) if char else (-2,),self.foreground(),time.monotonic())
                             elif keys in self.targets:
-                                foreground=self.foreground()
-                                observed=time.monotonic()
-                                prompt=self.practice_prompt
-                                if (prompt and observed < prompt.deadline and foreground and
-                                        foreground.pid != os.getpid() and
-                                        os.path.normcase(os.path.abspath(foreground.executable)) == os.path.normcase(os.path.abspath(prompt.executable)) and
-                                        keys == frozenset(prompt.shortcut.keys)):
-                                    suppressed.add(vk)
-                                    self.practice_prompt=None
-                                    self.on_chord(tuple(sorted(keys)),foreground,observed)
-                                    return 1
                                 self.on_chord(tuple(sorted(keys)),foreground,observed)
+                            if blocked:
+                                suppressed.add(vk)
+                                return 1
                     elif message in (0x101,0x105):
                         down.discard(vk)
                         if vk in suppressed:
