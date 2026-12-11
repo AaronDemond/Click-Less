@@ -9,6 +9,7 @@ __pycache__/
 *.sqlite3*
 app.lock
 ..gitignore.un~
+*.*~
 check.png
 compact-preview.png
 preview.png

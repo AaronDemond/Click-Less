@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBox
     QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QSizeGrip, QAbstractItemView,
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser)
 from .storage import Store, Shortcut, SYSTEM
-from .trainer import Trainer, Prompt, same_executable
+from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
 from .widgets import STYLE, ORANGE, icon, icon_button, KeyCaps, AppDelegate
 
@@ -71,20 +71,20 @@ class Reminder(QWidget):
         layout=QVBoxLayout(panel); layout.setContentsMargins(19,13,13,13); layout.setSpacing(6)
         top=QHBoxLayout(); layout.addLayout(top)
         logo=QLabel(); logo.setPixmap(icon("bolt",size=23).pixmap(23,23)); top.addWidget(logo)
-        self.heading=QLabel("A moment to practice"); self.heading.setStyleSheet("font-size:16px;color:#ffac38;font-weight:600;")
+        self.heading=QLabel("A moment to practice"); self.heading.setStyleSheet("font-size:12px;color:#ffac38;font-weight:600;")
         top.addWidget(self.heading); top.addStretch()
         close=icon_button("close","Dismiss reminder",size=16); close.setFocusPolicy(Qt.NoFocus)
         close.clicked.connect(self.dismissed); top.addWidget(close)
-        self.action=QLabel(); self.action.setTextFormat(Qt.PlainText); self.action.setStyleSheet("font-size:18px;"); layout.addWidget(self.action)
+        self.action=QLabel(); self.action.setTextFormat(Qt.PlainText); self.action.setStyleSheet("font-size:14px;"); layout.addWidget(self.action)
         self.caps=KeyCaps(); layout.addWidget(self.caps)
         self.hidden_hint=QLabel("Recall the shortcut from memory")
-        self.hidden_hint.setStyleSheet("font-size:15px;color:#aab5c4;")
+        self.hidden_hint.setStyleSheet("font-size:11px;color:#aab5c4;")
         self.hidden_hint.setMinimumHeight(38); self.hidden_hint.hide(); layout.addWidget(self.hidden_hint)
         self.reveal_button=QPushButton("Reveal shortcut · no point")
-        self.reveal_button.setFocusPolicy(Qt.NoFocus); self.reveal_button.setStyleSheet("font-size:13px;padding:3px;")
+        self.reveal_button.setFocusPolicy(Qt.NoFocus); self.reveal_button.setStyleSheet("font-size:10px;padding:3px;")
         self.reveal_button.clicked.connect(self.reveal); self.reveal_button.hide(); layout.addWidget(self.reveal_button)
         self.revealed=False; self.hidden_keys=()
-        self.footer=QLabel(); self.footer.setStyleSheet("font-size:13px;color:#aab5c4;"); layout.addWidget(self.footer)
+        self.footer=QLabel(); self.footer.setStyleSheet("font-size:10px;color:#aab5c4;"); layout.addWidget(self.footer)
         self.deadline=0
     def present(self,prompt,app_name,hard_mode=False,visibility="show"):
         self.deadline=prompt.deadline
@@ -136,6 +136,7 @@ class MainWindow(QWidget):
         self.apps={a.id:a for a in self.store.applications()}
         self.shortcuts=self.store.shortcuts()
         self.selected_app=SYSTEM
+        self.selected_apps={SYSTEM}
         self.editing_id=None
         self.editing_enabled=True
         self.loading_editor=False
@@ -212,6 +213,8 @@ class MainWindow(QWidget):
         left.addSpacing(7)
         self.app_list=QListWidget(); self.app_list.setItemDelegate(AppDelegate(self.app_list))
         self.app_list.setMouseTracking(True); self.app_list.setSpacing(0)
+        self.app_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.app_list.itemSelectionChanged.connect(self.app_selection_changed)
         self.app_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.app_list.installEventFilter(self)
         self.app_list.currentItemChanged.connect(self.select_app)
@@ -219,7 +222,7 @@ class MainWindow(QWidget):
         self.app_list.customContextMenuRequested.connect(self.app_context_menu)
         left.addWidget(self.app_list,1)
         self.add_app=QPushButton("＋  Browse for application")
-        self.add_app.setStyleSheet("font-size:13px;color:#aab5c4;padding:6px;border:none;background:transparent;")
+        self.add_app.setStyleSheet("font-size:10px;color:#aab5c4;padding:6px;border:none;background:transparent;")
         self.add_app.setToolTip("Add a portable or unlisted program by selecting its .exe file")
         self.add_app.clicked.connect(self.browse_app); left.addWidget(self.add_app)
 
@@ -250,7 +253,7 @@ class MainWindow(QWidget):
         self.table.itemClicked.connect(self.table_clicked)
         center.addWidget(self.table,1)
         self.empty=QLabel("Select an application, then click Add Shortcut.",self.table)
-        self.empty.setAlignment(Qt.AlignCenter); self.empty.setStyleSheet("color:#aab5c4;font-size:17px;")
+        self.empty.setAlignment(Qt.AlignCenter); self.empty.setStyleSheet("color:#aab5c4;font-size:13px;")
 
         self.right=QFrame(); self.right.setObjectName("panel"); body.addWidget(self.right)
         right=QVBoxLayout(self.right); right.setContentsMargins(24,24,18,20); right.setSpacing(0)
@@ -258,7 +261,7 @@ class MainWindow(QWidget):
         right.addSpacing(18); right.addWidget(line()); right.addSpacing(13)
         mode_row=QHBoxLayout(); mode_row.addWidget(QLabel("Press Shortcut")); mode_row.addStretch()
         self.shortcut_mode=QComboBox(); self.shortcut_mode.addItems(["Key combination", "Typed sequence"])
-        self.shortcut_mode.setStyleSheet("QComboBox { font-size:13px; padding:3px; min-height:22px; } QComboBox:focus { border:2px solid #ffad20; background:#51320d; }")
+        self.shortcut_mode.setStyleSheet("QComboBox { font-size:10px; padding:3px; min-height:22px; } QComboBox:focus { border:2px solid #ffad20; background:#51320d; }")
         self.shortcut_mode.installEventFilter(self)
         mode_row.addWidget(self.shortcut_mode); right.addLayout(mode_row); right.addSpacing(9)
         self.capture=KeyCaps(capture=True); self.capture.setFixedHeight(57)
@@ -302,13 +305,13 @@ class MainWindow(QWidget):
         frequency_row.addWidget(info); right.addLayout(frequency_row); right.addSpacing(9)
         self.frequency=QDoubleSpinBox(); self.frequency.setRange(0,100); self.frequency.setDecimals(0)
         self.frequency.setValue(75); self.frequency.setSingleStep(5)
-        percent=QLabel("%",self.frequency); percent.setStyleSheet("background:transparent;font-size:20px;")
+        percent=QLabel("%",self.frequency); percent.setStyleSheet("background:transparent;font-size:15px;")
         percent_layout=QHBoxLayout(self.frequency); percent_layout.setContentsMargins(0,0,13,0)
         percent_layout.addStretch(); percent_layout.addWidget(percent)
         percent.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.frequency.setToolTip("Relative selection weight for automatic practice. 0% excludes this shortcut.")
         right.addWidget(self.frequency); right.addSpacing(23)
-        self.mute=QCheckBox("Mute (disable from suggestions)"); self.mute.setStyleSheet("font-size:17px;")
+        self.mute=QCheckBox("Mute (disable from suggestions)"); self.mute.setStyleSheet("font-size:13px;")
         right.addWidget(self.mute)
         self.action.textChanged.connect(self.schedule_autosave)
         self.sequence_input.textChanged.connect(self.schedule_autosave)
@@ -321,7 +324,7 @@ class MainWindow(QWidget):
         right.addSpacing(12); right.addWidget(self.error); right.addStretch()
         footer=QHBoxLayout(); footer.setContentsMargins(20,0,5,0)
         self.status=QLabel("Check a shortcut to enable practice. New shortcuts are enabled automatically.")
-        self.status.setStyleSheet("font-size:11px;color:#7d8a94;"); footer.addWidget(self.status); footer.addStretch()
+        self.status.setStyleSheet("font-size:9px;color:#7d8a94;"); footer.addWidget(self.status); footer.addStretch()
         footer.addWidget(QSizeGrip(self))
         footer_widget=QWidget(); footer_widget.setFixedHeight(27); footer_widget.setLayout(footer); root.addWidget(footer_widget)
 
@@ -351,6 +354,7 @@ class MainWindow(QWidget):
                 if watched is self.search:
                     target=visible[-1] if backwards else visible[0]
                 elif (backwards and index<=0) or (not backwards and index==len(visible)-1):
+                    self.app_list.clearSelection()
                     self.search.setFocus(Qt.BacktabFocusReason if backwards else Qt.TabFocusReason)
                     return True
                 else:
@@ -412,6 +416,8 @@ class MainWindow(QWidget):
             self.app_list.addItem(item)
             if app.id==self.selected_app:
                 self.app_list.setCurrentItem(item)
+            if app.id in self.selected_apps:
+                item.setSelected(True)
             self.app_combo.addItem(self.app_icon(app.id),app.name,app.id)
         self.app_combo.setCurrentIndex(max(0,self.app_combo.findData(combo_id)))
         self.app_heading.setText(f'Applications <span style="color:#aab5c4;font-weight:400;">({len(self.apps)})</span>')
@@ -421,6 +427,24 @@ class MainWindow(QWidget):
     def filter_apps(self,text):
         for i in range(self.app_list.count()):
             item=self.app_list.item(i); item.setHidden(text.casefold() not in item.text().casefold())
+
+    def app_selection_changed(self):
+        selected={item.data(Qt.UserRole) for item in self.app_list.selectedItems()}
+        if not selected:
+            return
+        if SYSTEM in selected and len(selected)>1:
+            selected.remove(SYSTEM)
+            self.app_list.blockSignals(True)
+            for i in range(self.app_list.count()):
+                item=self.app_list.item(i)
+                if item.data(Qt.UserRole)==SYSTEM:
+                    item.setSelected(False)
+            self.app_list.blockSignals(False)
+        self.selected_apps=selected
+        self.trainer.app_filter=None if SYSTEM in selected else set(selected)
+        if self.trainer.pending and not self.training_app:
+            self.dismiss_reminder()
+        self.refresh_table()
 
     def select_app(self,current,previous):
         if current is None:
@@ -436,7 +460,7 @@ class MainWindow(QWidget):
     def refresh_table(self):
         self.table.clear(); self.rows={}
         # Like the reference, System Wide shows the grouped library. Other apps narrow it.
-        visible=[s for s in self.shortcuts if self.selected_app==SYSTEM or s.app_id==self.selected_app]
+        visible=[s for s in self.shortcuts if SYSTEM in self.selected_apps or s.app_id in self.selected_apps]
         grouped={}
         for s in visible:
             grouped.setdefault(s.app_id,[]).append(s)
@@ -444,20 +468,25 @@ class MainWindow(QWidget):
             app=self.apps[app_id]
             group=QTreeWidgetItem(self.table)
             group.setFirstColumnSpanned(True); group.setFlags(Qt.ItemIsEnabled)
-            group.setSizeHint(0,QSize(100,54))
+            group.setSizeHint(0,QSize(100,45))
             header=QFrame(); header.setObjectName("groupHeader"); header.setStyleSheet("QFrame#groupHeader {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1b2125,stop:1 #12171b);border-top:1px solid #41494f;border-radius:7px;}")
-            layout=QHBoxLayout(header); layout.setContentsMargins(12,0,10,0); layout.setSpacing(15)
-            arrow=icon_button("right" if app_id in self.collapsed else "down","Collapse or expand application",size=22)
-            arrow.clicked.connect(lambda checked=False,a=app_id:self.toggle_group(a)); layout.addWidget(arrow)
-            picture=QLabel(); picture.setPixmap(self.app_icon(app_id).pixmap(34,34)); layout.addWidget(picture)
+            layout=QHBoxLayout(header); layout.setContentsMargins(12,0,10,0); layout.setSpacing(0)
+            if SYSTEM in self.selected_apps or len(self.selected_apps)>1:
+                arrow=icon_button("right" if app_id in self.collapsed else "down","Collapse or expand application",size=22)
+                arrow.clicked.connect(lambda checked=False,a=app_id:self.toggle_group(a)); layout.addWidget(arrow)
+            else:
+                layout.addSpacing(36)
+            layout.addSpacing(34)
+            picture=QLabel(); picture.setPixmap(self.app_icon(app_id).pixmap(34,34)); picture.setFixedWidth(34); layout.addWidget(picture)
+            layout.addSpacing(15)
             name=QLabel(f'{app.name} <span style="color:#aab5c4;font-weight:400;">({len(shortcuts)})</span>')
-            name.setStyleSheet("font-size:23px;font-weight:600;"); layout.addWidget(name); layout.addStretch()
+            name.setStyleSheet("font-size:17px;font-weight:600;"); layout.addWidget(name); layout.addStretch()
             self.table.setItemWidget(group,0,header)
             for s in shortcuts:
-                row=QTreeWidgetItem(group); row.setData(0,Qt.UserRole,s.id); row.setSizeHint(0,QSize(100,43))
+                row=QTreeWidgetItem(group); row.setData(0,Qt.UserRole,s.id); row.setSizeHint(0,QSize(100,38))
                 row.setText(2,s.action); row.setToolTip(2,s.action)
                 for column in range(7):
-                    row.setSizeHint(column,QSize(1,43))
+                    row.setSizeHint(column,QSize(1,38))
                 row.setText(4,f"{s.uses:,}")
                 row.setTextAlignment(4,Qt.AlignLeft|Qt.AlignVCenter)
                 checkbox=QCheckBox(); checkbox.setChecked(s.enabled)
@@ -468,11 +497,8 @@ class MainWindow(QWidget):
                 self.table.setItemWidget(row,0,box)
                 caps=KeyCaps(s.keys); caps.setAttribute(Qt.WA_TransparentForMouseEvents)
                 self.table.setItemWidget(row,1,caps)
-                badgebox=QWidget(); badge_layout=QHBoxLayout(badgebox); badge_layout.setContentsMargins(0,4,3,4)
-                badge=QLabel(s.category); badge.setAlignment(Qt.AlignCenter); badge.setFixedHeight(29)
-                badge.setStyleSheet("font-size:16px;border:1px solid #858b90;border-radius:14px;padding:1px 13px;background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #33383b,stop:1 #171b1e);")
-                badge_layout.addWidget(badge,0,Qt.AlignLeft); badge_layout.addStretch()
-                badgebox.setAttribute(Qt.WA_TransparentForMouseEvents); self.table.setItemWidget(row,3,badgebox)
+                row.setText(3,s.category)
+                row.setToolTip(3,s.category)
                 edit=icon_button("pencil",f"Edit {s.action}",size=22)
                 edit.clicked.connect(lambda checked=False,sid=s.id:self.edit(sid)); self.table.setItemWidget(row,5,edit)
                 delete=icon_button("trash",f"Delete {s.action}",size=23)
@@ -481,11 +507,13 @@ class MainWindow(QWidget):
                 if s.muted:
                     row.setText(2,f"{s.action}  · muted")
                 self.rows[s.id]=row
-            group.setExpanded(app_id not in self.collapsed)
+            group.setExpanded((SYSTEM not in self.selected_apps and len(self.selected_apps)==1) or app_id not in self.collapsed)
         self.empty.setVisible(not visible)
         self.resize_columns()
         if self.editing_id in self.rows:
-            self.table.setCurrentItem(self.rows[self.editing_id])
+            row=self.rows[self.editing_id]
+            if row.parent() and row.parent().isExpanded():
+                self.table.setCurrentItem(row)
 
     def toggle_group(self,app_id):
         if app_id in self.collapsed:
@@ -717,8 +745,17 @@ class MainWindow(QWidget):
         self.refresh_apps(); self.refresh_table()
 
     def on_discovered(self,apps):
-        self.store.upsert_apps(apps)
+        remapped=self.store.merge_discovered_apps(apps)
+        self.selected_app=remapped.get(self.selected_app,self.selected_app)
+        self.selected_apps={remapped.get(x,x) for x in self.selected_apps}
+        if self.training_app:
+            self.training_app=remapped.get(self.training_app,self.training_app)
+        self.practice_settings=self.store.get_settings()
+        self.trainer.settings=self.practice_settings.copy()
+        self.trainer.app_filter=None if SYSTEM in self.selected_apps else set(self.selected_apps)
         self.apps={a.id:a for a in self.store.applications()}
+        self.shortcuts=self.store.shortcuts(); self.observer.configure(self.shortcuts)
+        self.icons.clear(); self.refresh_table()
         self.refresh_apps()
         self.status.setText(f"{len(self.apps)-1} applications found · Check a row to enable practice")
 
@@ -726,7 +763,7 @@ class MainWindow(QWidget):
         path,_=QFileDialog.getOpenFileName(self,"Choose an application","","Windows applications (*.exe)")
         if path:
             app=app_from_path(path)
-            self.store.upsert_apps([app]); self.apps[app.id]=app; self.selected_app=app.id
+            self.store.upsert_apps([app]); self.apps[app.id]=app; self.selected_app=app.id; self.selected_apps={app.id}; self.trainer.app_filter={app.id}
             self.refresh_apps(); self.refresh_table(); self.add_shortcut()
 
     def app_context_menu(self,point):
@@ -815,7 +852,7 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
             visibility.addItem(label,value)
         visibility.setCurrentIndex(max(0,visibility.findData(self.practice_settings["visibility"]))); layout.addWidget(visibility)
         note=QLabel("System Wide shortcuts apply within the selected applications. Shortcut frequency weights which eligible shortcut is chosen.")
-        note.setWordWrap(True); note.setStyleSheet("font-size:13px;color:#aab5c4;"); layout.addWidget(note)
+        note.setWordWrap(True); note.setStyleSheet("font-size:10px;color:#aab5c4;"); layout.addWidget(note)
         buttons=QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
         if selected is None:
@@ -833,7 +870,7 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
         self.status.setText("Automatic practice settings saved")
 
     def training_candidates(self, app_id, category=None):
-        return [s for s in self.shortcuts if s.app_id == app_id and s.enabled and not s.muted
+        return [s for s in self.shortcuts if (app_id == SYSTEM or s.app_id == app_id) and s.enabled and not s.muted
                 and (category is None or s.category.casefold() in category)]
 
     def choose_training(self):
@@ -958,8 +995,13 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
         if not foreground or foreground.pid == os.getpid() or not foreground.executable:
             return
         target=self.apps[self.training_app]
-        if self.training_app != SYSTEM and not same_executable(target.executable,foreground.executable):
+        if self.training_app != SYSTEM and not matches_application(target,foreground.executable):
             return
+        if self.training_app == SYSTEM:
+            candidates=[s for s in candidates if s.app_id==SYSTEM or
+                        (s.app_id in self.apps and matches_application(self.apps[s.app_id],foreground.executable))]
+            if not candidates:
+                return
         others=[s for s in candidates if s.id != self.training_last]
         shortcut=random.choice(others or candidates)
         now=time.monotonic()
@@ -1021,6 +1063,7 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
             self._closing=True
             self.timer.stop(); self.observer.stop(); self.reminder.close(); self.tray.hide(); self.store.close()
         event.accept()
+
 
 
 

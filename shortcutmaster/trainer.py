@@ -19,6 +19,10 @@ class Prompt:
     deadline: float
 
 
+def matches_application(app, executable):
+    return any(same_executable(path,executable) for path in (app.executable, *app.aliases))
+
+
 def same_executable(left, right):
     return bool(left and right) and os.path.normcase(os.path.abspath(left)) == os.path.normcase(os.path.abspath(right))
 
@@ -38,6 +42,7 @@ class Trainer:
         self.last_app = None
         self.paused = False
         self.sequence_buffer = ""
+        self.app_filter = None
         self.settings={"chance":0.5,"interval":5.0,"apps":None,"seconds":30,"visibility":"show"}
 
     def configure(self, settings):
@@ -50,7 +55,7 @@ class Trainer:
         if not shortcut.enabled or shortcut.muted or shortcut.frequency <= 0:
             return False
         app = applications.get(shortcut.app_id)
-        return shortcut.app_id == SYSTEM or bool(app and same_executable(app.executable, foreground.executable))
+        return shortcut.app_id == SYSTEM or bool(app and matches_application(app, foreground.executable))
 
     def cancel(self):
         self.pending = None
@@ -76,10 +81,14 @@ class Trainer:
             return None
         selected=self.settings.get("apps")
         if selected is not None and not any(a.id in selected and a.id != SYSTEM and
-                same_executable(a.executable,foreground.executable) for a in applications.values()):
+                matches_application(a,foreground.executable) for a in applications.values()):
+            return None
+        if self.app_filter is not None and not any(a.id in self.app_filter and
+                matches_application(a,foreground.executable) for a in applications.values()):
             return None
         candidates = [s for s in shortcuts if self.eligible(s, foreground, applications)
-                      and (selected is None or s.app_id == SYSTEM or s.app_id in selected)]
+                      and (selected is None or s.app_id == SYSTEM or s.app_id in selected)
+                      and (self.app_filter is None or s.app_id == SYSTEM or s.app_id in self.app_filter)]
         if not candidates or self.rng.random() >= self.settings["chance"]:
             return None
         shortcut=self.rng.choices(candidates,weights=[s.frequency for s in candidates],k=1)[0]

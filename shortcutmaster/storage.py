@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ class Application:
     name: str
     executable: str = ""
     icon_path: str = ""
+    aliases: tuple[str, ...] = ()
 
 @dataclass(frozen=True)
 class Shortcut:
@@ -46,6 +48,10 @@ class Store:
             CREATE TABLE IF NOT EXISTS applications (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, executable TEXT NOT NULL, icon_path TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS app_aliases (
+                app_id TEXT NOT NULL REFERENCES applications(id), executable TEXT NOT NULL COLLATE NOCASE,
+                PRIMARY KEY(app_id,executable)
+            );
             CREATE TABLE IF NOT EXISTS shortcuts (
                 id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES applications(id),
                 keys TEXT NOT NULL, action TEXT NOT NULL, category TEXT NOT NULL,
@@ -71,6 +77,54 @@ class Store:
             with self.db:
                 self.db.execute("INSERT INTO metadata VALUES('initialized','1')")
 
+    @staticmethod
+    def _related_apps(a, b):
+        if a.id == SYSTEM or b.id == SYSTEM or a.name.casefold().strip() != b.name.casefold().strip():
+            return False
+        pa, pb = Path(a.executable), Path(b.executable)
+        if not a.executable or not b.executable:
+            return False
+        if os.path.normcase(a.executable) == os.path.normcase(b.executable):
+            return True
+        # Only merge related executables in the same installation; matching
+        # names alone must not combine unrelated products or installations.
+        def install_dir(p):
+            parent=p.parent
+            return parent.parent if re.fullmatch(r"\d+(?:\.\d+){1,5}", parent.name) else parent
+        if os.path.normcase(str(install_dir(pa))) != os.path.normcase(str(install_dir(pb))):
+            return False
+        def stem(p):
+            return re.sub(r"[ _-]*(launcher|client)$", "", p.stem.casefold())
+        return stem(pa)==stem(pb)
+
+    def merge_discovered_apps(self, apps):
+        # Merge only when doing so cannot overwrite distinct shortcut records.
+        self.upsert_apps(apps)
+        existing=self.applications()
+        remapped={}
+        with self.db:
+            for i, a in enumerate(existing):
+                if a.id in remapped: continue
+                for b in existing[i+1:]:
+                    if b.id in remapped or not self._related_apps(a,b): continue
+                    conflict=self.db.execute("SELECT 1 FROM shortcuts x JOIN shortcuts y ON x.keys=y.keys WHERE x.app_id=? AND y.app_id=? LIMIT 1",(a.id,b.id)).fetchone()
+                    if conflict: continue
+                    paths=[b.executable]+[r[0] for r in self.db.execute("SELECT executable FROM app_aliases WHERE app_id=?",(b.id,))]
+                    self.db.executemany("INSERT OR IGNORE INTO app_aliases(app_id,executable) VALUES(?,?)",[(a.id,p) for p in paths if p])
+                    self.db.execute("UPDATE shortcuts SET app_id=? WHERE app_id=?",(a.id,b.id))
+                    self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) SELECT ?,name FROM categories WHERE app_id=?",(a.id,b.id))
+                    self.db.execute("DELETE FROM categories WHERE app_id=?",(b.id,))
+                    self.db.execute("DELETE FROM app_aliases WHERE app_id=?",(b.id,))
+                    self.db.execute("DELETE FROM applications WHERE id=?",(b.id,))
+                    remapped[b.id]=a.id
+            row=self.db.execute("SELECT value FROM metadata WHERE key='practice_settings'").fetchone()
+            if row:
+                settings=json.loads(row[0]); selected=settings.get('apps')
+                if selected is not None:
+                    settings['apps']=list(dict.fromkeys(remapped.get(x,x) for x in selected))
+                    self.db.execute("UPDATE metadata SET value=? WHERE key='practice_settings'",(json.dumps(settings),))
+        return remapped
+
     def upsert_apps(self, apps):
         with self.db:
             self.db.executemany('''INSERT INTO applications VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -78,8 +132,8 @@ class Store:
                 [(a.id,a.name,a.executable,a.icon_path) for a in apps])
 
     def applications(self):
-        return [Application(**dict(r)) for r in self.db.execute(
-            "SELECT * FROM applications ORDER BY CASE WHEN id='system' THEN 0 ELSE 1 END, name COLLATE NOCASE")]
+        rows=self.db.execute("SELECT * FROM applications ORDER BY CASE WHEN id='system' THEN 0 ELSE 1 END, name COLLATE NOCASE").fetchall()
+        return [Application(**dict(r), aliases=tuple(x[0] for x in self.db.execute("SELECT executable FROM app_aliases WHERE app_id=?",(r['id'],)))) for r in rows]
 
     def shortcuts(self):
         return [Shortcut(r['id'],r['app_id'],tuple(json.loads(r['keys'])),r['action'],r['category'],

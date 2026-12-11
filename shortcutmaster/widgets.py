@@ -80,6 +80,9 @@ class KeyCaps(QWidget):
             super().keyPressEvent(event)
     def focusInEvent(self,event):
         super().focusInEvent(event)
+        if self.capture and event.reason() in (Qt.TabFocusReason,Qt.BacktabFocusReason):
+            self.recording=True
+            self.clicked.emit()
         self.update()
     def focusOutEvent(self,event):
         super().focusOutEvent(event)
@@ -97,7 +100,7 @@ class KeyCaps(QWidget):
             painter.setPen(QColor(ORANGE if self.recording else "#a9b2bc"))
             painter.drawText(self.rect(),Qt.AlignCenter,"Press keys…" if self.recording else "Click to record shortcut")
             return
-        font = QFont("Segoe UI"); font.setPixelSize(20 if self.capture else 19)
+        font = QFont("Segoe UI"); font.setPixelSize(15 if self.capture else 14)
         painter.setFont(font)
         labels = key_labels(self.keys)
         sequence = self.keys and self.keys[0] == -1
@@ -135,7 +138,7 @@ class AppDelegate(QStyledItemDelegate):
             painter.fillRect(rect,QColor("#191f23"))
         app_icon = index.data(Qt.DecorationRole)
         if app_icon:
-            app_icon.paint(painter,rect.x()+14,rect.y()+10,30,30)
+            app_icon.paint(painter,rect.x()+14,rect.y()+5,30,30)
         painter.setFont(option.font)
         painter.setPen(QColor("#f2f3f5"))
         name = index.data(Qt.DisplayRole)
@@ -147,18 +150,18 @@ class AppDelegate(QStyledItemDelegate):
         painter.drawText(rect.adjusted(0,0,-12,0),Qt.AlignRight|Qt.AlignVCenter,count)
         painter.restore()
     def sizeHint(self,option,index):
-        return QSize(0,48)
+        return QSize(0,40)
 
 
 STYLE = '''
-QWidget { color: #f4f4f5; font-family: 'Segoe UI'; font-size: 20px; }
+QWidget { color: #f4f4f5; font-family: 'Segoe UI'; font-size:15px; }
 QWidget#window { background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #0c1013,stop:0.5 #090d10,stop:1 #0e1317); }
 QFrame#panel { border: 1px solid #41494e; border-radius: 11px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #101518,stop:0.5 #0b0f12,stop:1 #101518); }
 QFrame#titlebar { border-bottom: 1px solid #42484c; }
 QLabel { background: transparent; border: none; }
-QLabel#heading { font-size: 25px; font-weight: 600; }
+QLabel#heading { font-size:19px; font-weight: 600; }
 QLabel#mutedText { color: #aab5c4; }
-QLabel#error { color: #ffb454; font-size: 14px; }
+QLabel#error { color: #ffb454; font-size:10px; }
 QLineEdit, QComboBox, QDoubleSpinBox { border: 1px solid #697078; border-radius: 8px; padding: 9px 16px; min-height: 27px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #1d2226,stop:1 #15191c); selection-background-color: #995000; }
 QLineEdit:focus,QComboBox:focus,QDoubleSpinBox:focus { border: 1px solid #ff9100; }
 QComboBox::drop-down { border:none; width:30px; }
@@ -168,7 +171,7 @@ QPushButton:hover { border-color: #ff9100; background: #332414; }
 QPushButton:pressed { background: #472a0a; }
 QPushButton#primary { background: #ff9100; color: #070a0c; border: 1px solid #ffaa20; font-weight:600; }
 QPushButton#primary:hover { background: #ffab2f; }
-QPushButton#add { border: 2px solid #ffad00; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #984400,stop:0.5 #6d2b00,stop:1 #9b4300); font-size:22px; padding:5px 16px; }
+QPushButton#add { border: 2px solid #ffad00; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #984400,stop:0.5 #6d2b00,stop:1 #9b4300); font-size:16px; padding:5px 16px; }
 QPushButton#iconButton { background:transparent; border:none; padding:0; }
 QPushButton#iconButton:hover { background:#47301a; border-radius:5px; }
 QListWidget { background:transparent; border:none; outline:none; }
@@ -178,7 +181,7 @@ QTreeWidget::item { border-bottom:1px solid #272e33; }
 QTreeWidget::item:selected { background:#3f2b18; color:white; }
 QTreeWidget::item:hover { background:#211c15; }
 QHeaderView { background:transparent; }
-QHeaderView::section { background:#101619; color:#f4f4f5; border:none; border-bottom:1px solid #41484d; font-size:20px; font-weight:600; height:49px; }
+QHeaderView::section { background:#101619; color:#f4f4f5; border:none; border-bottom:1px solid #41484d; font-size:15px; font-weight:600; height:40px; }
 QScrollBar:vertical { border:none; width:8px; background:#12191d; margin:3px 0; }
 QScrollBar::handle:vertical { background:#4b5258; min-height:40px; border-radius:4px; }
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical { height:0; }
@@ -187,7 +190,7 @@ QCheckBox { spacing:14px; background:transparent; }
 QCheckBox::indicator { width:21px; height:21px; border:1px solid #c5c9cc; border-radius:4px; background:#0c1114; }
 QCheckBox::indicator:checked { background:#ff9100; border:2px solid #ffb33b; }
 QCheckBox::indicator:hover { border-color:#ff9100; }
-QToolTip { color:#f5f5f5; background:#242b30; border:1px solid #606971; padding:7px; font-size:14px; }
+QToolTip { color:#f5f5f5; background:#242b30; border:1px solid #606971; padding:7px; font-size:10px; }
 QMenu { background:#161c20; border:1px solid #525a61; padding:5px; }
 QMenu::item { padding:9px 24px; }
 QMenu::item:selected { background:#70400f; }
