@@ -1,0 +1,115 @@
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+import sqlite3
+
+from shortcutmaster.storage import Application, Shortcut, Store, SYSTEM
+from shortcutmaster.trainer import Foreground, Trainer
+
+class FakeRandom:
+    def __init__(self,value=0): self.value=value
+    def shuffle(self,values): pass
+    def random(self): return self.value
+
+class TrainerTests(unittest.TestCase):
+    def setUp(self):
+        self.now=0.0
+        self.trainer=Trainer(clock=lambda:self.now,rng=FakeRandom(),own_pid=999)
+        self.app=Application('editor','Editor',r'C:\Apps\Editor.exe')
+        self.apps={self.app.id:self.app, SYSTEM:Application(SYSTEM,'System Wide')}
+        self.shortcut=Shortcut('s','editor',(17,83),'Save',frequency=1)
+        self.fg=Foreground(self.app.executable,123)
+        self.trainer.tick(self.fg,[self.shortcut],self.apps)
+    def prompt(self,shortcut=None,foreground=None):
+        self.now=15
+        return self.trainer.tick(foreground or self.fg,[shortcut or self.shortcut],self.apps)
+    def test_eligible_application_prompts(self):
+        self.assertEqual(self.prompt().shortcut,self.shortcut)
+    def test_matching_chord_counts_once(self):
+        self.prompt(); self.now=20
+        self.assertEqual(self.trainer.key_pressed((83,17),self.fg),'s')
+        self.assertIsNone(self.trainer.key_pressed((17,83),self.fg))
+    def test_wrong_chord_does_not_count(self):
+        self.prompt(); self.assertIsNone(self.trainer.key_pressed((17,67),self.fg))
+    def test_extra_modifier_does_not_count(self):
+        self.prompt(); self.assertIsNone(self.trainer.key_pressed((17,16,83),self.fg))
+    def test_wrong_app_does_not_count(self):
+        self.prompt(); self.assertIsNone(self.trainer.key_pressed((17,83),Foreground('other.exe',321)))
+    def test_app_itself_does_not_count(self):
+        self.prompt(); self.assertIsNone(self.trainer.key_pressed((17,83),Foreground(self.app.executable,999)))
+    def test_expiry_at_30_seconds(self):
+        self.prompt(); self.now=45
+        self.assertIsNone(self.trainer.key_pressed((17,83),self.fg)); self.assertIsNone(self.trainer.pending)
+    def test_pre_prompt_events_do_not_count(self):
+        self.prompt(); self.assertIsNone(self.trainer.key_pressed((17,83),self.fg,observed_at=14.9))
+    def test_disabled_muted_and_zero_never_prompt(self):
+        for changes in ({'enabled':False},{'muted':True},{'frequency':0}):
+            with self.subTest(changes=changes):
+                self.setUp(); self.assertIsNone(self.prompt(replace(self.shortcut,**changes)))
+    def test_frequency_probability(self):
+        self.trainer.rng=FakeRandom(.6)
+        self.assertIsNone(self.prompt(replace(self.shortcut,frequency=.5)))
+        self.now=30
+        self.assertIsNotNone(self.trainer.tick(self.fg,[replace(self.shortcut,frequency=.8)],self.apps))
+    def test_foreground_change_cancels(self):
+        self.prompt(); self.now=16
+        self.trainer.tick(Foreground('other.exe',321),[self.shortcut],self.apps)
+        self.assertIsNone(self.trainer.pending)
+    def test_deleted_or_muted_pending_cancels(self):
+        self.prompt(); self.now=16
+        self.trainer.tick(self.fg,[replace(self.shortcut,muted=True)],self.apps)
+        self.assertIsNone(self.trainer.pending)
+    def test_idle_does_not_prompt(self):
+        self.assertIsNone(self.prompt(foreground=replace(self.fg,idle_seconds=61)))
+    def test_cooldown(self):
+        self.prompt(); self.now=20; self.trainer.key_pressed((17,83),self.fg)
+        self.now=79; self.assertIsNone(self.trainer.tick(self.fg,[self.shortcut],self.apps))
+        self.now=80; self.assertIsNotNone(self.trainer.tick(self.fg,[self.shortcut],self.apps))
+    def test_paused_does_not_prompt(self):
+        self.trainer.paused=True; self.assertIsNone(self.prompt())
+    def test_system_wide_applies_to_other_apps(self):
+        self.assertIsNotNone(self.prompt(replace(self.shortcut,app_id=SYSTEM)))
+    def test_app_must_be_stable_for_five_seconds(self):
+        self.now=15
+        other=Foreground('other.exe',321)
+        self.assertIsNone(self.trainer.tick(other,[replace(self.shortcut,app_id=SYSTEM)],self.apps))
+        self.now=20
+        self.assertIsNotNone(self.trainer.tick(other,[replace(self.shortcut,app_id=SYSTEM)],self.apps))
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(); self.path=Path(self.temp.name)/'test.sqlite3'
+        self.store=Store(self.path)
+    def tearDown(self):
+        self.store.close(); self.temp.cleanup()
+    def test_defaults_disabled_with_zero_real_uses(self):
+        self.assertEqual(len(self.store.shortcuts()),5)
+        self.assertTrue(all(not s.enabled and s.uses==0 for s in self.store.shortcuts()))
+    def test_edit_usage_persists_and_delete(self):
+        original=self.store.shortcuts()[0]
+        self.store.increment(original.id)
+        self.store.save(replace(original,action='Copy text',frequency=.2,muted=True,enabled=True))
+        self.store.close(); self.store=Store(self.path)
+        saved=next(s for s in self.store.shortcuts() if s.id==original.id)
+        self.assertEqual((saved.action,saved.frequency,saved.muted,saved.enabled,saved.uses),('Copy text',.2,True,True,1))
+        self.store.delete(original.id)
+        self.assertFalse(any(s.id==original.id for s in self.store.shortcuts()))
+    def test_duplicates_rejected_regardless_of_key_order(self):
+        first=self.store.shortcuts()[0]
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.save(replace(first,id='other',keys=tuple(reversed(first.keys))))
+    def test_same_chord_permitted_in_different_apps(self):
+        self.store.upsert_apps([Application('editor','Editor','editor.exe')])
+        self.store.save(replace(self.store.shortcuts()[0],id='other',app_id='editor'))
+        self.assertEqual(len(self.store.shortcuts()),6)
+    def test_invalid_frequency_and_empty_fields_rejected(self):
+        for changes in ({'frequency':1.1},{'frequency':-.1},{'action':' '},{'keys':()}):
+            with self.subTest(changes=changes),self.assertRaises(ValueError):
+                self.store.save(replace(self.store.shortcuts()[0],**changes))
+    def test_deleting_all_defaults_is_persistent(self):
+        for s in self.store.shortcuts(): self.store.delete(s.id)
+        self.store.close(); self.store=Store(self.path)
+        self.assertEqual(self.store.shortcuts(),[])
+
+if __name__=='__main__': unittest.main()

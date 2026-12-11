@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shortcutmaster"
+version = "1.0.0"
+description = "A Windows desktop trainer for application keyboard shortcuts"
+requires-python = ">=3.10"
+dependencies = ["PySide6-Essentials>=6.8,<7"]
+
+[project.gui-scripts]
+shortcutmaster = "shortcutmaster.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["shortcutmaster*"]
+
+[tool.setuptools.package-data]
+shortcutmaster = ["assets/*.svg"]

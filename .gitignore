@@ -1,0 +1,15 @@
+.venv/
+build/
+dist/
+ShortcutMaster.exe
+*.spec
+__pycache__/
+*.pyc
+.preview-data/
+*.sqlite3*
+app.lock
+..gitignore.un~
+check.png
+compact-preview.png
+preview.png
+reminder-preview.png
