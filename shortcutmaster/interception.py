@@ -16,6 +16,10 @@ class PracticeInterception:
         with self.lock:
             self.windows.append([prompt, ""])
 
+    def clear(self):
+        with self.lock:
+            self.windows.clear()
+
     def complete(self, prompt, completed_at):
         with self.lock:
             for window in self.windows:

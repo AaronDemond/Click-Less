@@ -17,12 +17,15 @@ from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBox
     QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QSizeGrip, QAbstractItemView,
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser)
 from .storage import Store, Shortcut, SYSTEM
+from . import finder
+from .markdown_import import TYPES, mode_for, preview, read_rows
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
 from .widgets import STYLE, ORANGE, icon, icon_button, KeyCaps, AppDelegate
 
 
 class Bridge(QObject):
+    find = Signal(object,object)
     apps_found = Signal(object)
     chord = Signal(object,object,float)
     error = Signal(str)
@@ -73,6 +76,11 @@ class Reminder(QWidget):
         logo=QLabel(); logo.setPixmap(icon("bolt",size=23).pixmap(23,23)); top.addWidget(logo)
         self.heading=QLabel("A moment to practice"); self.heading.setStyleSheet("font-size:12px;color:#ffac38;font-weight:600;")
         top.addWidget(self.heading); top.addStretch()
+        self.skip_button=QPushButton("Skip · Esc")
+        self.skip_button.setFocusPolicy(Qt.NoFocus)
+        self.skip_button.setStyleSheet("font-size:12px; padding:3px 9px; min-height:18px;")
+        self.skip_button.hide()
+        top.addWidget(self.skip_button)
         close=icon_button("close","Dismiss reminder",size=16); close.setFocusPolicy(Qt.NoFocus)
         close.clicked.connect(self.dismissed); top.addWidget(close)
         self.action=QLabel(); self.action.setTextFormat(Qt.PlainText); self.action.setStyleSheet("font-size:14px;"); layout.addWidget(self.action)
@@ -162,7 +170,11 @@ class MainWindow(QWidget):
         self.observer=WindowsObserver(self.bridge.chord.emit,self.bridge.error.emit)
         self.observer.configure(self.shortcuts)
         self.reminder=Reminder()
+        self.finder=finder.ShortcutFinder()
+        self.bridge.find.connect(self.toggle_finder)
+        self.observer.on_find=self.bridge.find.emit
         self.reminder.dismissed.connect(self.dismiss_reminder)
+        self.reminder.skip_button.clicked.connect(self.skip_training)
         self._closing=False
         self.build_ui()
         self.refresh_apps()
@@ -231,6 +243,10 @@ class MainWindow(QWidget):
         self.add_button=QPushButton("  Add Shortcut"); self.add_button.setObjectName("add")
         self.add_button.setIcon(icon("plus",ORANGE)); self.add_button.setIconSize(QSize(30,30)); self.add_button.setFixedHeight(47)
         self.add_button.clicked.connect(self.add_shortcut); toolbar.addWidget(self.add_button)
+        self.import_button=QPushButton("Import")
+        self.import_button.setFixedHeight(47)
+        self.import_button.clicked.connect(self.import_markdown)
+        toolbar.addWidget(self.import_button)
         self.train_button=QPushButton("Train"); self.train_button.setObjectName("primary")
         self.train_button.setFixedHeight(47); self.train_button.clicked.connect(self.choose_training)
         toolbar.addWidget(self.train_button)
@@ -260,11 +276,12 @@ class MainWindow(QWidget):
         self.editor_heading=QLabel("Edit Shortcut"); self.editor_heading.setObjectName("heading"); right.addWidget(self.editor_heading)
         right.addSpacing(18); right.addWidget(line()); right.addSpacing(13)
         mode_row=QHBoxLayout(); mode_row.addWidget(QLabel("Press Shortcut")); mode_row.addStretch()
-        self.shortcut_mode=QComboBox(); self.shortcut_mode.addItems(["Key combination", "Typed sequence"])
+        self.shortcut_mode=QComboBox(); self.shortcut_mode.addItems(TYPES)
         self.shortcut_mode.setStyleSheet("QComboBox { font-size:10px; padding:3px; min-height:22px; } QComboBox:focus { border:2px solid #ffad20; background:#51320d; }")
         self.shortcut_mode.installEventFilter(self)
         mode_row.addWidget(self.shortcut_mode); right.addLayout(mode_row); right.addSpacing(9)
         self.capture=KeyCaps(capture=True); self.capture.setFixedHeight(57)
+        self.capture.installEventFilter(self)
         self.capture.clicked.connect(self.start_capture); right.addWidget(self.capture)
         self.sequence_input=QLineEdit(); self.sequence_input.setPlaceholderText("Type sequence, e.g. yT")
         self.sequence_input.setMaxLength(32); self.sequence_input.hide(); right.addWidget(self.sequence_input)
@@ -328,6 +345,16 @@ class MainWindow(QWidget):
         footer.addWidget(QSizeGrip(self))
         footer_widget=QWidget(); footer_widget.setFixedHeight(27); footer_widget.setLayout(footer); root.addWidget(footer_widget)
 
+    def toggle_finder(self,foreground,previous):
+        if self._closing:
+            return
+        if self.finder.isVisible():
+            self.finder.dismiss()
+            return
+        self.stop_capture()
+        self.flush_autosave()
+        self.finder.present(foreground,self.apps,self.shortcuts,previous)
+
     def resizeEvent(self,event):
         super().resizeEvent(event)
         if hasattr(self,"left"):
@@ -344,6 +371,9 @@ class MainWindow(QWidget):
         self.error.clear()
 
     def eventFilter(self, watched, event):
+        if watched is getattr(self,"capture",None) and event.type()==QEvent.FocusOut and self.observer.recording:
+            self.stop_capture()
+            self.error.clear()
         if hasattr(self,"search") and hasattr(self,"app_list") and watched in (self.search, self.app_list) and event.type()==QEvent.KeyPress:
             visible=[self.app_list.item(i) for i in range(self.app_list.count()) if not self.app_list.item(i).isHidden()]
             key=event.key()
@@ -564,8 +594,8 @@ class MainWindow(QWidget):
         self.editing_id=shortcut.id; self.editing_enabled=shortcut.enabled
         self.save_button.hide(); self.cancel_button.hide()
         self.editor_heading.setText("Edit Shortcut")
-        self.shortcut_mode.setCurrentIndex(1 if shortcut.keys and shortcut.keys[0] == -1 else 0)
-        self.sequence_input.setText("".join(chr(k) for k in shortcut.keys[1:]) if shortcut.keys and shortcut.keys[0] == -1 else "")
+        self.shortcut_mode.setCurrentIndex(mode_for(shortcut.keys))
+        self.sequence_input.setText("".join(chr(k) for k in shortcut.keys[1:]) if self.shortcut_mode.currentIndex()==1 else "")
         self.capture.set_keys(shortcut.keys); self.action.setText(shortcut.action)
         self.app_combo.setCurrentIndex(self.app_combo.findData(shortcut.app_id))
         self.update_categories()
@@ -591,20 +621,34 @@ class MainWindow(QWidget):
 
     def change_shortcut_mode(self, index):
         self.stop_capture()
-        self.capture.setVisible(index == 0)
+        self.capture.setVisible(index != 1)
         self.sequence_input.setVisible(index == 1)
+        if not self.loading_editor:
+            self.capture.set_keys(())
+            self.sequence_input.clear()
 
     def start_capture(self):
+        self.observer.individual_recording=self.shortcut_mode.currentIndex()==2
         self.observer.recording=True
-        self.error.setText("Press your shortcut. Escape cancels recording.")
+        self.error.setText("Press one key. Release modifiers to record them." if self.observer.individual_recording
+                           else "Press your shortcut. Escape cancels recording.")
     def stop_capture(self):
         self.observer.recording=False
         if hasattr(self,"capture"):
             self.capture.recording=False; self.capture.update()
 
     def on_chord(self,keys,foreground,observed_at):
+        prompt=self.trainer.pending
+        if (self.training_app and prompt and tuple(keys)==(27,) and prompt.shortcut.keys!=(27,)
+                and foreground and same_executable(prompt.executable,foreground.executable)
+                and prompt.started<=observed_at<prompt.deadline):
+            self.skip_training()
+            return
         if self.observer.recording and foreground and foreground.pid==os.getpid():
-            if tuple(keys)!=(27,):
+            if not keys:
+                self.error.setText("Press one key, or choose Key combination.")
+                return
+            if tuple(keys)!=(27,) or self.observer.individual_recording:
                 self.capture.set_keys(keys)
             self.stop_capture(); self.error.clear()
             self.schedule_autosave()
@@ -615,7 +659,8 @@ class MainWindow(QWidget):
         attempted_prompt=self.trainer.pending
         sid=self.trainer.key_pressed(keys,foreground,observed_at)
         if sid:
-            self.observer.interception.complete(attempted_prompt,observed_at)
+            if not self.training_app:
+                self.observer.interception.complete(attempted_prompt,observed_at)
             self.reminder.deadline=observed_at
             awarded=not self.training_app and not self.reminder.revealed
             if awarded:
@@ -627,6 +672,7 @@ class MainWindow(QWidget):
                 row.setText(4,f"{shortcut.uses:,}")
             self.reminder.hide()
             if self.training_app:
+                self.observer.skip_prompt=None
                 self.training_score += 1
                 self.training_last = sid
                 self.status.setText(f"Training · {self.training_score} successful shortcuts")
@@ -649,17 +695,9 @@ class MainWindow(QWidget):
         previous=next((s for s in self.shortcuts if s.id==self.editing_id),None)
         if not previous:
             return
-        sequence=self.sequence_input.text()
-        if self.shortcut_mode.currentIndex()==1:
-            if not sequence or not sequence.isprintable():
-                self.error.setText("Enter one or more printable characters for the typed sequence.")
-                return
-            keys=(-1, *(ord(c) for c in sequence))
-        else:
-            keys=tuple(self.capture.keys)
-            if not keys or keys[0]==-1:
-                self.error.setText("Record a key combination to save this change.")
-                return
+        keys=self.editor_keys()
+        if not keys:
+            return
         action=self.action.text().strip()
         category=self.category.currentText().strip()
         if not action or not category:
@@ -690,10 +728,9 @@ class MainWindow(QWidget):
     def save(self):
         self.stop_capture()
         previous=next((s for s in self.shortcuts if s.id==self.editing_id),None)
-        sequence = self.sequence_input.text()
-        if self.shortcut_mode.currentIndex() == 1 and (len(sequence) < 1 or not sequence.isprintable()):
-            self.error.setText("Enter one or more printable characters for the typed sequence."); return
-        keys = (-1, *(ord(c) for c in sequence)) if self.shortcut_mode.currentIndex() == 1 else tuple(self.capture.keys)
+        keys=self.editor_keys()
+        if not keys:
+            return
         shortcut=Shortcut(self.editing_id or uuid.uuid4().hex,self.app_combo.currentData(),keys,
             self.action.text().strip(),self.category.currentText().strip(),self.frequency.value()/100,
             self.mute.isChecked(),self.editing_enabled,previous.uses if previous else 0)
@@ -711,6 +748,20 @@ class MainWindow(QWidget):
             self.selected_app=shortcut.app_id
         self.reload(); self.edit(shortcut.id)
         self.status.setText(f"Saved {shortcut.action}" + (" · muted" if shortcut.muted else ""))
+
+    def editor_keys(self):
+        mode=self.shortcut_mode.currentIndex()
+        if mode==1:
+            sequence=self.sequence_input.text()
+            if sequence and sequence.isprintable():
+                return (-1, *(ord(c) for c in sequence))
+            self.error.setText("Enter one or more printable characters for the typed sequence.")
+        else:
+            keys=tuple(self.capture.keys)
+            if keys and mode_for(keys)==mode:
+                return keys
+            self.error.setText("Record one key." if mode==2 else "Record a combination, or choose Individual key.")
+        return ()
 
     def cancel_edit(self):
         self.stop_capture()
@@ -776,6 +827,91 @@ class MainWindow(QWidget):
             target=lambda:self.bridge.apps_found.emit(discover_applications()),daemon=True).start())
         menu.exec(self.app_list.mapToGlobal(point))
 
+    def import_markdown(self):
+        self.stop_capture()
+        self.flush_autosave()
+        path,_=QFileDialog.getOpenFileName(self,"Import shortcuts","","Markdown (*.md *.markdown *.mdown)")
+        if not path:
+            return
+        try:
+            rows=list(read_rows(Path(path).read_text(encoding="utf-8-sig")))
+        except (OSError, UnicodeError) as error:
+            QMessageBox.warning(self,"Cannot read Markdown",str(error))
+            return
+        if not rows:
+            QMessageBox.information(self,"Import shortcuts",
+                "No data rows found. Include a Markdown table with Shortcut, Action and Category headers.")
+            return
+        dialog=QDialog(self)
+        dialog.setWindowTitle("Import shortcuts")
+        dialog.resize(940,560)
+        layout=QVBoxLayout(dialog)
+        layout.addWidget(QLabel("Destination application"))
+        destination=QComboBox()
+        for i in range(self.app_combo.count()):
+            destination.addItem(self.app_combo.itemIcon(i),self.app_combo.itemText(i),self.app_combo.itemData(i))
+        destination.setCurrentIndex(max(0,destination.findData(self.selected_app)))
+        layout.addWidget(destination)
+        table=QTreeWidget()
+        table.setRootIsDecorated(False)
+        table.setHeaderLabels(["Line","Shortcut","Type","Action","Category","Status"])
+        table.header().setSectionResizeMode(3,QHeaderView.Stretch)
+        for i,width in enumerate((52,140,148,200,144,200)):
+            table.setColumnWidth(i,width)
+        layout.addWidget(table,1)
+        summary=QLabel()
+        layout.addWidget(summary)
+        buttons=QDialogButtonBox(QDialogButtonBox.Cancel)
+        confirm=buttons.addButton("Import",QDialogButtonBox.AcceptRole)
+        confirm.setObjectName("primary")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        ready=[]
+
+        def refresh():
+            app_id=destination.currentData()
+            table.clear()
+            ready.clear()
+            duplicates=0
+            for row in preview(rows,app_id,self.shortcuts,self.store.categories(app_id)):
+                kind=""
+                if row.shortcut:
+                    ready.append(row.shortcut)
+                    kind=TYPES[mode_for(row.shortcut.keys)]
+                elif row.status=="Duplicate":
+                    duplicates+=1
+                item=QTreeWidgetItem(table,[str(row.line),row.text,kind,row.action,row.category,row.status])
+                for col in range(1,6):
+                    item.setToolTip(col,item.text(col).replace("<","&lt;"))
+            invalid=len(rows)-len(ready)-duplicates
+            summary.setText(f"{len(ready)} ready · {duplicates} duplicates · {invalid} invalid")
+            confirm.setEnabled(bool(ready))
+
+        destination.currentIndexChanged.connect(refresh)
+        refresh()
+        result=dialog.exec()
+        dialog.deleteLater()
+        if not result or not ready:
+            return
+        try:
+            self.store.save_many(ready)
+        except (sqlite3.Error, ValueError) as error:
+            QMessageBox.warning(self,"Import failed",f"No shortcuts imported. {error}")
+            return
+        app_id=ready[0].app_id
+        if self.selected_apps != {SYSTEM} and app_id not in self.selected_apps:
+            self.selected_app=app_id
+            self.selected_apps={app_id}
+            self.trainer.app_filter=None if app_id==SYSTEM else {app_id}
+            self.search.clear()
+        elif app_id in self.selected_apps:
+            self.selected_app=app_id
+        self.collapsed.discard(app_id)
+        self.reload()
+        self.edit(ready[0].id)
+        self.status.setText(summary.text().replace(" ready"," imported"))
+
     def show_help(self):
         dialog=QDialog(self); dialog.setWindowTitle("ShortcutMaster Help"); dialog.resize(720,760)
         layout=QVBoxLayout(dialog)
@@ -789,15 +925,31 @@ Practice shortcuts for the applications you use.
 
 Select an application on the left, then choose **Add Shortcut**. Select **Key combination** to record keys pressed together, or **Typed sequence** for characters entered one after another. Enter an action, choose a category, and save. Use **+** beside Category to create an application-specific category. Existing shortcuts save edits automatically. The row checkbox enables practice; the trash icon deletes the shortcut.
 
+Choose **Individual key** for a single character or named key. Case matters. Tap and release a modifier by itself to record it.
+
+## Import Markdown
+
+Choose **Import**, open a UTF-8 Markdown file, select the destination app and review the preview. Only ready rows are added. Existing entries are preserved.
+
+| Shortcut | Action | Category |
+| --- | --- | --- |
+| Ctrl+C | Copy | Editing |
+| x | Close tab | Navigation |
+| g$ | Last tab | Navigation |
+
+All tables with these headers are included. Use + between combination keys. Named keys like F5 and single characters are individual keys. Adjacent characters like tY are typed sequences.
+
 ## Automatic practice
 
 Open **Settings** to set the probability per interval, interval length, applications, response time, and whether shortcuts are shown, hidden, or revealed on request. A revealed answer cannot earn a point. A correct response within the time limit adds one to **Times Used**. Frequency weights the selection of eligible shortcuts; muted and disabled shortcuts are excluded.
 
 ## Training
 
-Choose **Train**, select a random application or choose one, and check the categories you want. Optionally enable **Hard mode** and set the time per shortcut. Switch to the chosen application to begin. Each correct response advances the session; the final score appears when time runs out. Training does not change **Times Used**.
+Choose **Train**, select a random application or choose one, and check the categories you want. Optionally enable **Hard mode** and set the time per shortcut. Switch to the chosen application to begin. **Training performs real actions in the active app**, including closing tabs or files. Automatic practice blocks the prompted shortcut. Each correct training response advances the session without changing **Times Used**. The final score appears when time runs out.
 
 ## Keyboard shortcuts
+
+**Ctrl+Alt+Shift+S** opens the shortcut finder from any app while ShortcutMaster is running. Type any part of the action, use the arrow keys to browse, and press **Esc** to return. Results include the active app and System Wide shortcuts, even if muted or disabled for practice.
 
 These apply while the main ShortcutMaster window is active:
 
@@ -963,6 +1115,9 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
             return
         app_id = random.choice(matching_apps).id if random_button.isChecked() else applications.currentData()
         self.trainer.cancel(); self.reminder.hide(); self.stop_capture()
+        # Drop automatic practice prompts, including their post-prompt grace periods.
+        self.observer.interception.clear()
+        self.observer.sequence_listening=False
         self.trainer.paused=False
         self.pause_action.blockSignals(True); self.pause_action.setChecked(False); self.pause_action.blockSignals(False)
         self.training_app=app_id; self.training_score=0; self.training_last=None
@@ -970,7 +1125,21 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
         self.training_hard=hard_mode.isChecked(); self.training_seconds=int(seconds.value())
         self.train_button.setText("Stop Training")
         self.status.setText(f"Training ready · switch to {self.apps[app_id].name} to begin")
-        QMessageBox.information(self,"Training ready",f"Switch to {self.apps[app_id].name} to begin. You have {self.training_seconds} seconds for each shortcut.")
+        QMessageBox.information(self,"Training ready",f"Switch to {self.apps[app_id].name} to begin. You have {self.training_seconds} seconds for each shortcut.\n\nTraining shortcuts perform real actions in the active app.")
+
+    def skip_training(self):
+        prompt=self.trainer.pending
+        if not self.training_app or not prompt:
+            return
+        if time.monotonic()>=prompt.deadline:
+            self.finish_training("Time is up")
+            return
+        self.training_last=prompt.shortcut.id
+        self.trainer.cancel()
+        self.observer.skip_prompt=None
+        self.observer.sequence_listening=False
+        self.reminder.hide()
+        self.training_tick(self.observer.foreground())
 
     def finish_training(self, reason):
         if not self.training_app:
@@ -978,6 +1147,8 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
         app_name=self.apps[self.training_app].name
         score=self.training_score
         self.training_app=None; self.training_last=None; self.training_category=None
+        self.observer.skip_prompt=None
+        self.reminder.skip_button.hide()
         self.trainer.cancel(); self.observer.sequence_listening=False; self.reminder.hide()
         self.train_button.setText("Train")
         self.status.setText(f"Training ended · {score} successful shortcuts")
@@ -1010,7 +1181,9 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
         now=time.monotonic()
         prompt=Prompt(shortcut,foreground.executable,now,now+self.training_seconds)
         self.trainer.pending=prompt; self.trainer.sequence_buffer=""
-        self.observer.interception.arm(prompt)
+        self.observer.skip_prompt=prompt
+        self.reminder.skip_button.setText("Skip" if shortcut.keys==(27,) else "Skip · Esc")
+        self.reminder.skip_button.show()
         self.observer.sequence_listening=bool(shortcut.keys and shortcut.keys[0]==-1)
         self.reminder.present(prompt,target.name,hard_mode=self.training_hard)
         self.reminder.heading.setText(f"Training{' · Hard mode' if self.training_hard else ''} · {self.training_score} successful")
@@ -1062,6 +1235,7 @@ Minimize ShortcutMaster to keep automatic practice running. Use the system tray 
         self.status.setText("Reminders paused" if paused else "Reminders resumed")
     def closeEvent(self,event):
         if not self._closing:
+            self.finder.close()
             self.flush_autosave()
             self._closing=True
             self.timer.stop(); self.observer.stop(); self.reminder.close(); self.tray.hide(); self.store.close()

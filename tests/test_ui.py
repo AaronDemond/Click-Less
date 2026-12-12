@@ -76,7 +76,7 @@ class UiTests(unittest.TestCase):
         saved=self.create_shortcut()
         now=[0.0]
         class Always:
-            def shuffle(self,x): pass
+            def choices(self,values,weights,k): return values[:k]
             def random(self): return 0
         self.window.trainer=Trainer(clock=lambda:now[0],rng=Always(),own_pid=os.getpid())
         fg=Foreground(r'C:\Test\editor.exe',123)

@@ -156,19 +156,26 @@ class Store:
         return next(item for item in self.categories(app_id) if item.casefold() == name.casefold())
 
     def save(self, shortcut: Shortcut):
+        self.save_many([shortcut])
+
+    def save_many(self, shortcuts):
+        with self.db:
+            for shortcut in shortcuts:
+                self._write_shortcut(shortcut)
+
+    def _write_shortcut(self, shortcut):
         if not shortcut.keys or not shortcut.action.strip():
             raise ValueError("Record a shortcut and enter an action.")
         if not 0 <= shortcut.frequency <= 1:
             raise ValueError("Frequency must be between 0 and 100%.")
-        with self.db:
-            self.db.execute('''INSERT INTO shortcuts VALUES(?,?,?,?,?,?,?,?,?)
+        self.db.execute('''INSERT INTO shortcuts VALUES(?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET app_id=excluded.app_id, keys=excluded.keys,
                 action=excluded.action, category=excluded.category, frequency=excluded.frequency,
                 muted=excluded.muted, enabled=excluded.enabled''',
                 (shortcut.id,shortcut.app_id,json.dumps(list(shortcut.keys) if shortcut.keys[0] == -1 else sorted(shortcut.keys)),shortcut.action.strip(),
                  shortcut.category.strip() or "General",shortcut.frequency,int(shortcut.muted),
                  int(shortcut.enabled),shortcut.uses))
-            self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) VALUES(?,?)",
+        self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) VALUES(?,?)",
                             (shortcut.app_id, shortcut.category.strip() or "General"))
 
     def delete(self, shortcut_id):

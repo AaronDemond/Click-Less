@@ -9,7 +9,7 @@ from shortcutmaster.trainer import Foreground, Trainer
 
 class FakeRandom:
     def __init__(self,value=0): self.value=value
-    def shuffle(self,values): pass
+    def choices(self,values,weights,k): return values[:k]
     def random(self): return self.value
 
 class TrainerTests(unittest.TestCase):
@@ -47,11 +47,12 @@ class TrainerTests(unittest.TestCase):
         for changes in ({'enabled':False},{'muted':True},{'frequency':0}):
             with self.subTest(changes=changes):
                 self.setUp(); self.assertIsNone(self.prompt(replace(self.shortcut,**changes)))
-    def test_frequency_probability(self):
+    def test_chance_per_interval(self):
         self.trainer.rng=FakeRandom(.6)
-        self.assertIsNone(self.prompt(replace(self.shortcut,frequency=.5)))
-        self.now=30
-        self.assertIsNotNone(self.trainer.tick(self.fg,[replace(self.shortcut,frequency=.8)],self.apps))
+        self.assertIsNone(self.prompt())
+        self.trainer.settings["chance"]=.8
+        self.now=315
+        self.assertIsNotNone(self.trainer.tick(self.fg,[self.shortcut],self.apps))
     def test_foreground_change_cancels(self):
         self.prompt(); self.now=16
         self.trainer.tick(Foreground('other.exe',321),[self.shortcut],self.apps)
@@ -62,15 +63,16 @@ class TrainerTests(unittest.TestCase):
         self.assertIsNone(self.trainer.pending)
     def test_idle_does_not_prompt(self):
         self.assertIsNone(self.prompt(foreground=replace(self.fg,idle_seconds=61)))
-    def test_cooldown(self):
+    def test_next_interval(self):
         self.prompt(); self.now=20; self.trainer.key_pressed((17,83),self.fg)
-        self.now=79; self.assertIsNone(self.trainer.tick(self.fg,[self.shortcut],self.apps))
-        self.now=80; self.assertIsNotNone(self.trainer.tick(self.fg,[self.shortcut],self.apps))
+        self.now=314; self.assertIsNone(self.trainer.tick(self.fg,[self.shortcut],self.apps))
+        self.now=315; self.assertIsNotNone(self.trainer.tick(self.fg,[self.shortcut],self.apps))
     def test_paused_does_not_prompt(self):
         self.trainer.paused=True; self.assertIsNone(self.prompt())
     def test_system_wide_applies_to_other_apps(self):
         self.assertIsNotNone(self.prompt(replace(self.shortcut,app_id=SYSTEM)))
     def test_app_must_be_stable_for_five_seconds(self):
+        self.trainer.settings["interval"]=5/60
         self.now=15
         other=Foreground('other.exe',321)
         self.assertIsNone(self.trainer.tick(other,[replace(self.shortcut,app_id=SYSTEM)],self.apps))

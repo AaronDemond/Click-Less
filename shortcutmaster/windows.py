@@ -14,7 +14,7 @@ import subprocess
 import threading
 import time
 from .storage import Application
-from .trainer import Foreground
+from .trainer import Foreground, same_executable
 from .interception import PracticeInterception
 
 MODIFIERS = {16:16,160:16,161:16,17:17,162:17,163:17,18:18,164:18,165:18,91:91,92:91}
@@ -25,6 +25,10 @@ KEY_NAMES = {8:"Backspace",9:"Tab",13:"Enter",16:"Shift",17:"Ctrl",18:"Alt",19:"
 KEY_NAMES.update({v:chr(v) for v in range(48,91) if v <=57 or v>=65})
 KEY_NAMES.update({v:f"F{v-111}" for v in range(112,136)})
 KEY_NAMES.update({v:f"Num {v-96}" for v in range(96,106)})
+KEY_NAMES.update({44:"Print Screen", 93:"Menu", 144:"Num Lock", 145:"Scroll Lock",
+                  166:"Browser Back", 167:"Browser Forward", 173:"Volume Mute",
+                  174:"Volume Down", 175:"Volume Up", 176:"Next Track",
+                  177:"Previous Track", 178:"Media Stop", 179:"Play/Pause"})
 
 
 def key_labels(keys):
@@ -113,12 +117,37 @@ def discover_applications():
     return sorted(found.values(),key=lambda a:a.name.casefold())
 
 
+class SoloModifier:
+    """A modifier is a tap only if no other key overlapped its press."""
+    def __init__(self):
+        self.candidate = None
+
+    def press(self, vk, down):
+        if vk not in down:
+            self.candidate = vk if not down and vk in MODIFIERS else None
+
+    def release(self, vk):
+        if self.candidate == vk:
+            self.candidate = None
+            return (MODIFIERS[vk],)
+        return None
+
+
+def individual_key(vk, mods, char):
+    if char and not char.isspace() and not (mods - {16}) and not 96 <= vk <= 111:
+        return (-1, ord(char))
+    return () if mods else (vk,)
+
+
 class WindowsObserver:
     def __init__(self, on_chord, on_error):
         self.on_chord = on_chord
         self.on_error = on_error
         self.targets = frozenset()
         self.recording = False
+        self.skip_prompt = None
+        self.on_find = None
+        self.individual_recording = False
         self.sequence_listening = False
         self.interception = PracticeInterception()
         self.thread = None
@@ -216,6 +245,7 @@ class WindowsObserver:
         self.kernel.GetModuleHandleW.restype = W.HMODULE
         down = set()
         suppressed = set()
+        solo = SoloModifier()
         @HOOKPROC
         def callback(code,message,address):
             if code >= 0:
@@ -224,6 +254,7 @@ class WindowsObserver:
                 if not event.flags & 0x10:  # Ignore injected keystrokes.
                     if message in (0x100,0x104):
                         repeat = vk in down
+                        solo.press(vk, down)
                         down.add(vk)
                         if repeat and vk in suppressed:
                             return 1
@@ -231,13 +262,29 @@ class WindowsObserver:
                             mods = {base for physical,base in MODIFIERS.items()
                                     if self.user.GetAsyncKeyState(physical) & 0x8000}
                             keys = frozenset(mods | {vk})
+                            if self.on_find and keys == {16,17,18,83}:
+                                suppressed.add(vk)
+                                self.on_find(self.foreground(), self.user.GetForegroundWindow())
+                                return 1
                             observed=time.monotonic()
                             foreground=self.foreground()
+                            prompt = self.skip_prompt
+                            if (vk == 27 and not mods and prompt and not self.recording
+                                    and prompt.shortcut.keys != (27,) and foreground
+                                    and prompt.started <= observed < prompt.deadline
+                                    and same_executable(prompt.executable, foreground.executable)):
+                                suppressed.add(vk)
+                                self.on_chord((27,), foreground, observed)
+                                return 1
+                            single = self.recording and self.individual_recording
                             char=(self.typed_character(vk,event.scanCode,mods)
-                                  if self.sequence_listening or self.interception.needs_characters(observed) else "")
+                                  if single or self.sequence_listening or self.interception.needs_characters(observed) else "")
                             blocked=(not self.recording and self.interception.intercept(keys,char,foreground,observed))
                             if self.recording:
-                                self.on_chord(tuple(sorted(keys)),self.foreground(),time.monotonic())
+                                if foreground and foreground.pid == os.getpid():
+                                    captured = individual_key(vk, mods, char) if single else tuple(sorted(keys))
+                                    self.on_chord(captured,foreground,observed)
+                                    blocked = True
                             elif self.sequence_listening:
                                 # Negative sentinel encodes a translated character; an
                                 # invalid key resets the pending sequence.
@@ -249,6 +296,11 @@ class WindowsObserver:
                                 return 1
                     elif message in (0x101,0x105):
                         down.discard(vk)
+                        key = solo.release(vk)
+                        if key and ((self.recording and self.individual_recording) or (
+                                not self.recording and not self.sequence_listening
+                                and frozenset(key) in self.targets)):
+                            self.on_chord(key, self.foreground(), time.monotonic())
                         if vk in suppressed:
                             suppressed.discard(vk)
                             return 1
