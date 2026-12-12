@@ -1,4 +1,4 @@
-"""Reserve prompted input through the original deadline plus a grace period."""
+"""Reserve prompted input until completion or timeout, plus a grace period."""
 import os
 import threading
 
@@ -15,6 +15,14 @@ class PracticeInterception:
     def arm(self, prompt):
         with self.lock:
             self.windows.append([prompt, ""])
+
+    def complete(self, prompt, completed_at):
+        with self.lock:
+            for window in self.windows:
+                if window[0] is prompt:
+                    prompt.deadline = min(prompt.deadline, completed_at)
+                    window[1] = ""
+                    break
 
     def needs_characters(self, now):
         with self.lock:

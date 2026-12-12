@@ -612,8 +612,11 @@ class MainWindow(QWidget):
         if self.training_app and self.trainer.pending and observed_at >= self.trainer.pending.deadline:
             self.finish_training("Time is up")
             return
+        attempted_prompt=self.trainer.pending
         sid=self.trainer.key_pressed(keys,foreground,observed_at)
         if sid:
+            self.observer.interception.complete(attempted_prompt,observed_at)
+            self.reminder.deadline=observed_at
             awarded=not self.training_app and not self.reminder.revealed
             if awarded:
                 self.store.increment(sid)
