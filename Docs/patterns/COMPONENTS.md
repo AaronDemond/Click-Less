@@ -26,7 +26,9 @@ MainWindow owns its reusable editor and reminder, and creates operation-specific
 
 Keep transient choices separate from Store writes until the operation's explicit acceptance point. Existing category/application creation has independent confirmation and persistence; do not promise a surrounding editor cancel will undo it. The editor category combo lists `Store.categories` for the selected application only, with placeholder text `No categories yet` when that list is empty. `+` / Ctrl+Shift+N writes through `Store.add_category` immediately for that application.
 
-Catalog group headers are `QFrame#groupHeader` item widgets, not ShortcutDelegate editors. Drag uses `GroupDragOverlay` over the table viewport. `place_groups` restacks top-level items by writing a temporary sort key into column 0; it must not destroy child shortcut rows. `apply_column_sort` closes persistent editors before `takeChildren` and remounts them afterward.
+The catalog uses one `ShortcutTable`. In grouped view, `QFrame#groupHeader` is an item widget. For a stack, `AppSection` mounts a `CatalogHeader` on the same model. Keep `sync_columns` aligned with the main header, including hidden columns. `GroupDragOverlay` uses snapshots from the sidebar or grouped table viewport. `place_groups` restacks top-level items without destroying child rows. `apply_column_sort` closes persistent editors before `takeChildren` and remounts them afterward.
+
+For shortcut artwork reuse [KeycapLayout](../../clickless/widgets.py). Give it `Shortcut.display_keys` so a lookup expression remains a single label. In a delegate, pass the same available width to measurement and painting to avoid clipping wrapped lines. Use `KeyCaps` for a widget that scales to fit one row or handles recording.
 
 ## Verification
 

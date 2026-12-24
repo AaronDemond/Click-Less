@@ -7,13 +7,13 @@ Error handling is boundary-specific. There is no single global error service or 
 | Startup exception | [main](../../clickless/__main__.py) catches initialization error, then re-raises | Critical dialog | No successful launch claimed. |
 | Duplicate/invalid editor value | Store raises; `MainWindow.save` catches | Inline editor text | Draft remains open; correct fields and save again. |
 | SQLite editor save failure | `MainWindow.save` | Could not save | Transaction rollback; draft retained. |
-| Priority or favorite failure | `update_priority` / `update_favorite` catch `ValueError` and `sqlite3.Error` | Status names the field and the exception | Prior control restored with signals blocked. |
-| Practice enable/disable failure | [`update_enabled`](../../clickless/ui.py) catches `ValueError` and `sqlite3.Error` from [`Store.set_enabled`](../../clickless/storage.py) | Status text is `Could not save practice:` followed by the exception | Each mounted checkbox returns to that shortcut's saved enabled value, with signals blocked. The handler returns before replacing the shortcut snapshot, calling `observer.configure`, or dismissing a reminder. |
+| Priority or favorite failure | `update_priority` / `update_favorite` catch `ValueError` and `sqlite3.Error` | Warning names the field and exception | Prior control restored with signals blocked. |
+| Practice enable/disable failure | [`update_enabled`](../../clickless/ui.py) catches `ValueError` and `sqlite3.Error` from [`Store.set_enabled`](../../clickless/storage.py) | Warning shows `Could not save practice:` and the exception | Each mounted checkbox returns to that shortcut's saved enabled value, with signals blocked. The handler returns before replacing the shortcut snapshot, calling `observer.configure`, or dismissing a reminder. |
 | Unreadable/malformed import | `import_markdown` catches file/parse error | Cannot read Markdown | No import commit. |
 | Import/restore commit failure | Store transaction and UI catch | Import failed | Non-duplicate failure rolls back selected operation. |
 | Export open/write/commit failure | QSaveFile path in `export_backup` | Export failed | No successful export reported; atomic commit mechanism used. |
 | Semantic model/search failure | [search.py](../../clickless/search.py), [SearchWindow.finish_search](../../clickless/finder.py) | Keyword results remain; exception logged | Loader failure cached; no explicit in-app retry. |
-| Hook installation failure | [WindowsObserver._listen](../../clickless/windows.py) → Bridge.error | Main status and error text | Monitoring unavailable; app UI can remain open. |
+| Hook installation failure | [WindowsObserver._listen](../../clickless/windows.py) → Bridge.error | Warning and editor error text | Monitoring unavailable; app UI can remain open. |
 | Discovery exceptions handled by scanner | Scanner/worker | Often no dialog | Partial or empty discovery; future scheduled scans may retry. |
 
 ## Cancellation versus failure
@@ -24,7 +24,9 @@ Import duplicates are intentional partial acceptance. Store records accepted IDs
 
 ## Limits and diagnostics
 
-Practice enable/disable uses the same caught-error recovery as priority and favorite. Deletion, settings saves and `save_app_order` from `_commit_group_order` do not. Do not describe all persistence errors as recoverable in place. Startup migrations also are not an all-encompassing user-visible recovery workflow.
+[MainWindow.show_warning](../../clickless/ui.py) opens a plain-text warning and updates the status action. `update_tray_tip` exposes the latest result through the tray tooltip. There is no persistent footer status line.
+
+`_commit_group_order` catches SQLite errors before updating the sidebar or table order. It removes the drag overlay and reports the failed save. Deletion and Settings saves still lack uniform recovery. Startup migrations have separate failure paths.
 
 Semantic exceptions use Python logging; there is no documented application-specific rotating log/redaction system. User dialogs can include exception text and paths. Use synthetic paths and payloads in bug reports; do not paste live catalogs or personal data as diagnostics.
 

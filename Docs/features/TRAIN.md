@@ -14,6 +14,8 @@ Train gives you a series of timed prompts and a session score. Click Less consum
 
 ## Setup and selection
 
+Choose **Train now** or press Ctrl+T. The time field sits beside **Start** and Cancel, with seconds in the label. During a session the footer action becomes **Stop Training**. Ctrl+T also stops the session.
+
 Train requires at least one enabled, unmuted, nonreference shortcut. The dialog chooses Random app or Choose app, categories, optional favorites-only, hard mode and response time. Category matching is case-insensitive. Hard mode hides keys. Response time is 1–3600 seconds.
 
 Random app selects an app for the session, not a new app for every prompt. The System Wide selection has special meaning in `training_candidates`: it initially draws from all apps; `training_tick` narrows to System Wide plus the active app. A specific app selection takes that app's rows. Document this implementation distinction rather than assuming automatic-practice scope rules apply unchanged.

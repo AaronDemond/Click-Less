@@ -1,19 +1,27 @@
 # Automatic practice
 
-Begin starts occasional prompts while the user works in eligible applications. End stops prompting. Ordinary usage observation has a separate lifetime and continues while practice is stopped.
+Automatic practice shows occasional prompts while the user works in eligible applications. Ordinary usage observation has a separate lifetime and continues while practice is stopped.
 
 ## Implementation map
 
 | Responsibility | Source and symbols |
 | --- | --- |
-| Session scope and settings | [ui.py](../../clickless/ui.py): `choose_practice_scope`, `choose_practice_apps`, `practice_dialog`, `set_practice_running` |
+| Session scope and settings | [ui.py](../../clickless/ui.py): `choose_practice_apps`, `practice_dialog`, `set_practice_running` |
 | Scheduling and matching | [trainer.py](../../clickless/trainer.py): `configure`, `tick`, `eligible`, `key_pressed` |
 | Popup | `Reminder`, `MainWindow.tick`, `on_chord` in ui.py |
 | Input reservation | [interception.py](../../clickless/interception.py): `PracticeInterception`; [windows.py](../../clickless/windows.py): hook callback |
 
 ## Eligibility and timing
 
-The running flag starts false on every launch. Begin first chooses all eligible shortcuts or favorites only, then an application scope. Confirmed app scope persists; favorites-only is session state. Cancelling either chooser leaves the new session unstarted.
+Practice starts stopped. **Passive training**, Ctrl+B and the tray's **Begin automatic practice** open one dialog. Choose a mode and press **Begin**. Cancel leaves the session stopped and discards draft changes.
+
+| Mode | Scope |
+| --- | --- |
+| All apps | Default each time. No application restriction. |
+| Choose apps | Search eligible applications and check at least one to enable Begin. Filtering retains checks. System Wide rows participate within those apps. |
+| Favorites | Eligible favorites across all apps for this session. Disabled when none qualify. |
+
+The picker restores the [last confirmed app list](../architecture/STATE_MANAGEMENT.md#ownership-map) when returning to Choose apps. The catalog tabs do not set this scope. **Stop passive**, Ctrl+B or the tray's End action stops prompting. [PracticeDialogTests](../../tests/test_practice_dialog.py) covers all three modes, restoration, cancellation and missing favorites.
 
 Candidates must be enabled, unmuted and nonreference, with favorite required when selected. They must belong to System Wide or match the active executable/alias. Explicit app selection first requires the foreground app to match a selected non-System app; System Wide shortcuts then participate inside that scope.
 

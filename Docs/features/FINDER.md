@@ -1,6 +1,6 @@
 # Finder and search
 
-The global Shortcut Finder looks up saved actions for the application active at invocation plus System Wide. The main table reuses search infrastructure across the whole catalog and also offers performed-key search.
+The global Shortcut Finder looks up saved actions for the application active at invocation plus System Wide. The main table searches the open apps, or the whole catalog in Show all applications. It also offers performed-key search.
 
 ## Implementation map
 
@@ -20,6 +20,12 @@ Disabled and muted rows remain searchable. Reference labels include action, cate
 
 Up/Down browse visible ranked results while focus stays in the search field. Escape hides Finder and attempts to restore the prior foreground window. Losing activation hides it. Focus retries are bounded and stop on hide.
 
+## Shortcut column
+
+[ResultDelegate](../../clickless/finder.py) paints the same rounded [keycaps](../ui/COMPONENT_CATALOG.md) as the catalog. Chords show plus signs between keys. Typed sequences keep case and order without separators. Finder right-aligns the keys and wraps between them within 40% of the viewport. A long reference wraps inside one cap. The item retains plain text for its tooltip and the encoded keys for painting. Filtering recalculates column width from the remaining items.
+
+[ShortcutKeycapTests](../../tests/test_shortcut_keycaps.py) compares catalog and Finder output and checks narrow sequences and long expressions.
+
 ## Immediate and delayed search
 
 Immediate ranking favors exact, prefix and substring matches, then token prefixes, aliases and limited typo tolerance. Blank input returns the scope. Literal matches take priority over semantic similarity; ties retain input order.
@@ -32,7 +38,7 @@ Finder displays ranked order and preserves an explicitly navigated selection if 
 
 ## Performed-key search
 
-The main table's alternate mode captures input only while its search field has focus in the foreground main window. The hook consumes captured keys. It filters exact chords or typed-sequence prefixes and bypasses semantic search. Escape is captured as an Escape query and then moves focus to the search-type control. Focus loss clears capture.
+Click the magnifier or use **Applications → Search by actual shortcut**. Switching modes clears the query and focuses the field. The main table's alternate mode captures input only while its search field has focus in the foreground main window. The hook consumes captured keys. It filters exact chords or typed-sequence prefixes and bypasses semantic search. Escape is captured as an Escape query and then clears focus from the field. Focus loss clears capture.
 
 MainWindow and Finder share only worker/model infrastructure, not query text, timers, pending futures or result maps.
 

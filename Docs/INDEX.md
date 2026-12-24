@@ -25,7 +25,7 @@ Choose the row closest to your task. Follow related links only as needed. For a 
 | Capability / task | Owning page | Related boundary |
 | --- | --- | --- |
 | Edit, enable, favorite, prioritize, classify or categorize shortcuts | [Catalog](features/CATALOG.md) | [Store access](patterns/DATA_ACCESS.md), [row controls](patterns/COMPONENTS.md) |
-| Drag application groups or sort shortcut columns in the catalog table | [Catalog table order](features/CATALOG.md#table-order) | [State](architecture/STATE_MANAGEMENT.md), [accessibility](ui/ACCESSIBILITY.md) |
+| Select multiple apps, reorder the sidebar or sort shortcut columns | [Catalog navigation](features/CATALOG.md#navigation-and-selection) and [order](features/CATALOG.md#table-order) | [State](architecture/STATE_MANAGEMENT.md), [accessibility](ui/ACCESSIBILITY.md) |
 | Discover apps or reconcile executable versions/aliases | [Applications](features/APPLICATIONS.md) | [Background work](patterns/ASYNC_OPERATIONS.md) |
 | Find shortcut storage, duplicate rules, or merge/cleanup behavior | [Applications: merge and cleanup](features/APPLICATIONS.md#merge-and-duplicate-cleanup) | [Catalog uniqueness](features/CATALOG.md#keys-identity-and-invariants), [shortcut storage](patterns/DATA_ACCESS.md#shortcut-and-metadata-storage) |
 | Import Markdown by `##` heading, skip conflicts or undo a batch | [Markdown import and undo](features/MARKDOWN_IMPORT.md) | [Data flow](architecture/DATA_FLOW.md) |
@@ -34,7 +34,7 @@ Choose the row closest to your task. Follow related links only as needed. For a 
 | Run focused scored practice | [Train](features/TRAIN.md) | [Shared state](architecture/STATE_MANAGEMENT.md) |
 | Count real usage or inspect daily history | [Usage tracking](features/USAGE_TRACKING.md) | [Data access](patterns/DATA_ACCESS.md), [backup restore](features/BACKUP_RESTORE.md) |
 | Look up actions or filter the main table | [Finder and search](features/FINDER.md) | [Cancellation](patterns/ASYNC_OPERATIONS.md) |
-| Preview, save or customize appearance | [Themes](features/THEMES.md) | [Design system](ui/DESIGN_SYSTEM.md), [accessibility](ui/ACCESSIBILITY.md) |
+| Preview Large mode, save or customize appearance | [Themes](features/THEMES.md) | [Design system](ui/DESIGN_SYSTEM.md), [accessibility](ui/ACCESSIBILITY.md) |
 
 For a new capability, copy the [feature template](features/TEMPLATE.md) to its owning page and link it here. Split large features into a folder only when behavior and invariants need separate pages. Keep shared mechanisms in the existing architecture/pattern pages instead of duplicating them.
 

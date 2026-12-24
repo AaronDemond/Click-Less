@@ -11,7 +11,7 @@
 | Import | `upsert_apps`, `import_shortcuts`, `import_backup` | Markdown import may create heading-named apps, then `import_shortcuts` groups by `app_id` with one undo batch per app in one transaction; conflicts skipped, accepted IDs recorded; backup restore also writes validated daily rows for inserted IDs; non-duplicate failures roll back transaction. |
 | Delete / bulk enable | `delete_many`, `set_enabled` | Transactional batches; `delete_many` also drops a category name for that app when no remaining shortcut uses it; reference category protected from bulk enable. |
 | Usage | `increment`, `stored_usage`, `usage_history` | Total/day increment together; `stored_usage` returns saved dates without gap filling; graph reads fill date gaps. |
-| Preferences | `save_settings`, `save_color_scheme`, `save_app_order`, geometry/color helpers | JSON or scalar metadata; separate calls do not form a global UI transaction. |
+| Preferences | `save_settings`, `save_color_scheme`, `save_large_mode`, `save_app_order`, geometry/color helpers | JSON or scalar metadata; separate calls do not form a global UI transaction. |
 
 SQLite enables foreign keys and WAL. `_shortcut_transaction` uses BEGIN IMMEDIATE when not already in a transaction so duplicate checks and writes are kept together across connections. `DuplicateShortcut` is a specialized integrity error; imports catch it to skip practice conflicts, while unexpected errors abort the enclosing transaction.
 

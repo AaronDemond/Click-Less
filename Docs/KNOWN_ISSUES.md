@@ -34,9 +34,33 @@ Native discovery still needs separate Windows validation. See [applications](fea
 
 **Standalone modifiers.** [WindowsObserver._listen](../clickless/windows.py) detects a solo modifier on release. The hook uses the interception result for usage tracking, but only suppresses release for keys already in `suppressed`. A score alone cannot establish that the target never received the modifier. Native delivery of standalone modifiers remains unverified.
 
+## Grouped catalog checkbox
+
+**Open in source at `bc0f859`.** In **Applications → Show all applications**, leave one group collapsed and another expanded, with a practice row in each. The header promises to toggle visible shortcuts. [MainWindow.apply_filter](../clickless/ui.py) collects `visible_practice_ids` before checking grouped expansion. `toggle_group` clears highlighting but leaves that set unchanged. Clicking the header can therefore persist changes to hidden rows. Use an individual row checkbox to limit the change.
+
+To verify a fix, toggle the header after collapsing and reopening a group. Confirm only matching rows in expanded groups change and the header reflects that same set. Keep the broader [footer command](features/CATALOG.md#navigation-and-selection) separate.
+
+## Help and action labels
+
+**Open in source at `bc0f859`.** Open F1 and compare [show_help](../clickless/ui.py) with [Train](features/TRAIN.md). Help says training executes real actions. The ready dialog and interception path reserve the requested answer. Unrelated commands can still reach the target. See [native verification limits](#training-shortcut-consumption).
+
+Help and the [README](../README.md) also direct users to bulk buttons below the table and a two-step practice chooser. Use the [row context menu](features/CATALOG.md#navigation-and-selection) and [single practice dialog](features/AUTOMATIC_PRACTICE.md#eligibility-and-timing). The footer calls automatic practice **Passive training** while the tray and dialog say **automatic practice**. Verify corrections against both entry points and distinguish explicit Reference from the typed-sequence override.
+
+During Train, `choose_training` changes the button to **Stop Training** but leaves the **Train now (Ctrl+T)** tooltip and play icon. Verify that the label, tooltip and icon agree before, during and after a session.
+
+## Theme and control feedback
+
+**Open in source at `bc0f859`.** Choose a dark or custom scheme in Settings. [STYLE_TEMPLATE](../clickless/widgets.py) uses Light palette values for `settingsSave` even when other primary actions follow the preview. Compare Save and its hover state with the editor after changing Accent. The shared `primary`, `primary_hover`, `primary_border` and `on_primary` roles support this check.
+
+In Light, the checked [FavoriteBox](../clickless/widgets.py) uses `#e9a200` against `#ffffff`, approximately 2.18∶1 by relative luminance. Against the selection color `#cfe2ff` the pair is 1.66∶1. These are [palette](../clickless/theme.py) calculations. Check a darker star or contrasting outline in normal and selected rows, retaining the filled versus outlined shapes.
+
+## Catalog test mismatches
+
+**Open at `bc0f859`, identified by inspection.** [UiTests.test_action_search_by_meaning](../tests/test_ui.py) accesses the removed `search_type` combo. The current toggle is `search_action`. [SchemeTests.test_fresh_settings](../tests/test_color_schemes.py) expects Classic on a fresh profile while [startup](../clickless/ui.py) selects Light. Update the fixtures before treating these checks as evidence of current behavior.
+
 ## Accessibility and native input verification
 
-Existing tests establish selected focus, naming, layout, wrapping and palette behavior. They do not establish a completed screen-reader, all-DPI, OS high-contrast or global-hotkey-conflict audit. Chart per-point detail is mouse-hover-driven; keyboard-equivalent point exploration is not established. Catalog group drag and header-click column sort have no current test assertions; reorder is mouse-only besides Escape-to-cancel.
+Existing tests establish selected focus, naming, layout, wrapping and palette behavior. They do not establish a completed screen-reader, all-DPI, OS high-contrast or global-hotkey-conflict audit. Chart per-point detail is mouse-hover-driven; keyboard-equivalent point exploration is not established. [Sidebar drag coverage](features/CATALOG.md#table-order) includes persistence and Escape. Reordering still requires a pointer. Check group-header drag and column sort separately.
 
 Offscreen UI fixtures disable monitoring/discovery. Direct matcher/interception assertions do not prove the full Windows hook's behavior for every modifier/layout or elevated target. See [accessibility](ui/ACCESSIBILITY.md) and [event handling](patterns/EVENT_HANDLING.md).
 

@@ -11,7 +11,8 @@
 | Primary action | primary, primary_hover, primary_border, on_primary | Primary buttons via objectName/style |
 | Focus | focus plus editor-specific focus painting | Field borders and ButtonFocusStyle |
 | Selection | selection / QPalette.Highlight, text / HighlightedText | Table/Finder selection |
-| Keycaps | key_top, key, key_bottom, key_border | KeyCaps and reference expressions |
+| Keycaps | key_top, key, key_bottom, key_border | KeycapLayout in the catalog, editor, reminder and Finder |
+| Favorite and passive practice | favorite, passive, passive_hover, white | Checked star, Passive training and Begin |
 | Separators and scrolling | border, divider, row_line, scroll_thumb | Panels, table and scrollbars |
 | Typography/layout | STYLE_TEMPLATE and local layout values | Headings, muted text and dialog spacing |
 
@@ -27,9 +28,19 @@ See [theme behavior](../features/THEMES.md) for commit/cancel and persistence. U
 
 ## Desktop layout
 
-MainWindow's minimum is 480×400; it chooses an initial size and adapts toolbar columns/widths and table columns on resize. Shortcut editor is a separate dialog with scrolling. Reminder can be dragged/resized and fitted to available screen geometry. Finder caps its size to the current screen's available area, wraps long action/key text and limits its key column relative to viewport width.
+[MainWindow._initial_size](../../clickless/ui.py) centers the window on the primary screen, up to 1672×941 with a 480×400 minimum. `layout_catalog` aligns the sidebar and catalog footers. As width shrinks, Import and Export stack, the search field moves below the tabs and the training controls move below the count. Long app headings elide with a tooltip. The editor scrolls and the reminder remains draggable and resizable.
 
-Catalog group drag paints `GroupDragOverlay` with the `surface` role and snapshots of each visible group. The lifted header snapshot temporarily sets `QFrame#groupHeader` to `surface` with no border. `CatalogHeader` fills the active sort column with mixed `surface`/`accent` (0.22) and a 3 px accent underline, using DemiBold accent text instead of Qt's sort indicator. Theme.changed repaints the header viewport. Viewport grabs during drag are not a verified high-DPI contract.
+| Layout rule | Compact | Large mode |
+| --- | --- | --- |
+| Catalog row height | 36 px | 54 px |
+| Stack search and footer actions below this window width | 920 px | 1120 px |
+| Narrow sidebar and compact controls below this width | 710 px | 820 px |
+
+`resize_columns` hides Category below 870 px and Times used below 750 px of table viewport width. `reserve_scrollbar_space` keeps the right margin stable when vertical scrolling disappears. `AppSection` adjusts title spacing and accounts for the divider when a section folds. `CatalogHeader` uses bold text on `group`, aligns numeric columns and combines chart, edit and delete under **Actions**. See [catalog sorting](../features/CATALOG.md#table-order).
+
+Use square edges for panels, fields, buttons, focus outlines, checkboxes and the capture frame. Only the shortcut keys inside use rounded corners. On Windows 11, [square_window_frame](../../clickless/__main__.py) requests square native frames on top-level focus changes. [Corner checks](../../tests/test_square_corners.py) exercise control borders, capture, focus and theme changes. Native frames need a Windows check.
+
+`STYLE_TEMPLATE` supplies the base rules. `LARGE_STYLE` adds larger type, spacing and controls. Use [Large mode](../features/THEMES.md#large-mode) to preview both sizes. See the [theme exceptions](../KNOWN_ISSUES.md#theme-and-control-feedback) before reusing button colors.
 
 These are code-observed layout mechanisms. They do not establish a verified support matrix across DPI scales, multi-monitor transitions or screen readers.
 

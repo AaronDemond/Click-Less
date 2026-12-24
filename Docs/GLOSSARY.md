@@ -7,7 +7,7 @@ Use consistent terms for concepts that affect behavior or persisted data. Keep i
 | Click Less / Learning Shortcuts | This Windows desktop shortcut application | Project/skill names refer to the same checkout | [README](../README.md) |
 | Catalog / shortcut library | User-saved app/category/shortcut records | User-maintained library records | [Catalog](features/CATALOG.md) |
 | Application | A stored identity with executable and possible aliases | Name alone does not determine runtime scope | [Applications](features/APPLICATIONS.md) |
-| App order | Saved list of application IDs for catalog group sequence | Drag of a group header persists it; column sort of shortcut rows does not | [Catalog table order](features/CATALOG.md#table-order) |
+| App order | Saved application IDs in sidebar and grouped catalog order | Dragging a sidebar row or group header persists this order. Column sorting and selecting a stack leave it unchanged. | [Catalog table order](features/CATALOG.md#table-order) |
 | Category | Per-application name on shortcut rows and in the `categories` table | The same spelling in another application is a different category. A new application starts with none. Reference is reserved and is not offered for practice. | [Catalog](features/CATALOG.md) |
 | System Wide | Special application ID `system` | Global usage/Finder scope; practice scope still has mode-specific filtering | [Automatic practice](features/AUTOMATIC_PRACTICE.md), [Train](features/TRAIN.md) |
 | Enabled | Eligible for practice subject to other filters | Disabled rows can still accumulate ordinary usage | [Usage](features/USAGE_TRACKING.md) |
@@ -19,7 +19,7 @@ Use consistent terms for concepts that affect behavior or persisted data. Keep i
 | Improper format | Legacy reserved reference category | Compatibility input normalized toward Reference | [Import](features/MARKDOWN_IMPORT.md) |
 | Typed sequence | Ordered, case-sensitive characters encoded after `-1` | Distinct from simultaneous virtual-key combinations | [Markdown parser](../clickless/markdown_import.py) |
 | Sequence override | Saved opt-in to practice a long sequence literally | Does not make every arbitrary reference encoding a valid practice chord | [Reference tests](../tests/test_reference_shortcuts.py) |
-| Automatic practice | Scheduled prompts with input interception | Begins stopped; separate from observation | [Automatic practice](features/AUTOMATIC_PRACTICE.md) |
+| Automatic practice (Passive training) | Scheduled prompts with input interception | Begins stopped; separate from observation | [Automatic practice](features/AUTOMATIC_PRACTICE.md) |
 | Train | Focused scored session | Consumes the current answer without grace. Score is transient. | [Train](features/TRAIN.md) |
 | Times Used | Stored count of matched ordinary input | Not recorded for Reference rows; not practice success, Train score or proof target action succeeded | [Usage](features/USAGE_TRACKING.md) |
 | Import batch | Persisted membership of added shortcut IDs for one app | Undo removes surviving IDs, including edited versions | [Import/undo](features/MARKDOWN_IMPORT.md) |

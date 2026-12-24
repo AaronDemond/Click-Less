@@ -16,7 +16,7 @@ Settings previews Classic, Light, Midnight Forest, Amethyst and GitHub Dark. A s
 
 | Given | When | Then |
 | --- | --- | --- |
-| Fresh preferences | Launch | Use Classic. |
+| No saved scheme or custom colors | Launch | Use Light. Large mode defaults off. |
 | Settings open | Select preset | Preview across existing widgets without committing the scheme. |
 | Preview active | Save | Persist scheme. |
 | Preview active | Cancel/close | Restore previous scheme and custom colors. |
@@ -28,6 +28,12 @@ Settings previews Classic, Light, Midnight Forest, Amethyst and GitHub Dark. A s
 Custom fields are Background, Text, Accent and Borders. Each maps to several semantic roles in a selected base palette; overriding Accent also selects contrasting primary-button text. This is not arbitrary per-widget styling.
 
 Theme is QApplication-owned, and preview is application-wide. Theme changes update QPalette and the generated stylesheet, emit a signal for cached artwork and affect paint-time `color(role)` calls. A legacy event filter substitutes old custom literals only in custom mode.
+
+## Large mode
+
+Settings places **Large mode** beside the color scheme and arranges automatic practice settings in two columns. `MainWindow.preview_density` updates the live layout and [shared styles](../ui/DESIGN_SYSTEM.md#desktop-layout). Cancel restores the starting size and scheme. Save writes `metadata.large_mode` as `1` or `0` through `Store.save_large_mode`. A missing flag keeps existing profiles compact. Changing only appearance leaves prompt timing and scope intact.
+
+[LargeModeTests](../../tests/test_catalog_layout.py) covers preview, cancellation, restart and independence from practice preferences. For the older fresh-theme assertion see [test mismatches](../KNOWN_ISSUES.md#catalog-test-mismatches).
 
 ## Extension rules
 

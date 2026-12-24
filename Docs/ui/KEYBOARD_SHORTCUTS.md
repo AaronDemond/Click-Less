@@ -7,31 +7,34 @@ Bindings live in [MainWindow.__init__/build_ui](../../clickless/ui.py), [Shortcu
 | Keys | Action / handler | Scope and condition |
 | --- | --- | --- |
 | Ctrl+A | Add shortcut / add_shortcut | Main window |
-| Ctrl+T | Open/stop Train / choose_training | Main window |
-| Ctrl+B | Begin/End automatic practice / set_practice_running | Main window |
+| Ctrl+T | Train now / Stop Training via choose_training | Main window |
+| Ctrl+B | Passive training / Stop passive via set_practice_running | Main window |
 | Ctrl+I | Import / import_markdown | Main window |
 | Ctrl+E | Export / export_backup | Main window |
 | Ctrl+Shift+I | Undo import / undo_import | Main window |
 | Ctrl+S | Settings / practice_dialog | Main window |
 | Ctrl+Shift+C | Custom colors / customize | Main window |
 | F1 | Help / show_help | Main window |
-| Ctrl+Shift+E | Enable selected / set_selected_enabled | Main window; selected nonreference rows. A failed write restores visible boxes; see [error handling](../patterns/ERROR_HANDLING.md). |
-| Ctrl+Shift+D | Disable selected / set_selected_enabled | Main window. Same failure recovery as Ctrl+Shift+E. |
-| Ctrl+Shift+Delete | Delete selected / delete_selected | Main window; multi-delete confirmation |
+| Ctrl+Shift+E | Enable highlighted rows / set_selected_enabled | Main window; selected nonreference rows. A failed write restores visible boxes; see [error handling](../patterns/ERROR_HANDLING.md). |
+| Ctrl+Shift+D | Disable highlighted rows / set_selected_enabled | Main window. Same failure recovery as Ctrl+Shift+E. |
+| Ctrl+Shift+Delete | Delete highlighted rows / delete_selected | Main window; multi-delete confirmation |
 | Ctrl+F | Focus app picker / focus_app_search | Editor window |
 | Ctrl+O | Browse executable / browse_app | Editor QShortcut |
 | Ctrl+Shift+N | Add category / add_category | Editor QShortcut |
 | Alt+S / Alt+C | Save / cancel | Editor |
+| Enter on Shortcut type | Focus the text field or begin capture | Editor, with the type list closed |
 | Enter on Save | save_button.click | Focused editor Save, explicit event filter |
-| Escape | `_cancel_group_drag` then `clear_main_focus` | Main window. During an application-group drag the event filter consumes Escape and does not clear focus. |
+| Escape | `_cancel_group_drag` or `clear_main_focus` | Main window. During an application-group drag the event filter consumes Escape and does not clear focus. |
 | Ctrl+Alt+Shift+S | Finder invocation | Global Windows hotkey with hook fallback |
 | Up/Down | Browse matches | Finder search field |
 | Escape | dismiss | Finder |
 | Alt+R | Reset colors | Custom-color dialog |
 
+The bulk bindings act on highlighted rows. The **Selected** tab shows practice-enabled rows. See [catalog selection](../features/CATALOG.md#navigation-and-selection) for Ctrl and Shift gestures on apps and rows.
+
 ## Context-sensitive Escape and capture
 
-Editor combination recording uses Escape to cancel; Individual key mode can record Escape. An in-progress catalog group drag consumes Escape and restores the previous group order. Main-table performed search captures Escape as the searched shortcut and moves focus to search type. Train consumes Escape to skip only when the active prompt does not itself expect Escape and the event is in the prompt's app/time window. If Escape is the answer, use the Skip button to skip. There is no keyboard binding that moves an application group.
+Editor combination recording uses Escape to cancel; Individual key mode can record Escape. An in-progress catalog group drag consumes Escape and restores the previous group order. Main-table performed search captures Escape as the searched shortcut and clears focus from the search field. Train consumes Escape to skip only when the active prompt does not itself expect Escape and the event is in the prompt's app/time window. If Escape is the answer, use the Skip button to skip. There is no keyboard binding that moves an application group.
 
 These routes cross Qt shortcut handling and the native hook; consult [event routing](../patterns/EVENT_HANDLING.md) before changing precedence. Text fields, modal dialogs and other windows may have their own standard Qt bindings. The table above is registration evidence, not a complete native conflict audit.
 

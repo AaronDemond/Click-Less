@@ -12,7 +12,9 @@ Current evidence is control-level: accessible names, keyboard handlers, focus po
 | Finder | Search focus/retries, Up/Down navigation, Escape dismissal | [ShortcutFinder](../../clickless/finder.py); [Finder tests](../../tests/test_finder.py) |
 | Reminder | Nonactivating popup avoids taking keyboard focus | [Reminder](../../clickless/ui.py); [test_popup_cannot_accept_keyboard_focus](../../tests/test_ui.py) |
 | Row controls | Accessible names refreshed with current action/ID | [ShortcutDelegate](../../clickless/widgets.py) |
-| Catalog group order | Mouse drag on the group header; collapse is the header button; Escape cancels an in-progress drag | [MainWindow.add_group / `_group_header_event`](../../clickless/ui.py) |
+| Catalog navigation | The app list accepts focus. The table uses `Qt.NoFocus`. Row controls have their own focus policies. Drag sidebar rows or group headers with the pointer. Escape cancels a drag. | [MainWindow.build_ui and _group_header_event](../../clickless/ui.py) |
+| Shortcut type | Enter with the popup closed focuses text for Typed sequence or Reference and starts recording for the other types. | MainWindow.eventFilter |
+| Passive training | Choose apps focuses search. Begin is the default and requires a checked app in that mode. | MainWindow.choose_practice_apps |
 | Catalog column sort | Clickable header labels with sort-direction tooltips; enable/edit/delete columns are not sortable | [CatalogHeader](../../clickless/ui.py), `sort_by_header` |
 | Icon buttons | Tooltip and accessible name supplied | widgets.icon_button |
 | Long content | ElidingLabel retains full text; Finder wraps columns | [widgets.py](../../clickless/widgets.py), Finder ResultDelegate |
@@ -26,7 +28,7 @@ Theme tests compare selected role pairs and rendering changes. They do not certi
 
 ## Manual review recipe
 
-Use synthetic catalog data. Record Windows version, scaling, input device and assistive software. Walk the main toolbar, editor, row actions, Finder, Settings and chart using keyboard only; inspect tab/reverse-tab order, focus visibility and exit behavior. Check that recycled rows announce the current action and that modal rejection returns focus somewhere usable. Confirm that application groups cannot be reordered from the keyboard, that Escape cancels a drag, and that sortable headers remain reachable with a pointing device.
+Use synthetic catalog data. Record Windows version, scaling, input device and assistive software. Walk the sidebar, catalog tabs, footer, editor, row actions, Finder, Settings and chart using keyboard only; inspect tab/reverse-tab order, focus visibility and exit behavior. Check that recycled rows announce the current action and that modal rejection returns focus somewhere usable. Confirm that application groups cannot be reordered from the keyboard, that Escape cancels a drag, and that sortable headers remain reachable with a pointing device.
 
 Repeat long labels and compact layouts at the scales under review. Test empty results, disabled reference controls and validation feedback. For screen readers, verify names, roles, values and changes rather than relying on visual labels.
 

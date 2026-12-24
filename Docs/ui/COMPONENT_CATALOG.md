@@ -2,16 +2,18 @@
 
 | User intent | Canonical component | Consumer | Boundary |
 | --- | --- | --- | --- |
-| Display or record shortcut keys | [KeyCaps](../../clickless/widgets.py) | Editor, rows, Reminder | Capture delegates keyboard observation; Reference displays as one expression. |
+| Display or record shortcut keys | [KeyCaps and KeycapLayout](../../clickless/widgets.py) | Editor, rows, Reminder, Finder delegate | KeyCaps handles recording and scaling. KeycapLayout measures and paints keys. |
+| Show a stack of applications | [AppSection and AppTitle](../../clickless/ui.py) | MainWindow.sync_sections | Each section uses the shared table model and column widths. |
+| Toggle a favorite | [FavoriteBox](../../clickless/widgets.py) | ShortcutDelegate | Star with a focus rectangle and a full control hit area. |
 | Select practice priority | [PriorityPicker](../../clickless/widgets.py) | ShortcutDelegate | Values 1–10; wheel ignored; caller persists. |
 | Show theme-aware icon action | [icon_button / set_icon](../../clickless/widgets.py) | Main UI and row actions | Accessible tooltip/name; refresh artwork on theme changes. |
 | Show long title without losing full text | [ElidingLabel](../../clickless/widgets.py) | Reminder and UsageDialog | Plain text, retained full text, resized elision. |
 | Reuse row controls while scrolling | [ShortcutDelegate](../../clickless/widgets.py) | Main table | Binds current ID; blocks value signals during refresh. |
-| Sort catalog columns | [CatalogHeader](../../clickless/ui.py) | Main table | Paints the active column with accent; sectionClicked → `sort_by_header`. |
-| Drag application groups | [GroupDragOverlay](../../clickless/ui.py) plus `QFrame#groupHeader` | Main table | Overlay is mouse-transparent; header OpenHandCursor; commit through `save_app_order`. |
-| Draw application rows | [AppDelegate](../../clickless/widgets.py) | Application picker | App text/icon presentation. |
+| Sort catalog columns | [CatalogHeader](../../clickless/ui.py) | Main table | Shows direction in the active header label; sectionClicked → `sort_by_header`. |
+| Drag application groups | [GroupDragOverlay](../../clickless/ui.py) plus `QFrame#groupHeader` | Sidebar and grouped table | Mouse-transparent overlay follows the active viewport. Commit through `save_app_order`. |
+| Draw application rows | [AppDelegate](../../clickless/widgets.py) | Applications sidebar | App text, artwork, counts and drag snapshots. |
 | Present practice prompt | [Reminder](../../clickless/ui.py) | Automatic practice and Train | Shared geometry; does not accept keyboard focus; specialized lifetime. |
-| Browse ranked lookup results | [ResultsTree / ResultDelegate](../../clickless/finder.py) | ShortcutFinder | Wrapped action/key text, reference keycaps, main input retains focus. |
+| Browse ranked lookup results | [ResultsTree / ResultDelegate](../../clickless/finder.py) | ShortcutFinder | Wrapped actions and keycaps. Search retains focus. |
 | Select backup apps | [BackupDialog](../../clickless/backup_dialog.py) | Export and restore | Filtering does not alter checked IDs. |
 | Inspect daily history | [UsageDialog / DailyChart](../../clickless/usage_dialog.py) | Row chart button | Per-shortcut range/hover state; Store owned by parent. |
 

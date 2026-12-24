@@ -22,7 +22,7 @@ Evidence: [UiTests.test_duplicate_validation_preserves_data](../../tests/test_ui
 
 | Step | Sender → receiver | Payload and validation | Result |
 | --- | --- | --- | --- |
-| 1 | Practice checkbox, Check/Uncheck, or Ctrl+Shift+E / Ctrl+Shift+D → `toggle_enabled` or `set_selected_enabled` | Shortcut ID and the new enabled value. A checkbox click applies to the expanded selection when that row is selected. | `update_enabled` drops reference-only IDs, including long sequences without an override. An empty set returns immediately. |
+| 1 | Checkbox, context menu, bulk binding or Clear selection → `update_enabled` | Resolve the [command scope](../features/CATALOG.md#navigation-and-selection) before writing. | Discard reference-only IDs and return if none remain. |
 | 2 | UI → `Store.set_enabled` | Remaining IDs and the enabled flag | One transaction sets `enabled` on rows whose category is not Reference. |
 | 3 | Failure: `ValueError` or `sqlite3.Error` | The checkbox may already show the new value | Status is `Could not save practice:` plus the exception. Mounted boxes are set back to the snapshot value with signals blocked. The snapshot, observer, and any showing reminder stay as they were. |
 | 4 | Success | Store read of every shortcut, including references | Set mounted boxes to the saved value, replace `self.shortcuts`, call `observer.configure`, and dismiss a reminder whose pending shortcut was disabled. Status reports how many shortcuts changed. |
@@ -33,11 +33,11 @@ Sources: `MainWindow.update_enabled` in [ui.py](../../clickless/ui.py) and `Stor
 
 | Step | Sender → receiver | Payload and validation | Result |
 | --- | --- | --- | --- |
-| 1 | Group header mouse move past start-drag distance → `_group_header_event` | `group_app_id` on the header | Install an application event filter, closed-hand cursor, grab visible groups into `GroupDragOverlay`. |
+| 1 | Sidebar or group header → `_group_header_event` | Resolve the pressed app ID and wait for Qt's drag threshold. | Install the application event filter, switch cursor and snapshot the source viewport into `GroupDragOverlay`. |
 | 2 | Mouse move → `_move_group_drag` | Global position | Edge auto-scroll. Other groups animate around a gap. Overlay follows the pointer. |
 | 3 | Escape → `_cancel_group_drag` | Key press, not auto-repeat | Drop visuals, restore cursor, no Store write. |
 | 4 | Left-button release in a new slot → `_finish_group_drag` | Drop index among visible groups | Queue `_commit_group_order` on the next timer turn so the header is not reparented during the release. |
-| 5 | UI → `Store.save_app_order` then `place_groups` | List of application IDs | Persist `metadata.app_order` and restack groups without deleting shortcut rows. `_commit_group_order` does not catch a failed write. |
+| 5 | UI → `Store.save_app_order` then `place_groups` | Application IDs | On success refresh the sidebar and restore its scroll position. On SQLite failure clear drag visuals and [show a warning](../patterns/ERROR_HANDLING.md) before changing the displayed order. |
 
 Column-header clicks stay in the UI: `sort_by_header` → `apply_column_sort`. They do not call Store. Details are on [catalog table order](../features/CATALOG.md#table-order).
 
