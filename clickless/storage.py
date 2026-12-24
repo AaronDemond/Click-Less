@@ -401,11 +401,14 @@ class Store:
         return [s for s in rows if include_references or not s.reference_only]
 
     def categories(self, app_id):
-        defaults = ["Edit", "Window", "Commands", "View", "File", "Navigation", "General"]
+        """Category names stored for this application only.
+
+        A new application has none until a shortcut is saved for it or the user
+        adds one. Names come from this app's rows, not from a shared list.
+        """
         custom = [r[0] for r in self.db.execute(
             "SELECT name FROM categories WHERE app_id=? ORDER BY name COLLATE NOCASE", (app_id,))]
-        seen = {name.casefold() for name in defaults}
-        return defaults + [name for name in custom if name.casefold() not in seen and not is_reference_category(name)]
+        return [name for name in custom if name.strip() and not is_reference_category(name)]
 
     def add_category(self, app_id, name):
         name = name.strip()
@@ -591,7 +594,24 @@ class Store:
 
     def delete_many(self, ids):
         with self.db:
+            used = []
+            for sid in ids:
+                row = self.db.execute(
+                    "SELECT app_id, category FROM shortcuts WHERE id=?", (sid,)).fetchone()
+                if row:
+                    used.append((row["app_id"], row["category"]))
             self.db.executemany("DELETE FROM shortcuts WHERE id=?", ((sid,) for sid in ids))
+            seen = set()
+            for app_id, category in used:
+                key = (app_id, category.casefold())
+                if key in seen:
+                    continue
+                seen.add(key)
+                # Drop the name only when this application no longer has a shortcut in it.
+                self.db.execute("""DELETE FROM categories WHERE app_id=? AND name=? COLLATE NOCASE
+                    AND NOT EXISTS (SELECT 1 FROM shortcuts
+                        WHERE app_id=? AND category=? COLLATE NOCASE)""",
+                    (app_id, category, app_id, category))
 
     def set_enabled(self, ids, enabled):
         with self.db:

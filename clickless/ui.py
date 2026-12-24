@@ -474,8 +474,10 @@ class MainWindow(finder.SearchWindow):
         self.action=QLineEdit(); self.action.setPlaceholderText("What does this shortcut do?"); self.action.setMaxLength(120)
         right.addWidget(self.action)
         right.addSpacing(24); right.addWidget(QLabel("Category")); right.addSpacing(7)
+        self.practice_category=""
         self.category=QComboBox(); self.category.setEditable(True)
-        self.category.setToolTip("Select a category or type a new one; Save adds it for this application.")
+        self.category.setToolTip("Categories belong to the selected application. Type a new one or use +; Save keeps it for this application only.")
+        self.category.lineEdit().setPlaceholderText("No categories yet")
         self.category.addItems(self.store.categories(self.app_combo.currentData() or SYSTEM))
         self.app_combo.currentIndexChanged.connect(self.update_categories)
         category_row=QHBoxLayout(); category_row.setSpacing(8)
@@ -870,11 +872,25 @@ class MainWindow(finder.SearchWindow):
         app_id=self.app_combo.currentData()
         if not app_id:
             return
+        names=self.store.categories(app_id)
+        folded={name.casefold(): name for name in names}
+        previous=self.category.currentText().strip()
         self.category.blockSignals(True)
         self.category.clear()
-        self.category.addItems(self.store.categories(app_id))
-        self.practice_category="Edit"
-        self.category.setCurrentText(self.practice_category if self.category.isEnabled() else REFERENCE_CATEGORY)
+        self.category.addItems(names)
+        if not self.category.isEnabled():
+            self.category.setCurrentText(REFERENCE_CATEGORY)
+            remembered=self.practice_category.strip()
+            self.practice_category=folded.get(remembered.casefold(), "") if remembered else ""
+        else:
+            match=folded.get(previous.casefold())
+            if match:
+                self.category.setCurrentText(match)
+            else:
+                self.category.setCurrentIndex(-1)
+                line=self.category.lineEdit()
+                if line is not None:
+                    line.clear()
         self.category.blockSignals(False)
 
     def sequence_changed(self):
@@ -1019,6 +1035,9 @@ class MainWindow(finder.SearchWindow):
             details.update(enabled=True,muted=False)
         shortcut=replace(previous,**details) if previous else Shortcut(uuid.uuid4().hex,**details)
         shortcut=shortcut.classified()
+        if not shortcut.reference_only and not shortcut.category.strip():
+            self.error.setText("Choose or enter a category for this application.")
+            return
         try:
             self.store.save(shortcut)
         except (DuplicateShortcut, ValueError) as error:
@@ -1067,6 +1086,8 @@ class MainWindow(finder.SearchWindow):
 
     def after_removal(self):
         self.reload()
+        if self.editor.isVisible():
+            self.update_categories()
         remaining={s.id for s in self.shortcuts}
         if self.trainer.pending and self.trainer.pending.shortcut.id not in remaining:
             self.dismiss_reminder()
@@ -1395,7 +1416,7 @@ Practice shortcuts for the applications you use.
 
 ## Add and edit shortcuts
 
-Choose **Add Shortcut**, then select an **Application** or use **Browse** for an unlisted program. Choose **System Wide** for a shortcut that works everywhere. Select **Key combination** to record keys pressed together, or **Typed sequence** for characters entered one after another. Enter an action, choose a category, and save. Use **+** beside Category to create an application-specific category. Use the pencil to edit a shortcut. Choose **Save** to keep changes or **Cancel** to discard them. The row checkbox enables practice; the trash icon deletes the shortcut.
+Choose **Add Shortcut**, then select an **Application** or use **Browse** for an unlisted program. Choose **System Wide** for a shortcut that works everywhere. Select **Key combination** to record keys pressed together, or **Typed sequence** for characters entered one after another. Enter an action, choose a category, and save. Categories belong to the selected application. A new application starts with none; saving shortcuts adds only the categories those shortcuts use, and **+** adds a category for that application only. The same name in another application is a separate category. Use the pencil to edit a shortcut. Choose **Save** to keep changes or **Cancel** to discard them. The row checkbox enables practice; the trash icon deletes the shortcut.
 
 Choose **Individual key** for a single character or named key. Case matters. Tap and release a modifier by itself to record it.
 

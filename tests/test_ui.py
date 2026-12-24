@@ -33,6 +33,7 @@ class UiTests(unittest.TestCase):
         QTest.mouseClick(self.window.capture,Qt.LeftButton)
         self.window.on_chord((17,83),Foreground('Clickless.exe',os.getpid()),0)
         QTest.keyClicks(self.window.action,'Save document')
+        self.window.category.setCurrentText('File')
         QTest.mouseClick(self.window.save_button,Qt.LeftButton)
         return next(s for s in self.store.shortcuts() if s.app_id=='editor')
     def test_action_search_by_meaning(self):
