@@ -9,7 +9,7 @@ Application records provide names, executable paths and aliases used to scope pr
 | Scan installed apps | [windows.py](../../shortcutmaster/windows.py): `discover_applications` | Reads Windows registry, Start Menu shortcuts and executable metadata; invokes a hidden PowerShell scan. |
 | Identity and versions | `app_from_path`, `product_version`, `executable_version` | Path-derived IDs and version/product identity; does not launch discovered apps. |
 | Schedule and apply | [ui.py](../../shortcutmaster/ui.py): `discover_apps`, `on_discovered`, `browse_app` | Daemon scan, Bridge delivery, UI-side persistence and refresh. |
-| Reconcile | [storage.py](../../shortcutmaster/storage.py): `merge_discovered_apps`, `_related_apps` | Merges app records, aliases, shortcut ownership and saved practice selections. |
+| Reconcile | [storage.py](../../shortcutmaster/storage.py): `merge_discovered_apps`, `_related_apps`, `_shortcut_conflicts`, `_collapse_practice_duplicates` | Merges app records, aliases, shortcut ownership and saved practice selections, then repairs leftover practice duplicates. |
 
 ## Behavior
 
@@ -19,17 +19,53 @@ Discovery runs initially and every 90 seconds while enabled. A `discovering` fla
 
 The UI skips scan updates when IDs have not changed or no newly discovered IDs are present. Consequently, discovery is not a general metadata refresh for every existing record.
 
-## Merge boundaries
+## Merge and duplicate cleanup
 
-Related same-name launcher/client paths can merge when their installation relationship matches. Same-name unrelated installations must not be merged merely for sharing a name. Version identity uses package-family, versioned-directory or product metadata where available; preferred candidates rank installed executables and versions.
+This is the owning page for application merges and the practice-duplicate cleanup that follows them. Shortcut field layout lives in [shortcut and metadata storage](../patterns/DATA_ACCESS.md#shortcut-and-metadata-storage). Save-time uniqueness lives in [catalog invariants](CATALOG.md#keys-identity-and-invariants).
 
-Merging moves shortcuts, categories and import membership to the retained app and remaps saved practice selections. Non-version merges with conflicts are skipped. In a recognized version merge, `_shortcut_conflicts` selects one newer recipient per older shortcut: exact case-sensitive action first, otherwise canonical keys (including recognizable Reference expressions). Among legacy duplicate actions, matching keys win, then the earliest recipient row ID.
+Related same-name launcher/client paths can merge when their installation relationship matches. Same-name unrelated installations must not be merged merely for sharing a name. Version identity uses package-family, versioned-directory or product metadata where available; preferred candidates rank installed executables and versions. Startup calls `merge_discovered_apps([])` before the catalog is shown, and later discovery calls it again with newly found apps.
 
-`_merge_shortcut_usage` adds lifetime totals independently of daily history and combines daily counts by date. The newer shortcut keeps its ID and every non-usage field, including favorite, priority, keys, action, category and practice settings. Older-only dates survive; overlapping dates add together. Undated historical uses remain in the total without inventing dates.
+A merge keeps the preferred application record. Shortcuts, categories and import batches move to that app, and saved practice selections are remapped. Related launcher/client merges keep the donor executable as an alias. Version merges do not keep the older executable as an alias.
 
-Usage updates and older-row deletion occur in the same immediate transaction as reconciliation. Invalid or overflowing counts abort the transaction rather than lose precision. The donor is deleted only after transfer, so repeated discovery cannot replay it. Nonconflicting rows retain their IDs and move normally.
+### Practice identity
 
-The newer shortcut retains import ownership: undoing the older batch does not subtract transferred usage; undoing the newer batch deletes the surviving shortcut and combined history. Successful transfers no longer create retired archives. Existing `retired_shortcuts` data is neither replayed nor changed by reconciliation; previously lost daily history cannot be reconstructed. See the accepted [usage merge decision](../decisions/0001-version-shortcut-usage-merge.md).
+Only practice rows participate in merge and cleanup duplicate checks. `_practice_rows` skips Reference encodings and unoverridden long sequences. Two practice rows in one app are duplicates when `practice_duplicate` finds the same canonical keys or the same exact action text.
+
+Canonical keys ignore chord modifier order. Typed sequences keep character order and case, so `abc` and `ab` stay different. A simultaneous chord stays different from a typed sequence of those letters. Different applications may reuse the same keys and actions.
+
+Reference rows never collide with each other or with practice rows, even when the Reference text parses to the same keys or uses the same action.
+
+### Conflict handling during a merge
+
+`_shortcut_conflicts` compares each older practice shortcut with the preferred app's practice shortcuts. A donor matches when keys or action collide. If several preferred rows match, the recipient is the row that shares both keys and action, otherwise a key match, otherwise an action match.
+
+The preferred shortcut keeps its ID and every non-usage field, including favorite, priority, keys, action, category and practice settings. `_merge_shortcut_usage` adds lifetime totals independently of daily history and combines daily counts by date. Older-only dates survive; overlapping dates add together. Undated historical uses remain in the total without inventing dates. The donor row is then deleted, which also drops that donor's `imported_rows` membership.
+
+Related launcher/client merges now finish when practice conflicts exist. They no longer skip the merge.
+
+Nonconflicting rows, including every Reference row, retain their IDs and move normally. Import batches from the donor app are reassigned to the surviving app. Undoing a discarded donor import does not delete the surviving shortcut or subtract transferred usage. Undoing the surviving shortcut's own import still deletes that shortcut and its combined history.
+
+### Cleanup after merges
+
+After app records are reconciled, `_collapse_practice_duplicates` scans every remaining application, including catalogs that were merged in an earlier session. Practice rows that share keys or actions are grouped, including chains such as one row matching another by keys and a third by action. The highest `rowid` in the group is kept. Usage from the other rows is transferred onto that winner, then the older rows are deleted.
+
+Cleanup uses stored row order, not the original application version. A merge that already deleted the older donor leaves only the preferred shortcut, so cleanup does not replace that merge winner unless leftover duplicates remain.
+
+Usage updates, donor deletion, import remapping and cleanup share one immediate transaction. Invalid or overflowing counts abort the transaction rather than lose precision. Successful transfers do not create retired archives. Existing `retired_shortcuts` data is neither replayed nor changed. See [usage transfer](../decisions/0001-version-shortcut-usage-merge.md) and [practice duplicate cleanup](../decisions/0002-practice-duplicate-merge-cleanup.md).
+
+### Edge cases
+
+| Starting pair | After merge or cleanup | Why |
+| --- | --- | --- |
+| Practice `Ctrl+K` and practice keys stored as reversed `K+Ctrl` | One practice row remains | Canonical keys ignore chord order. |
+| Practice `Ctrl+K` / `Copy` and practice `Ctrl+L` / `Copy` | One practice row remains | Same action is a duplicate even when keys differ. |
+| Reference `Ctrl+K` and practice `Ctrl+K` | Both remain | Reference rows are exempt. |
+| Two identical Reference rows | Both remain | Reference rows may repeat. |
+| Practice `abc` and practice `ab` | Both remain | Typed-sequence identity keeps the missing final character. |
+| Practice `Ctrl+K` and practice `Ctrl+Shift+K` | Both remain | Extra modifiers change the chord. |
+| Same practice chord in two different apps | Both remain | Uniqueness is per application. |
+| Two leftover practice duplicates in an already-merged app | Highest `rowid` remains | Cleanup winner is the newest stored row. |
+| Related launcher and client with conflicting practice rows | Apps merge and one practice identity remains | Related-app merges no longer skip conflicts. |
 
 The UI remaps current selection, collapsed groups and the current training app, reloads shortcuts and reconfigures observation. Prior-version executables are not automatically retained as launcher aliases; matching executable filenames among old aliases are cleaned up.
 
@@ -41,6 +77,6 @@ A missing or outdated executable path affects scope matching; display-name equal
 
 ## Evidence and repeatable check
 
-[AppVersionMergeTests](../../tests/test_app_version_merge.py) covers separate/overlapping dates, newer settings, action-first and canonical-key matching, legacy ties, undated totals, restart/retry, rollback/overflow, import ownership and nonconflicting moves. The tests use disposable databases and mocked version metadata; they do not exercise native discovery or version-resource parsing. [TrainerTests.test_usage_sequences_stay_in_one_app_and_support_aliases](../../tests/test_core.py) separately verifies alias matching for usage.
+[AppVersionMergeTests](../../tests/test_app_version_merge.py) covers separate/overlapping dates, newer settings, undated totals, restart/retry, rollback/overflow, import ownership and nonconflicting moves. Some of those assertions still describe the earlier action-first and Reference-collision rules; see [coverage gaps](../KNOWN_ISSUES.md). [MergeDuplicateCleanupTests](../../tests/test_merge_duplicate_cleanup.py) covers equivalent practice chords, same-action collapse, Reference exemption, related launcher/client merges, already-merged cleanup, allowed non-duplicates and usage transfer. Those tests use disposable databases and mocked version metadata; they do not exercise native discovery or version-resource parsing. [TrainerTests.test_usage_sequences_stay_in_one_app_and_support_aliases](../../tests/test_core.py) separately verifies alias matching for usage.
 
-Related-launcher identity and same-name installation detection still need separate controlled checks; Windows discovery itself needs a manual check. See [coverage gaps](../KNOWN_ISSUES.md).
+Related-launcher identity and same-name installation detection still need separate controlled checks beyond the mocked launcher merge; Windows discovery itself needs a manual check. See [coverage gaps](../KNOWN_ISSUES.md).

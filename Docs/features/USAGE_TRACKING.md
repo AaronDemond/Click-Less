@@ -27,7 +27,7 @@ The dialog reads its parent's Store. It listens for usage IDs and refreshes only
 
 Deleting a shortcut cascades its daily history. Editing preserves counts. Undoing an import deletes remaining imported IDs and their history.
 
-Application-version reconciliation combines lifetime totals and daily counts into the newer shortcut without changing its preferences. Matching dates are added; missing dates remain missing rather than being inferred from a lifetime total. See [application merging](APPLICATIONS.md) for recipient selection and import-undo ownership.
+Application-version reconciliation, related launcher/client merges and later practice-duplicate cleanup combine lifetime totals and daily counts into the surviving shortcut without changing its preferences. Matching dates are added; missing dates remain missing rather than being inferred from a lifetime total. See [application merge and cleanup](APPLICATIONS.md#merge-and-duplicate-cleanup) for recipient selection and import-undo ownership.
 
 ## Migration and backup limitations
 

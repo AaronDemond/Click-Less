@@ -45,6 +45,20 @@ def canonical_keys(keys):
     return tuple(sorted(keys))
 
 
+def is_reference_keys(keys, sequence_override=False):
+    keys = tuple(keys)
+    return keys[:1] == (REFERENCE_PREFIX,) or (long_sequence(keys) and not sequence_override)
+
+
+def practice_duplicate(left_keys, left_action, right_keys, right_action,
+                       left_override=False, right_override=False):
+    """Practice rows collide by canonical keys or exact action. References never do."""
+    if is_reference_keys(left_keys, left_override) or is_reference_keys(right_keys, right_override):
+        return False
+    return (canonical_keys(left_keys) == canonical_keys(right_keys) or
+            left_action.strip() == right_action.strip())
+
+
 @dataclass(frozen=True)
 class Application:
     id: str
@@ -107,8 +121,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS shortcuts (
                 id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES applications(id),
                 keys TEXT NOT NULL, action TEXT NOT NULL, category TEXT NOT NULL,
-                muted INTEGER NOT NULL, enabled INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0,
-                UNIQUE(app_id, keys)
+                muted INTEGER NOT NULL, enabled INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS shortcuts_by_action ON shortcuts(app_id, action);
             CREATE TABLE IF NOT EXISTS shortcut_usage (
@@ -145,6 +158,7 @@ class Store:
         if "sequence_override" not in columns:
             self.db.execute("""ALTER TABLE shortcuts ADD COLUMN sequence_override INTEGER NOT NULL
                 DEFAULT 0 CHECK(sequence_override IN (0,1))""")
+        self._relax_shortcut_key_uniqueness()
         self.upsert_apps([Application(SYSTEM, "System Wide")])
         with self.db:
             # Previous versions counted practice responses. Reset once per database.
@@ -171,6 +185,35 @@ class Store:
                 self.save(Shortcut(uuid.uuid4().hex, SYSTEM, keys, action, category, enabled=False))
             with self.db:
                 self.db.execute("INSERT INTO metadata VALUES('initialized','1')")
+
+    def _relax_shortcut_key_uniqueness(self):
+        """Allow identical Reference encodings; practice uniqueness stays in Python."""
+        row = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='shortcuts'").fetchone()
+        if not row or "UNIQUE" not in row["sql"].upper():
+            return
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        try:
+            self.db.executescript("""
+                CREATE TABLE shortcuts_new (
+                    id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES applications(id),
+                    keys TEXT NOT NULL, action TEXT NOT NULL, category TEXT NOT NULL,
+                    muted INTEGER NOT NULL, enabled INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0,
+                    priority INTEGER NOT NULL DEFAULT 5
+                        CHECK(typeof(priority) = 'integer' AND priority BETWEEN 1 AND 10),
+                    favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1)),
+                    sequence_override INTEGER NOT NULL DEFAULT 0 CHECK(sequence_override IN (0,1))
+                );
+                INSERT INTO shortcuts_new
+                    (id,app_id,keys,action,category,muted,enabled,uses,priority,favorite,sequence_override)
+                    SELECT id,app_id,keys,action,category,muted,enabled,uses,priority,favorite,sequence_override
+                    FROM shortcuts;
+                DROP TABLE shortcuts;
+                ALTER TABLE shortcuts_new RENAME TO shortcuts;
+                CREATE INDEX IF NOT EXISTS shortcuts_by_action ON shortcuts(app_id, action);
+            """)
+        finally:
+            self.db.execute("PRAGMA foreign_keys=ON")
 
     @staticmethod
     def _related_apps(a, b):
@@ -211,7 +254,6 @@ class Store:
                               identities[a.id][0]==identities[b.id][0])
                     if not versions and (a.name.casefold()!=b.name.casefold() or not self._related_apps(a,b)): continue
                     conflicts=self._shortcut_conflicts(b.id, a.id)
-                    if conflicts and not versions: continue
                     for old_id, new_id in conflicts:
                         # Keep the preferred version's identity and settings. Its
                         # history owns the combined usage, including for import undo.
@@ -240,29 +282,84 @@ class Store:
                 if selected is not None:
                     settings['apps']=list(dict.fromkeys(remapped.get(x,x) for x in selected))
                     self.db.execute("UPDATE metadata SET value=? WHERE key='practice_settings'",(json.dumps(settings),))
+            self._collapse_practice_duplicates()
         return remapped
 
+    def _practice_rows(self, app_id):
+        rows = []
+        for row in self.db.execute(
+                """SELECT rowid,id,keys,action,sequence_override FROM shortcuts
+                   WHERE app_id=? ORDER BY rowid""", (app_id,)):
+            keys = tuple(json.loads(row["keys"]))
+            if is_reference_keys(keys, bool(row["sequence_override"])):
+                continue
+            rows.append(row)
+        return rows
+
     def _shortcut_conflicts(self, old_app, new_app):
-        """Choose one recipient per donor: action, then canonical keys, then rowid."""
-        actions = {}
-        keys = {}
-        for row in self.db.execute(
-                "SELECT id,keys,action FROM shortcuts WHERE app_id=? ORDER BY rowid", (new_app,)):
-            combination = canonical_keys(json.loads(row["keys"]))
-            actions.setdefault(row["action"], []).append((row["id"], combination))
-            keys.setdefault(combination, row["id"])
+        """Choose one newer practice recipient per donor: keys and action, then keys, then action."""
+        recipients = self._practice_rows(new_app)
         conflicts = []
-        for row in self.db.execute(
-                "SELECT id,keys,action FROM shortcuts WHERE app_id=? ORDER BY rowid", (old_app,)):
-            combination = canonical_keys(json.loads(row["keys"]))
-            matching = actions.get(row["action"], [])
-            if matching:
-                target = next((sid for sid, key in matching if key == combination), matching[0][0])
-            else:
-                target = keys.get(combination)
-            if target is not None:
-                conflicts.append((row["id"], target))
+        for row in self._practice_rows(old_app):
+            keys = tuple(json.loads(row["keys"]))
+            matches = [candidate for candidate in recipients
+                       if practice_duplicate(keys, row["action"],
+                                             json.loads(candidate["keys"]), candidate["action"],
+                                             bool(row["sequence_override"]),
+                                             bool(candidate["sequence_override"]))]
+            if not matches:
+                continue
+            combination = canonical_keys(keys)
+            keyed = [candidate for candidate in matches
+                     if canonical_keys(json.loads(candidate["keys"])) == combination]
+            named = [candidate for candidate in matches if candidate["action"] == row["action"]]
+            chosen = next((candidate for candidate in keyed if candidate in named), None)
+            target = (chosen or (keyed[0] if keyed else named[0]))["id"]
+            conflicts.append((row["id"], target))
         return conflicts
+
+    def _collapse_practice_duplicates(self):
+        """Keep the newest practice row in each key/action group and transfer usage."""
+        for app in self.applications():
+            rows = self._practice_rows(app.id)
+            parent = {row["id"]: row["id"] for row in rows}
+
+            def find(shortcut_id):
+                while parent[shortcut_id] != shortcut_id:
+                    parent[shortcut_id] = parent[parent[shortcut_id]]
+                    shortcut_id = parent[shortcut_id]
+                return shortcut_id
+
+            def union(left, right):
+                left_root, right_root = find(left), find(right)
+                if left_root != right_root:
+                    parent[right_root] = left_root
+
+            by_keys = {}
+            by_action = {}
+            for row in rows:
+                combination = canonical_keys(json.loads(row["keys"]))
+                if combination in by_keys:
+                    union(row["id"], by_keys[combination])
+                else:
+                    by_keys[combination] = row["id"]
+                action = row["action"]
+                if action in by_action:
+                    union(row["id"], by_action[action])
+                else:
+                    by_action[action] = row["id"]
+            groups = {}
+            for row in rows:
+                groups.setdefault(find(row["id"]), []).append(row)
+            for group in groups.values():
+                if len(group) < 2:
+                    continue
+                winner = max(group, key=lambda row: row["rowid"])
+                for loser in group:
+                    if loser["id"] == winner["id"]:
+                        continue
+                    self._merge_shortcut_usage(loser["id"], winner["id"])
+                    self.db.execute("DELETE FROM shortcuts WHERE id=?", (loser["id"],))
 
     def _merge_shortcut_usage(self, old_id, new_id):
         """Transfer counts inside the caller's transaction without synthesizing dates."""
@@ -323,9 +420,15 @@ class Store:
     def save(self, shortcut: Shortcut):
         self.save_many([shortcut])
 
-    def _reference_keys(self, app_id):
-        rows = self.db.execute("SELECT id,keys FROM shortcuts WHERE app_id=? AND keys LIKE '[-3,%'", (app_id,))
-        return {canonical_keys(json.loads(r["keys"])): r["id"] for r in rows}
+    def _practice_conflict(self, shortcut, combination, action, check_keys, check_action):
+        for row in self._practice_rows(shortcut.app_id):
+            if row["id"] == shortcut.id:
+                continue
+            other_keys = tuple(json.loads(row["keys"]))
+            if check_keys and canonical_keys(other_keys) == combination:
+                raise DuplicateShortcut("This application already has that key combination.")
+            if check_action and row["action"] == action:
+                raise DuplicateShortcut("This application already has that action description.")
 
     @contextmanager
     def _shortcut_transaction(self):
@@ -337,11 +440,8 @@ class Store:
 
     def save_many(self, shortcuts):
         with self._shortcut_transaction():
-            references = {}
             for shortcut in shortcuts:
-                if shortcut.app_id not in references:
-                    references[shortcut.app_id] = self._reference_keys(shortcut.app_id)
-                self._write_shortcut(shortcut.classified(), references[shortcut.app_id])
+                self._write_shortcut(shortcut.classified())
 
     def import_shortcuts(self, shortcuts, filename):
         if not shortcuts:
@@ -369,7 +469,6 @@ class Store:
             "SELECT name FROM categories WHERE app_id=?", (app_id,))}
         added = []
         created = set()
-        references = self._reference_keys(app_id)
         for s in shortcuts:
             s = s.classified()
             if s.app_id != app_id:
@@ -377,7 +476,7 @@ class Store:
             if self.db.execute("SELECT 1 FROM shortcuts WHERE id=?", (s.id,)).fetchone():
                 continue
             try:
-                self._write_shortcut(s, references)
+                self._write_shortcut(s)
             except DuplicateShortcut:
                 continue
             added.append(s.id)
@@ -426,7 +525,7 @@ class Store:
             self.db.execute("DELETE FROM imports WHERE id=?", (batch,))
         return removed
 
-    def _write_shortcut(self, shortcut, references):
+    def _write_shortcut(self, shortcut):
         if not shortcut.keys or not shortcut.action.strip():
             raise ValueError("Record a shortcut and enter an action.")
         if not shortcut.reference_only and is_reference_category(shortcut.category):
@@ -440,16 +539,11 @@ class Store:
         # Check only changed fields so legacy duplicates can still be managed.
         previous = self.db.execute("SELECT keys,action FROM shortcuts WHERE id=? AND app_id=?",
                                    (shortcut.id, app_id)).fetchone()
-        if not previous or previous["keys"] != keys:
-            if ((combination in references and references[combination] != shortcut.id) or
-                    self.db.execute("SELECT 1 FROM shortcuts WHERE app_id=? AND keys=? AND id<>?",
-                                    (app_id, json.dumps(combination), shortcut.id)).fetchone()):
-                raise DuplicateShortcut("This application already has that key combination.")
-        if (not previous or previous["action"] != action) and self.db.execute(
-                "SELECT 1 FROM shortcuts WHERE app_id=? AND action=?", (app_id, action)).fetchone():
-            raise DuplicateShortcut("This application already has that action description.")
-        if shortcut.reference_only:
-            references[combination] = shortcut.id
+        if not shortcut.reference_only:
+            self._practice_conflict(
+                shortcut, combination, action,
+                check_keys=not previous or previous["keys"] != keys,
+                check_action=not previous or previous["action"] != action)
         self.db.execute('''INSERT INTO shortcuts
                 (id,app_id,keys,action,category,muted,enabled,uses,priority,favorite,sequence_override)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?)

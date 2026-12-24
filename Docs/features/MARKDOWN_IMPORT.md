@@ -17,7 +17,7 @@ The file is read as UTF-8 with optional BOM. Every table with exactly one each o
 
 Named keys and aliases map to virtual keys. A single printable character is case-sensitive character input. Multiple adjacent printable characters become a sequence. Combinations require distinct modifiers separated by plus signs and a final recognized key. Unsupported expressions, missing fields, reserved categories and long sequences can become Reference entries rather than being discarded as ordinary validation failures.
 
-Preview compares each accepted candidate with existing app-scoped canonical keys/actions and earlier accepted rows. Skipped duplicates do not reserve additional keys/actions. Category names are matched case-insensitively against known names. Changing destination recomputes the preview from Store.
+Preview compares each accepted practice candidate with existing practice rows in the destination app and with earlier accepted practice rows. Reference candidates skip that duplicate check and do not reserve keys or actions. Skipped practice duplicates do not reserve additional keys/actions. Category names are matched case-insensitively against known names. Changing destination recomputes the preview from Store.
 
 ## Commit, history and undo
 
@@ -38,6 +38,6 @@ Ordinary accepted practice rows begin enabled, unmuted, priority 5 and zero uses
 
 Store revalidation is authoritative; never treat the preview as permission to bypass `_write_shortcut`. Undo membership is based on IDs, not current text or keys.
 
-[ImportTests](../../tests/test_import.py) asserts table detection, key aliases, preview reservation, commit-time conflicts, recognizable reference-key collisions and atomic save behavior. [BulkTests.test_undo_after_restart](../../tests/test_bulk.py) checks persistence of undo. [UiTests.test_import_and_undo_preserve_other_groups](../../tests/test_ui.py) covers unaffected table groups.
+[ImportTests](../../tests/test_import.py) asserts table detection, key aliases, preview reservation, commit-time conflicts and atomic save behavior. Some of those assertions still describe the earlier recognizable Reference-key collisions; current preview and `_write_shortcut` exempt Reference rows. [BulkTests.test_undo_after_restart](../../tests/test_bulk.py) checks persistence of undo. [UiTests.test_import_and_undo_preserve_other_groups](../../tests/test_ui.py) covers unaffected table groups.
 
 A repeatable isolated check is to import a synthetic table containing an accepted row, a duplicate and a reference; edit the accepted row; reopen the store; undo the batch; confirm unrelated rows and shared categories survive. Follow [testing conventions](../testing/CONVENTIONS.md); no execution is implied by these descriptions.

@@ -7,7 +7,7 @@
 | 1 | Editor → `MainWindow.save` | Selected app, mode-specific keys, action, category and sequence override | Capture stops; an immutable Shortcut is created or replaced. |
 | 2 | UI → `Shortcut.classified` | Long sequences and reference encodings | Reference entries receive the reserved category and disabled practice state. |
 | 3 | UI → `Store.save` → `save_many` | Shortcut value | A transaction encloses duplicate checks and writes. |
-| 4 | Store → `_write_shortcut` | Nonempty keys/action, valid priority, app-scoped canonical keys and exact trimmed action | Persist row and category; existing usage totals are not overwritten on edit. |
+| 4 | Store → `_write_shortcut` | Nonempty keys/action, valid priority; practice rows also check app-scoped canonical keys and exact trimmed action | Persist row and category; existing usage totals are not overwritten on edit. Reference rows skip those duplicate checks. |
 | 5 | UI → `reload` | Read authoritative rows, including references | Replace snapshot, reconfigure observer matching and refresh/rebind the table. |
 
 Sources: [ui.py](../../shortcutmaster/ui.py), [storage.py](../../shortcutmaster/storage.py).
@@ -35,11 +35,11 @@ Undo selects a persisted batch, confirms removal, then deletes remaining member 
 
 Sources: [windows.py](../../shortcutmaster/windows.py), [usage.py](../../shortcutmaster/usage.py), [ui.py](../../shortcutmaster/ui.py), [usage_dialog.py](../../shortcutmaster/usage_dialog.py). Evidence: [UsageGraphTests.test_another_shortcut_cannot_change_the_open_graph](../../tests/test_usage_graph.py).
 
-## Version conflict → combined usage
+## Version or related-app conflict → combined usage
 
-`Store.merge_discovered_apps` uses `_shortcut_conflicts` to pick one recipient in the preferred application, favoring action over canonical keys. `_merge_shortcut_usage` adds the donor's total and upserts combined daily counts before deleting the donor. All reconciliation writes share an immediate transaction; failures roll them back. Lifetime totals are not reconstructed from dates, so undated history is retained.
+`Store.merge_discovered_apps` uses `_shortcut_conflicts` to pick one practice recipient in the preferred application when keys or action collide. Reference rows are ignored by that check. `_merge_shortcut_usage` adds the donor's total and upserts combined daily counts before deleting the donor. Related launcher/client merges follow the same collapse path. After app records are reconciled, `_collapse_practice_duplicates` repairs leftover practice duplicates and keeps the highest `rowid`. All reconciliation writes share an immediate transaction; failures roll them back. Lifetime totals are not reconstructed from dates, so undated history is retained.
 
-The recipient's ID, settings and import ownership remain unchanged. MainWindow's existing `on_discovered` reload then refreshes catalog snapshots and observer matching; a newly opened usage graph reads the combined dates from Store. See [application merge behavior](../features/APPLICATIONS.md) and [AppVersionMergeTests](../../tests/test_app_version_merge.py).
+The recipient's ID, settings and import ownership remain unchanged. Donor import batches move to the surviving app, but the discarded shortcut ID is not rebound onto the survivor. MainWindow's existing `on_discovered` reload then refreshes catalog snapshots and observer matching; a newly opened usage graph reads the combined dates from Store. See [application merge and cleanup](../features/APPLICATIONS.md#merge-and-duplicate-cleanup) and [MergeDuplicateCleanupTests](../../tests/test_merge_duplicate_cleanup.py).
 
 ## Query → immediate results → delayed results
 

@@ -99,7 +99,7 @@ def preview(rows, app_id, existing, categories):
     seen_keys = set()
     seen_actions = set()
     for s in existing:
-        if s.app_id == app_id:
+        if s.app_id == app_id and not s.reference_only:
             seen_keys.add(canonical_keys(s.keys))
             seen_actions.add(s.action.strip())
     names = {c.casefold(): c for c in categories}
@@ -123,12 +123,15 @@ def preview(rows, app_id, existing, categories):
             row.category = REFERENCE_CATEGORY
             row.status = f"Reference · {error}"
         combination = canonical_keys(keys)
-        if combination in seen_keys or action in seen_actions:
+        classified = Shortcut(uuid.uuid4().hex, app_id, keys, action, row.category).classified()
+        if classified.reference_only:
+            row.category = REFERENCE_CATEGORY
+            row.shortcut = classified
+        elif combination in seen_keys or action in seen_actions:
             row.status = "Duplicate"
         else:
             seen_keys.add(combination)
             seen_actions.add(action)
-            if row.category != REFERENCE_CATEGORY:
-                row.category = names.setdefault(category.casefold(), category)
+            row.category = names.setdefault(category.casefold(), category)
             row.shortcut = Shortcut(uuid.uuid4().hex, app_id, keys, action, row.category).classified()
         yield row

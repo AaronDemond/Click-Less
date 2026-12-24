@@ -29,7 +29,7 @@ A recognized but malformed backup is rejected; it never falls back to importing 
 
 Shortcut validation includes nonempty integer key lists, virtual-key ranges or valid character encodings, exact boolean types, integer priority 1–10, nonnegative bounded total uses, and a sequence override valid only for a long sequence. Reference classification is reapplied. Path validation rejects leading slash/backslash forms and paths without an .exe suffix; it is not a general proof that a path is absolute, installed, trusted or executable.
 
-Store inserts missing application records and their aliases. Existing application records win for an already-present ID. Existing keys/actions are skipped, including built-in examples. All selected apps commit together, while each app with inserted rows gets its own import-history entry. Undo removes added shortcuts/categories according to [import rules](MARKDOWN_IMPORT.md); it does not remove newly created application records.
+Store inserts missing application records and their aliases. Existing application records win for an already-present ID. Existing practice keys/actions are skipped, including built-in examples. Reference rows are not skipped for those collisions. All selected apps commit together, while each app with inserted rows gets its own import-history entry. Undo removes added shortcuts/categories according to [import rules](MARKDOWN_IMPORT.md); it does not remove newly created application records.
 
 ## Failure and cancellation
 

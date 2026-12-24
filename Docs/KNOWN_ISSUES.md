@@ -30,7 +30,7 @@ The baseline documents this exception without rewriting the root handoff or inve
 
 ## Discovery/version reconciliation coverage
 
-[Store.merge_discovered_apps](../shortcutmaster/storage.py) combines conflicting shortcuts' lifetime and daily usage under the preferred version's shortcut, retaining its settings and import ownership. [AppVersionMergeTests](../tests/test_app_version_merge.py) covers this transfer, selection rules, rollback, retries and nonconflicting moves with mocked version identities. Native identity detection, executable metadata and launcher/alias reconciliation are not fully covered by these tests.
+[Store.merge_discovered_apps](../shortcutmaster/storage.py) combines conflicting practice shortcuts' lifetime and daily usage under the preferred shortcut, retaining its settings and import ownership, then runs practice-duplicate cleanup. [MergeDuplicateCleanupTests](../tests/test_merge_duplicate_cleanup.py) covers the current practice-only collapse, Reference exemption, related-app merge and cleanup winner. [AppVersionMergeTests](../tests/test_app_version_merge.py) still contains earlier action-first and Reference-collision assertions. Those older tests were not re-run as part of the documentation update. Native identity detection, executable metadata and launcher/alias reconciliation are not fully covered by these tests.
 
 The scanner is also not a complete metadata refresh: [on_discovered](../shortcutmaster/ui.py) skips results without new IDs. Whether same-ID metadata changes should refresh is an open behavior question, not a defect established by a failing check. Old retired archives have no recovery UI and are not replayed. Daily history deleted by earlier conflict handling cannot be reconstructed by the new transfer path.
 

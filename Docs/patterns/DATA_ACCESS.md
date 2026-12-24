@@ -13,13 +13,34 @@
 | Usage | `increment`, `usage_history` | Total/day increment together; reads fill date gaps. |
 | Preferences | `save_settings`, `save_color_scheme`, geometry/color helpers | JSON or scalar metadata; separate calls do not form a global UI transaction. |
 
-SQLite enables foreign keys and WAL. `_shortcut_transaction` uses BEGIN IMMEDIATE when not already in a transaction so duplicate checks and writes are kept together across connections. `DuplicateShortcut` is a specialized integrity error; imports catch it to skip conflicts, while unexpected errors abort the enclosing transaction.
+SQLite enables foreign keys and WAL. `_shortcut_transaction` uses BEGIN IMMEDIATE when not already in a transaction so duplicate checks and writes are kept together across connections. `DuplicateShortcut` is a specialized integrity error; imports catch it to skip practice conflicts, while unexpected errors abort the enclosing transaction.
+
+## Shortcut and metadata storage
+
+This is the owning page for how shortcuts and metadata are stored. Merge behavior is documented in [application merge and cleanup](../features/APPLICATIONS.md#merge-and-duplicate-cleanup).
+
+| Table | What it stores | Notes |
+| --- | --- | --- |
+| `applications` | App ID, name, executable, icon path | System Wide uses ID `system`. |
+| `app_aliases` | Extra executables for one app | Used for runtime matching and related launcher merges. |
+| `shortcuts` | One saved shortcut | See the field list below. |
+| `shortcut_usage` | Daily Times Used by shortcut ID and local date | Cascades when the shortcut is deleted. |
+| `categories` | Per-app category names | Names compare case-insensitively. |
+| `imports` | Import batch ID, app, filename, timestamp, created categories | Survives after member shortcuts are deleted. |
+| `imported_rows` | Shortcut ID to import batch | Cascades when the shortcut is deleted. |
+| `metadata` | Named JSON or marker values | Practice settings, colors, geometry, initialization and one-time migrations. |
+
+Each `shortcuts` row stores `id`, `app_id`, `keys`, `action`, `category`, `muted`, `enabled`, `uses`, `priority`, `favorite` and `sequence_override`. `keys` is a JSON list of integers. Practice chords are stored as canonical sorted virtual keys. Typed sequences begin with `-1`. Explicit Reference text begins with `-3`. `_write_shortcut` keeps an existing row's `uses`; usage changes go through `increment` or merge transfer.
+
+Practice uniqueness is enforced in Python by `_practice_conflict`, not by a SQLite unique constraint. Store initialization rebuilds an older `shortcuts` table when it still has `UNIQUE(app_id, keys)`, so identical Reference encodings can coexist. `shortcuts_by_action` remains an index only.
+
+`metadata` is a key/value table. Store reads JSON blobs such as `practice_settings` and color preferences, and uses insert-once markers such as `initialized`, `organic_usage_v1` and `shortcut_usage_v1`.
 
 Existing-row updates preserve uses instead of replacing them from the passed Shortcut. Foreign-key cascades remove import membership and daily history when shortcuts are deleted. Category cleanup for undo is explicit, not a cascade.
 
 ## Migration and compatibility
 
-Store initialization creates missing tables/columns and uses metadata markers for one-time usage resets and initial example seeding. Priority, favorite and sequence override have defaults. It normalizes old muted flags and reference classification while preserving IDs and import membership.
+Store initialization creates missing tables/columns and uses metadata markers for one-time usage resets and initial example seeding. Priority, favorite and sequence override have defaults. It normalizes old muted flags and reference classification while preserving IDs and import membership. It also drops the legacy shortcut key uniqueness constraint when that constraint is still present.
 
 Deleting all examples is persistent because initialization metadata prevents reseeding. Legacy duplicate actions remain editable when their conflicting field is unchanged. Read the actual migration before changing schema defaults: a dataclass default alone does not upgrade existing rows.
 

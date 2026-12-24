@@ -21,7 +21,8 @@ The current suite uses Python unittest in [tests](../../tests). There is no dedi
 | Finder/ranking | [test_finder.py](../../tests/test_finder.py), [test_search.py](../../tests/test_search.py) | Scope changes, cancellation, keyboard lookup, keyword and actual model matches |
 | Controls/themes | [test_controls.py](../../tests/test_controls.py), [test_color_schemes.py](../../tests/test_color_schemes.py) | Layout/control state and preview/persistence/contrast cases |
 | Usage graph | [test_usage_graph.py](../../tests/test_usage_graph.py) | Daily persistence, dates, empty graphs, gaps and per-ID refresh |
-| Version merging | [test_app_version_merge.py](../../tests/test_app_version_merge.py) | Recipient selection, combined history, metadata preservation, rollback, retries and undo ownership |
+| Version merging | [test_app_version_merge.py](../../tests/test_app_version_merge.py) | Combined history, metadata preservation, rollback, retries and undo ownership. Some recipient-selection assertions predate the current practice-only rules. |
+| Merge duplicate cleanup | [test_merge_duplicate_cleanup.py](../../tests/test_merge_duplicate_cleanup.py) | Practice chord/action collapse, Reference exemption, related-app merges, already-merged cleanup and usage transfer |
 
 Tests create temporary directories or in-memory Stores. UI fixtures create/reuse QApplication, commonly set QT_QPA_PLATFORM to offscreen and construct MainWindow with monitor=False and discover=False. This avoids live keyboard hooks and discovery, but still exercises store/UI initialization.
 
