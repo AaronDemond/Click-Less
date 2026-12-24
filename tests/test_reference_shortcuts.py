@@ -57,6 +57,111 @@ class ReferenceShortcuts(unittest.TestCase):
     def vim_rows(self):
         return [s for s in self.store.shortcuts(include_references=True) if s.app_id == "vim"]
 
+    def reference_editor(self):
+        window = self.show_window()
+        window.add_shortcut()
+        window.app_combo.setCurrentIndex(window.app_combo.findData("vim"))
+        window.category.setCurrentText("Navigation")
+        window.shortcut_mode.setCurrentText("Reference")
+        window.action.setText("Look up command")
+        return window
+
+    def test_explicit_reference_controls(self):
+        """Reference accepts text without offering recording or a practice override.
+
+        Changing application refreshes categories and must leave the field blank.
+        """
+        window = self.reference_editor()
+        window.sequence_input.setText("Ctrl + click")
+        self.assertFalse(window.sequence_input.isHidden())
+        self.assertTrue(window.capture.isHidden())
+        self.assertTrue(window.sequence_override.isHidden())
+        for app in ("vim", "other"):
+            window.app_combo.setCurrentIndex(window.app_combo.findData(app))
+            self.assertFalse(window.category.isEnabled())
+            self.assertFalse(window.add_category_button.isEnabled())
+            self.assertEqual(window.category.currentText(), "")
+            self.assertEqual(window.category.lineEdit().placeholderText(), "Disabled")
+
+    def test_explicit_reference_roundtrip(self):
+        """Save literal punctuation, Unicode and surrounding spaces without parsing.
+
+        The database owns the category even though the editor displays no value.
+        """
+        window = self.reference_editor()
+        text = "  Ctrl + {文字} → click  "
+        window.sequence_input.setText(text)
+        window.save()
+        self.reopen()
+        saved, = self.vim_rows()
+        self.assertEqual(saved.category, "Reference")
+        self.assertEqual(key_labels(saved.display_keys), [text])
+        window = self.show_window()
+        window.open_editor(saved.id)
+        self.assertEqual(window.shortcut_mode.currentText(), "Reference")
+        self.assertEqual(window.sequence_input.text(), text)
+        self.assertEqual(window.category.currentText(), "")
+        self.assertEqual(window.editor_keys(), saved.keys)
+
+    def test_explicit_reference_practice(self):
+        """A single letter would normally qualify for automatic practice.
+
+        Check both the Train list and automatic selection after saving it explicitly.
+        """
+        window = self.reference_editor()
+        window.sequence_input.setText("x")
+        window.save()
+        saved, = self.vim_rows()
+        self.assertTrue(saved.reference_only)
+        self.assertFalse(saved.enabled)
+        self.assertEqual(window.training_candidates("vim"), [])
+        self.assertFalse(Trainer.practice_candidate(replace(saved, enabled=True)))
+
+    def test_explicit_reference_usage(self):
+        """A real typed shortcut and a reference can share the same text.
+
+        Feed the configured observer a matching event and verify only the real
+        shortcut receives a use, leaving the reference's daily history at zero.
+        """
+        self.store.save(Shortcut("real", "vim", (-1, ord("x")), "Delete", "Edit"))
+        window = self.reference_editor()
+        window.sequence_input.setText("x")
+        window.save()
+        matches = window.observer.usage.match((88,), Foreground("vim.exe", os.getpid()+1), lambda: "x")
+        self.assertEqual(matches, {"real"})
+        for sid in matches:
+            window.record_usage(sid)
+        reference, = [s for s in self.vim_rows() if s.reference_only]
+        self.assertEqual(reference.uses, 0)
+        self.assertFalse(any(count for _, count in self.store.usage_history(reference.id)))
+
+    def test_explicit_reference_switch_back(self):
+        """Leaving Reference restores the user's unsaved category.
+
+        Both category controls and the key recorder must be available again.
+        """
+        window = self.reference_editor()
+        window.sequence_input.setText("Some notes")
+        window.shortcut_mode.setCurrentText("Key combination")
+        self.assertEqual(window.category.currentText(), "Navigation")
+        self.assertTrue(window.category.isEnabled())
+        self.assertTrue(window.add_category_button.isEnabled())
+        self.assertFalse(window.capture.isHidden())
+        self.assertTrue(window.sequence_input.isHidden())
+
+    def test_explicit_reference_empty(self):
+        """Reject missing text even with a valid action and application.
+
+        Leave the editor open for correction without storing a marker by itself.
+        """
+        window = self.reference_editor()
+        for text in ("", "   "):
+            window.sequence_input.setText(text)
+            window.save()
+            self.assertFalse(window.editor.isHidden())
+            self.assertIn("reference", window.error.text().lower())
+            self.assertEqual(self.vim_rows(), [])
+
     def test_vim_expression_is_one_keycap(self):
         """A normal Vim import should preview as Reference and stay visible.
 

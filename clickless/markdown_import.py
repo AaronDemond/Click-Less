@@ -11,7 +11,8 @@ from .storage import (Application, REFERENCE_CATEGORY, REFERENCE_PREFIX, SYSTEM,
 from .windows import KEY_NAMES, MODIFIERS
 
 
-TYPES = ("Key combination", "Typed sequence", "Individual key")
+TYPES = ("Key combination", "Typed sequence", "Individual key", "Reference")
+REFERENCE_MODE = TYPES.index("Reference")
 HEADERS = ("shortcut", "action", "category")
 NAMES = {label.casefold(): vk for vk, label in KEY_NAMES.items()}
 NAMES.update({"control": 17, "windows": 91, "escape": 27, "return": 13,
@@ -25,7 +26,7 @@ for symbol in "0123456789*+-./":
 
 def mode_for(keys):
     if keys[0] == REFERENCE_PREFIX:
-        return 1
+        return REFERENCE_MODE
     if keys[0] == -1:
         return 2 if len(keys) == 2 else 1
     return 2 if len(keys) == 1 else 0

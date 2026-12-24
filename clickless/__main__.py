@@ -1,4 +1,5 @@
 import argparse
+import ctypes
 import os
 import sys
 from pathlib import Path
@@ -10,6 +11,17 @@ from .storage import Store, data_directory
 from .search import worker, load_model
 from .ui import MainWindow
 from .theme import color
+
+
+def square_window_frame(window):
+    # Windows 11 rounds the native frame independently of the Qt stylesheet.
+    if window is None or not window.isTopLevel():
+        return
+    DWMWA_WINDOW_CORNER_PREFERENCE = 33
+    DWMWCP_DONOTROUND = ctypes.c_int(1)
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(
+        ctypes.c_void_p(window.winId()), DWMWA_WINDOW_CORNER_PREFERENCE,
+        ctypes.byref(DWMWCP_DONOTROUND), ctypes.sizeof(DWMWCP_DONOTROUND))
 
 
 class ButtonFocusStyle(QProxyStyle):
@@ -27,7 +39,7 @@ class ButtonFocusStyle(QProxyStyle):
             painter.setRenderHint(QPainter.Antialiasing)
             painter.setPen(QPen(color("on_primary" if widget.objectName() == "editorSave" else "text"), 2))
             painter.setBrush(Qt.NoBrush)
-            painter.drawRoundedRect(QRectF(widget.rect()).adjusted(4,4,-4,-4), 6, 6)
+            painter.drawRect(QRectF(widget.rect()).adjusted(4,4,-4,-4))
             painter.restore()
 
 
@@ -42,6 +54,8 @@ def main():
     app.setApplicationName("Click Less")
     app.setOrganizationName("Click Less")
     app.setStyle(ButtonFocusStyle("Fusion"))
+    if app.platformName() == "windows" and sys.getwindowsversion().build >= 22000:
+        app.focusWindowChanged.connect(square_window_frame)
     directory=data_directory(); directory.mkdir(parents=True,exist_ok=True)
     lock=QLockFile(str(directory/"app.lock")); lock.setStaleLockTime(0)
     if not lock.tryLock(100):

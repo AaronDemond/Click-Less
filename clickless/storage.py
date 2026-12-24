@@ -278,10 +278,12 @@ class Store:
                         self.db.execute("DELETE FROM app_aliases WHERE app_id=? AND executable=?",(app.id,alias))
             row=self.db.execute("SELECT value FROM metadata WHERE key='practice_settings'").fetchone()
             if row:
-                settings=json.loads(row[0]); selected=settings.get('apps')
-                if selected is not None:
-                    settings['apps']=list(dict.fromkeys(remapped.get(x,x) for x in selected))
-                    self.db.execute("UPDATE metadata SET value=? WHERE key='practice_settings'",(json.dumps(settings),))
+                settings=json.loads(row[0])
+                for key in ("apps","last_apps"):
+                    selected=settings.get(key)
+                    if selected is not None:
+                        settings[key]=list(dict.fromkeys(remapped.get(x,x) for x in selected))
+                self.db.execute("UPDATE metadata SET value=? WHERE key='practice_settings'",(json.dumps(settings),))
             row=self.db.execute("SELECT value FROM metadata WHERE key='app_order'").fetchone()
             if row and remapped:
                 try:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 from PySide6.QtCore import Qt, QRectF, QSize, Signal, QSignalBlocker, QObject
-from PySide6.QtGui import QIcon, QPainter, QPen, QPixmap, QLinearGradient, QFont
+from PySide6.QtGui import QIcon, QPainter, QPen, QPixmap, QLinearGradient, QFont, QFontMetrics
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
                               QStyledItemDelegate, QStyleOptionViewItem, QStyle, QFrame, QComboBox, QCheckBox)
@@ -118,6 +118,77 @@ class ElidingLabel(QLabel):
         self.set_full_text(self.full_text)
 
 
+class KeycapLayout:
+    """Measure and draw one shortcut. Finder can wrap and right-align its lines."""
+
+    def __init__(self, keys, max_width=None):
+        large = large_mode()
+        self.font = QFont("Segoe UI")
+        self.font.setPixelSize(15 if large else 13)
+        self.font.setWeight(QFont.DemiBold)
+        metrics = QFontMetrics(self.font)
+        minimum, padding = (34, 18) if large else (25, 12)
+        self.radius = 5 if large else 4
+        sequence = bool(keys and keys[0] == -1)
+        self.gap = (12 if sequence else 24) if large else (8 if sequence else 17)
+        self.cap_height = 28 if large else 22
+        height = self.cap_height
+        self.caps = []
+        self.width = 0
+        x = y = 0
+        for label in key_labels(keys):
+            width = max(minimum, metrics.horizontalAdvance(label) + padding)
+            gap = self.gap if x else 0
+            if max_width is not None and x and x + gap + width > max_width:
+                y += height + 6
+                height = self.cap_height
+                x = 0
+                if sequence:
+                    gap = 0
+            x += gap
+            if max_width is not None and x + width > max_width:
+                # An expression or a long key name stays inside a single cap.
+                width = max(1, max_width - x)
+                bounds = metrics.boundingRect(0, 0, max(1, width - padding), 0,
+                                              Qt.TextWrapAnywhere, label)
+                height = max(height, bounds.height() + 6)
+            self.caps.append((label, QRectF(x, y, width, height), bool(gap and not sequence)))
+            x += width
+            self.width = max(self.width, x)
+        self.height = y + height
+        self.inset = padding / 2
+        if max_width is not None:
+            # Align each line to the right edge of the shortcut column.
+            last_y = None
+            for _, rect, _ in reversed(self.caps):
+                if rect.y() != last_y:
+                    last_y = rect.y()
+                    offset = self.width - rect.right()
+                rect.translate(offset, 0)
+
+    def paint(self, painter):
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setFont(self.font)
+        for label, rect, plus in self.caps:
+            gradient = QLinearGradient(0, rect.top()-1, 0, rect.bottom()+1)
+            gradient.setColorAt(0, color("key_top"))
+            gradient.setColorAt(.35, color("key"))
+            gradient.setColorAt(1, color("key_bottom"))
+            painter.setBrush(gradient)
+            painter.setPen(QPen(color("key_border"), 1))
+            painter.drawRoundedRect(rect, self.radius, self.radius)
+            painter.setPen(color("text"))
+            if plus:
+                painter.drawText(QRectF(rect.left()-self.gap, rect.top(), self.gap, rect.height()),
+                                 Qt.AlignCenter, "+")
+            if rect.height() > self.cap_height:
+                inset = min(self.inset, (rect.width() - 1) / 2)
+                painter.drawText(rect.adjusted(inset, 0, -inset, 0),
+                                 Qt.AlignCenter | Qt.TextWrapAnywhere, label)
+            else:
+                painter.drawText(rect, Qt.AlignCenter, label)
+
+
 class KeyCaps(QWidget):
     clicked = Signal()
     def __init__(self, keys=(), parent=None, capture=False):
@@ -166,38 +237,18 @@ class KeyCaps(QWidget):
             gradient = QLinearGradient(0,0,0,self.height())
             gradient.setColorAt(0,color("field")); gradient.setColorAt(1,color("window_mid"))
             painter.setBrush(gradient)
-            painter.drawRoundedRect(QRectF(1,1,self.width()-2,self.height()-2),8,8)
+            painter.drawRect(QRectF(1,1,self.width()-2,self.height()-2))
         if self.recording or not self.keys:
             painter.setPen(color("accent" if self.recording else "muted"))
             painter.drawText(self.rect(),Qt.AlignCenter,"Press keys…" if self.recording else "Click to record shortcut")
             return
-        large = large_mode()
-        font = QFont("Segoe UI"); font.setPixelSize(15 if large else 13); font.setWeight(QFont.DemiBold)
-        painter.setFont(font)
-        labels = key_labels(self.keys)
-        sequence = self.keys and self.keys[0] == -1
-        minimum, padding = (34, 18) if large else (25, 12)
-        gap = (12 if sequence else 24) if large else (8 if sequence else 17)
-        half_height = 14 if large else 11
-        radius = 5 if large else 4
-        widths = [max(minimum, painter.fontMetrics().horizontalAdvance(label)+padding) for label in labels]
-        total = sum(widths)+gap*(len(widths)-1)
-        maximum = 1.15 if large and self.height() >= 50 and not self.capture else 1
-        scale = min(maximum,(self.width()-12)/max(1,total))
-        painter.translate(self.width()/2 if self.capture else 4,self.height()/2)
-        painter.scale(scale,scale)
-        x = -total/2 if self.capture else 0
-        for i,(label,width) in enumerate(zip(labels,widths)):
-            gradient = QLinearGradient(0,-half_height-1,0,half_height+1)
-            gradient.setColorAt(0,color("key_top")); gradient.setColorAt(.35,color("key")); gradient.setColorAt(1,color("key_bottom"))
-            painter.setBrush(gradient); painter.setPen(QPen(color("key_border"),1))
-            painter.drawRoundedRect(QRectF(x,-half_height,width,2*half_height),radius,radius)
-            painter.setPen(color("text")); painter.drawText(QRectF(x,-half_height-1,width,2*half_height+2),Qt.AlignCenter,label)
-            x += width
-            if i < len(labels)-1:
-                if not sequence:
-                    painter.drawText(QRectF(x,-half_height-1,gap,2*half_height+2),Qt.AlignCenter,"+")
-                x += gap
+        layout = KeycapLayout(self.keys)
+        maximum = 1.15 if large_mode() and self.height() >= 50 and not self.capture else 1
+        scale = min(maximum, (self.width()-12)/max(1, layout.width))
+        left = (self.width()-layout.width*scale)/2 if self.capture else 4
+        painter.translate(left, (self.height()-layout.height*scale)/2)
+        painter.scale(scale, scale)
+        layout.paint(painter)
 
 
 class FavoriteBox(QCheckBox):
@@ -228,9 +279,6 @@ class ShortcutDelegate(QStyledItemDelegate):
         self.available={column:[] for column in self.columns}
 
     def paint(self,painter,option,index):
-        sid=index.siblingAtColumn(0).data(Qt.UserRole)
-        if sid in getattr(self.window,"checked_ids",()):
-            painter.fillRect(option.rect,color("selection"))
         if index.column()==2:
             option.font.setWeight(QFont.Bold)
         super().paint(painter,option,index)
@@ -382,27 +430,27 @@ class AppDelegate(QStyledItemDelegate):
 STYLE_TEMPLATE = '''
 QWidget { color: $text; font-family: 'Segoe UI'; font-size:13px; }
 QWidget#window { background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $window,stop:0.5 $window_mid,stop:1 $window_end); }
-QFrame#panel { border: 1px solid $divider; border-radius: 11px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $panel,stop:0.5 $panel_mid,stop:1 $panel); }
+QFrame#panel { border: 1px solid $divider; border-radius:0; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $panel,stop:0.5 $panel_mid,stop:1 $panel); }
 QFrame#titlebar { border-bottom: 1px solid $divider; }
 QDialog { background: $panel; }
 QFrame#separator {background:$border; border:none;}
 QFrame#tableEdge {background:$divider; border:none;}
-QFrame#reminderPanel {background:$panel; border:1px solid $add_border; border-radius:12px;}
-QFrame#groupHeader {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 $group_top,stop:1 $group); border-top:1px solid $divider; border-radius:7px;}
+QFrame#reminderPanel {background:$panel; border:1px solid $add_border; border-radius:0;}
+QFrame#groupHeader {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 $group_top,stop:1 $group); border-top:1px solid $divider; border-radius:0;}
 QLabel#reminderHeading {font-size:12px; color:$emphasis; font-weight:600;}
-QTextBrowser {background:$surface; border:1px solid $divider; border-radius:8px; padding:12px;}
+QTextBrowser {background:$surface; border:1px solid $divider; border-radius:0; padding:12px;}
 QLabel { background: transparent; border: none; }
 QLabel#heading { font-size:16px; font-weight: 600; }
 QLabel#mutedText { color: $muted; }
 QLabel#error { color: $error; font-size:10px; }
-QLineEdit, QComboBox, QDoubleSpinBox { border: 1px solid $border; border-radius: 8px; padding: 5px 10px; min-height: 21px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $field_top,stop:1 $field); selection-background-color: $selection; selection-color: $text; }
+QLineEdit, QComboBox, QDoubleSpinBox { border: 1px solid $border; border-radius:0; padding: 5px 10px; min-height: 21px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $field_top,stop:1 $field); selection-background-color: $selection; selection-color: $text; }
 QLineEdit:focus,QComboBox:focus,QDoubleSpinBox:focus { border: 1px solid $accent; }
 QComboBox::drop-down { border:none; width:30px; }
-PriorityPicker { margin:4px 8px; min-height:0; padding:0 7px; border-radius:5px; }
+PriorityPicker { margin:4px 8px; min-height:0; padding:0 7px; border-radius:0; }
 PriorityPicker::drop-down { width:23px; }
 PriorityPicker:hover { border-color:$accent; }
 QComboBox QAbstractItemView { background:$raised; border:1px solid $border; selection-background-color:$menu_selection; selection-color:$text; padding:4px; }
-QPushButton { border: 1px solid $border; border-radius: 8px; padding: 6px 12px; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $button_top,stop:1 $button); }
+QPushButton { border: 1px solid $border; border-radius:0; padding: 6px 12px; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $button_top,stop:1 $button); }
 QPushButton:hover { border-color: $accent; background: $hover; }
 QPushButton:pressed { background: $pressed; }
 QPushButton#primary, QPushButton#editorSave, QPushButton:checked { background: $primary; color: $on_primary; border: 1px solid $primary_border; font-weight:600; }
@@ -411,27 +459,28 @@ QPushButton:focus { border-color: $accent; }
 QPushButton#editorSave:focus, QPushButton#editorCancel:focus { border:3px solid $focus; }
 QPushButton#add { border: 2px solid $add_border; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $add_edge,stop:0.5 $add_mid,stop:1 $add_edge); font-size:14px; padding:4px 10px; }
 QPushButton#iconButton { background:transparent; border:none; padding:0; }
-QPushButton#iconButton:hover { background:$hover; border-radius:5px; }
-QListWidget { background:$field; border:1px solid $border; border-radius:8px; outline:none; }
+QPushButton#iconButton:hover { background:$hover; border-radius:0; }
+QListWidget { background:$field; border:1px solid $border; border-radius:0; outline:none; }
 QListWidget::item { border:none; padding:4px; }
 QListWidget::item:selected {background:$selection; color:$text;}
 QListWidget::item:hover:!selected {background:$row_hover;}
-QTreeWidget { background:$surface; border:1px solid $divider; border-radius:8px; outline:none; }
+QTreeWidget { background:$surface; border:1px solid $divider; border-radius:0; outline:none; }
 QTreeWidget::item { border-bottom:1px solid $row_line; }
 QTreeWidget::item:hover { background:$row_hover; }
 QTreeWidget::item:selected { background:$selection; color:$text; }
 QHeaderView { background:transparent; }
 QHeaderView::section { background:$surface; color:$text; border:none; border-bottom:1px solid $divider; font-size:13px; font-weight:600; height:32px; }
 QScrollBar:vertical { border:none; width:8px; background:$surface; margin:3px 0; }
-QScrollBar::handle:vertical { background:$scroll_thumb; min-height:40px; border-radius:4px; }
+QScrollBar::handle:vertical { background:$scroll_thumb; min-height:40px; border-radius:0; }
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical { height:0; }
 QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical { background:none; }
 QCheckBox { spacing:8px; background:transparent; }
-QCheckBox::indicator { width:15px; height:15px; border:1px solid $border; border-radius:4px; background:$window; }
+QCheckBox::indicator { width:15px; height:15px; border:1px solid $border; border-radius:0; background:$window; }
 QCheckBox::indicator:checked { background:$primary; border:2px solid $primary_border; }
 QCheckBox::indicator:hover { border-color:$accent; }
 QCheckBox::indicator:disabled { border-color:$divider; background:$field; }
 QWidget:disabled {color:$disabled;}
+QComboBox#shortcutCategory:disabled { background:$group; border-color:$divider; color:$disabled; }
 QPushButton:disabled, PriorityPicker:disabled { color:$disabled; border-color:$divider; background:$field; }
 QToolTip { color:$text; background:$raised; border:1px solid $border; padding:7px; font-size:10px; }
 QMenu { background:$raised; border:1px solid $border; padding:5px; }
@@ -444,6 +493,14 @@ QSizeGrip { width:12px; height:12px; }
 from pathlib import Path
 _assets = Path(__file__).with_name("assets").as_posix()
 STYLE_TEMPLATE += f"""
+QDialog#practiceDialog QListWidget::indicator, QDialog#trainingDialog QListWidget::indicator {{
+    width:13px; height:13px; border:1px solid $border; background:$window;
+}}
+QDialog#practiceDialog QListWidget::indicator:checked, QDialog#trainingDialog QListWidget::indicator:checked {{
+    background:$primary; border-color:$primary_border; image:url({_assets}/check$check_suffix.svg);
+}}
+QDialog#trainingDialog QDoubleSpinBox {{ min-height:0; }}
+QDialog#practiceDialog QPushButton, QDialog#trainingDialog QPushButton, QDialog#trainingDialog QDoubleSpinBox,
 QDialog#settingsDialog QComboBox, QDialog#settingsDialog QDoubleSpinBox,
 QDialog#settingsDialog QLineEdit, QDialog#settingsDialog QDialogButtonBox QPushButton {{
     border-radius:0;
@@ -480,7 +537,7 @@ QFrame#catalog QPushButton#catalogTab {border-bottom:3px solid transparent; padd
 QFrame#catalog QPushButton#catalogTab:checked {color:$primary; border-bottom-color:$primary; font-weight:bold;}
 QTreeWidget#catalogTable {border-radius:0; font-size:14px;}
 QFrame#catalog QPushButton#iconButton {padding:0; border-radius:0;}
-QFrame#catalog QPushButton#appDisclosure {padding:0; border-radius:4px; color:$text;}
+QFrame#catalog QPushButton#appDisclosure {padding:0; border-radius:0; color:$text;}
 QFrame#catalog QPushButton#appDisclosure:hover {background:$hover;}
 QTreeWidget#catalogTable PriorityPicker {border-radius:0; border:none; background:transparent; margin:3px; padding:0 7px; font-size:14px;}
 QTreeWidget#catalogTable PriorityPicker::drop-down {width:19px;}
@@ -492,7 +549,8 @@ QFrame#catalog QPushButton#clearSelection {color:$primary; text-decoration:under
 QFrame#catalog QPushButton#trainNow {background:$primary; color:$on_primary; padding:7px 20px;}
 QFrame#catalog QPushButton#trainNow:hover {background:$primary_hover;}
 QFrame#catalog QPushButton#passive {background:$passive; color:$white; padding:7px 18px;}
-QFrame#catalog QPushButton#passive:hover {background:$passive_hover;}
+QPushButton#practiceBegin:enabled {background:$passive; color:$white;}
+QPushButton#practiceBegin:enabled:hover, QFrame#catalog QPushButton#passive:hover {background:$passive_hover;}
 QTreeWidget#catalogTable QCheckBox {spacing:0;}
 QFrame#catalog[compact="true"] QPushButton, QFrame#sidebar[compact="true"] QPushButton,
 QFrame#catalog[compact="true"] QPushButton#catalogTab, QFrame#catalog[compact="true"] QPushButton#addShortcut,

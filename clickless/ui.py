@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 
-from PySide6.QtCore import (Qt, QModelIndex, QPoint, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
+from PySide6.QtCore import (Qt, QItemSelectionModel, QModelIndex, QPoint, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
                             QSaveFile, QIODevice, QEasingCurve, QVariantAnimation)
 from PySide6.QtGui import (QAction, QColor, QCursor, QFont, QIcon, QPainter, QPixmap,
                            QShortcut, QKeySequence, QRegion)
@@ -27,7 +27,7 @@ from . import finder
 from .backup import format_backup, parse_backup
 from .backup_dialog import BackupDialog
 from .usage_dialog import UsageDialog
-from .markdown_import import TYPES, mode_for, preview, read_rows, resolve_destination
+from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows, resolve_destination
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
 from .widgets import STYLE_TEMPLATE, LARGE_STYLE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate, AppDelegate
@@ -37,6 +37,17 @@ from .widgets import STYLE_TEMPLATE, LARGE_STYLE, icon, icon_button, set_icon, E
 
 SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
 HEADER_TITLES = {1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite"}
+
+
+class ShortcutTable(QTreeWidget):
+    def selectionCommand(self, index, event=None):
+        # ExtendedSelection defers a click on a selected row until release so
+        # dragging and modifier-assisted selection can keep their Qt behavior.
+        if (event is not None and event.type() == QEvent.MouseButtonRelease
+                and event.button() == Qt.LeftButton and event.modifiers() == Qt.NoModifier
+                and index.parent().isValid() and self.selectionModel().isSelected(index)):
+            return QItemSelectionModel.Deselect | QItemSelectionModel.Rows
+        return super().selectionCommand(index, event)
 
 
 class CatalogHeader(QHeaderView):
@@ -620,17 +631,23 @@ class MainWindow(finder.SearchWindow):
         self.app_list.currentItemChanged.connect(self.choose_catalog_app)
         self.app_search.textChanged.connect(self.filter_apps)
         side.addWidget(self.app_list,1)
+        self.transfer_bar=QWidget()
+        transfer_layout=QVBoxLayout(self.transfer_bar)
+        transfer_layout.setContentsMargins(8,0,8,0)
+        transfer_layout.setSpacing(0)
+        transfer_layout.addWidget(line())
+        transfer_layout.addStretch()
         self.transfer=QGridLayout()
-        self.transfer.setContentsMargins(8,0,8,8)
-        self.transfer.addWidget(line(),0,0,1,2)
+        transfer_layout.addLayout(self.transfer)
+        transfer_layout.addStretch()
         self.import_button=QPushButton("Import")
         self.export_button=QPushButton("Export")
         self.import_button.clicked.connect(self.import_markdown)
         self.export_button.clicked.connect(self.export_backup)
         for col,(button,name) in enumerate(((self.import_button,"import"),(self.export_button,"export"))):
             set_icon(button,name)
-            self.transfer.addWidget(button,1,col)
-        side.addLayout(self.transfer)
+            self.transfer.addWidget(button,0,col)
+        side.addWidget(self.transfer_bar)
 
         self.center_widget=QFrame()
         self.center_widget.setObjectName("catalog")
@@ -699,7 +716,7 @@ class MainWindow(finder.SearchWindow):
         self.filters.addWidget(self.filter_line,2,0,1,5)
         self.content.addLayout(self.filters)
         self.table_search.textEdited.connect(self.filter_table)
-        self.table=QTreeWidget()
+        self.table=ShortcutTable()
         self.table.setObjectName("catalogTable")
         self.table.setColumnCount(10)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -820,9 +837,8 @@ class MainWindow(finder.SearchWindow):
         self.capture=KeyCaps(capture=True)
         self.capture.installEventFilter(self)
         self.capture.clicked.connect(self.start_capture); right.addWidget(self.capture)
-        self.sequence_input=QLineEdit(); self.sequence_input.setPlaceholderText("Type sequence, e.g. yT")
+        self.sequence_input=QLineEdit()
         self.sequence_input.hide(); right.addWidget(self.sequence_input)
-        self.original_reference=None
         self.sequence_override=QCheckBox("Practice as typed sequence")
         self.sequence_override.setToolTip("Practice every character literally, including spaces and punctuation.")
         self.sequence_override.hide()
@@ -836,6 +852,7 @@ class MainWindow(finder.SearchWindow):
         editor_gap(14, 24); right.addWidget(QLabel("Category")); editor_gap(4, 7)
         self.practice_category=""
         self.category=QComboBox(); self.category.setEditable(True)
+        self.category.setObjectName("shortcutCategory")
         self.category.setToolTip("Categories belong to the selected application. Type a new one or use +; Save keeps it for this application only.")
         self.category.lineEdit().setPlaceholderText("No categories yet")
         self.category.addItems(self.store.categories(self.app_combo.currentData() or SYSTEM))
@@ -983,7 +1000,7 @@ class MainWindow(finder.SearchWindow):
         if getattr(self,"layout_mode",None)!=(narrow,stacked,vertical_transfer):
             self.layout_mode=narrow,stacked,vertical_transfer
             self.position_app_heading()
-            self.transfer.addWidget(self.export_button,2 if vertical_transfer else 1,0 if vertical_transfer else 1)
+            self.transfer.addWidget(self.export_button,1 if vertical_transfer else 0,0 if vertical_transfer else 1)
             self.filters.addWidget(self.search_container,1 if stacked else 0,0 if stacked else 4,1,5 if stacked else 1)
             self.search_layout.setContentsMargins(0,4 if stacked else 0,0,(8 if stacked else 10) if large else (4 if stacked else 5))
             for button in (self.help_button,self.settings_button):
@@ -1004,6 +1021,9 @@ class MainWindow(finder.SearchWindow):
                 for child in widget.findChildren(QWidget):
                     child.style().unpolish(child)
                     child.style().polish(child)
+        # Keep both separators level even when only one footer stacks its buttons.
+        self.transfer_bar.setMinimumHeight(self.bulk_bar.sizeHint().height())
+        self.bulk_bar.setMinimumHeight(self.transfer_bar.sizeHint().height())
         self.resize_columns()
 
     def rebuild_sidebar(self):
@@ -1230,7 +1250,7 @@ class MainWindow(finder.SearchWindow):
                 and event.type()==QEvent.KeyPress and not event.isAutoRepeat()
                 and event.key() in (Qt.Key_Return,Qt.Key_Enter)
                 and not self.shortcut_mode.view().isVisible()):
-            if self.shortcut_mode.currentIndex()==1:
+            if self.shortcut_mode.currentIndex() in (1, REFERENCE_MODE):
                 self.sequence_input.setFocus(Qt.OtherFocusReason)
             else:
                 self.capture.setFocus(Qt.OtherFocusReason)
@@ -2169,7 +2189,7 @@ class MainWindow(finder.SearchWindow):
         self.category.clear()
         self.category.addItems(names)
         if not self.category.isEnabled():
-            self.category.setCurrentText(REFERENCE_CATEGORY)
+            self.show_reference_category()
             remembered=self.practice_category.strip()
             self.practice_category=folded.get(remembered.casefold(), "") if remembered else ""
         else:
@@ -2188,16 +2208,25 @@ class MainWindow(finder.SearchWindow):
         self.sequence_override.setChecked(False)
         self.update_sequence_category()
 
+    def show_reference_category(self):
+        if self.shortcut_mode.currentIndex()==REFERENCE_MODE:
+            self.category.setCurrentIndex(-1)
+            self.category.clearEditText()
+        else:
+            self.category.setCurrentText(REFERENCE_CATEGORY)
+
     def update_sequence_category(self):
         text=self.sequence_input.text()
-        eligible=self.shortcut_mode.currentIndex()==1 and (
-            len(text)>MAX_AUTO_SEQUENCE or text==self.original_reference)
-        self.sequence_override.setVisible(eligible and bool(text))
-        reference=eligible and not self.sequence_override.isChecked()
-        if reference and self.category.isEnabled():
-            self.practice_category=self.category.currentText()
-            self.category.setCurrentText(REFERENCE_CATEGORY)
-        elif not reference and not self.category.isEnabled():
+        mode=self.shortcut_mode.currentIndex()
+        eligible=mode==1 and len(text)>MAX_AUTO_SEQUENCE
+        self.sequence_override.setVisible(eligible)
+        reference=mode==REFERENCE_MODE or (eligible and not self.sequence_override.isChecked())
+        self.category.lineEdit().setPlaceholderText("Disabled" if mode==REFERENCE_MODE else "No categories yet")
+        if reference:
+            if self.category.isEnabled():
+                self.practice_category=self.category.currentText()
+            self.show_reference_category()
+        elif not self.category.isEnabled():
             self.category.setCurrentText(self.practice_category)
         self.category.setEnabled(not reference)
         self.add_category_button.setEnabled(not reference)
@@ -2214,10 +2243,9 @@ class MainWindow(finder.SearchWindow):
             return
         self.stop_capture()
         self.editing_id=shortcut.id
-        self.original_reference=("".join(map(chr,shortcut.keys[1:]))
-                                 if shortcut.keys[0]==REFERENCE_PREFIX else None)
-        self.shortcut_mode.setCurrentIndex(mode_for(shortcut.keys))
-        self.sequence_input.setText("".join(chr(k) for k in shortcut.keys[1:]) if self.shortcut_mode.currentIndex()==1 else "")
+        mode=mode_for(shortcut.keys)
+        self.shortcut_mode.setCurrentIndex(mode)
+        self.sequence_input.setText("".join(map(chr,shortcut.keys[1:])) if mode in (1, REFERENCE_MODE) else "")
         self.sequence_override.setChecked(shortcut.sequence_override)
         self.update_sequence_category()
         self.capture.set_keys(shortcut.display_keys)
@@ -2225,7 +2253,8 @@ class MainWindow(finder.SearchWindow):
         self.action.setText(shortcut.action)
         self.app_combo.setCurrentIndex(self.app_combo.findData(shortcut.app_id))
         self.update_categories()
-        self.category.setCurrentText(shortcut.category)
+        if mode!=REFERENCE_MODE:
+            self.category.setCurrentText(shortcut.category)
         self.show_editor("Edit Shortcut")
 
     def add_shortcut(self):
@@ -2233,7 +2262,6 @@ class MainWindow(finder.SearchWindow):
             self.app_combo.setCurrentIndex(self.app_combo.findData(self.active_app))
         self.stop_capture()
         self.editing_id=None
-        self.original_reference=None
         self.shortcut_mode.setCurrentIndex(0)
         self.sequence_input.clear()
         self.action.setMaxLength(120)
@@ -2255,8 +2283,10 @@ class MainWindow(finder.SearchWindow):
 
     def change_shortcut_mode(self, index):
         self.stop_capture()
-        self.capture.setVisible(index != 1)
-        self.sequence_input.setVisible(index == 1)
+        text_mode=index in (1, REFERENCE_MODE)
+        self.capture.setVisible(not text_mode)
+        self.sequence_input.setVisible(text_mode)
+        self.sequence_input.setPlaceholderText("Type reference text" if index==REFERENCE_MODE else "Type sequence, e.g. yT")
         self.capture.set_keys(())
         self.sequence_input.clear()
         self.sequence_changed()
@@ -2353,10 +2383,13 @@ class MainWindow(finder.SearchWindow):
 
     def editor_keys(self):
         mode=self.shortcut_mode.currentIndex()
-        if mode==1:
+        if mode==REFERENCE_MODE:
+            text=self.sequence_input.text()
+            if text.strip():
+                return (REFERENCE_PREFIX, *map(ord,text))
+            self.error.setText("Enter reference text.")
+        elif mode==1:
             sequence=self.sequence_input.text()
-            if sequence==self.original_reference and not self.sequence_override.isChecked():
-                return (REFERENCE_PREFIX, *map(ord,sequence))
             if sequence and sequence.isprintable():
                 return (-1, *(ord(c) for c in sequence))
             self.error.setText("Enter one or more printable characters for the typed sequence.")
@@ -2811,68 +2844,56 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         buttons=QDialogButtonBox(QDialogButtonBox.Close); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
         dialog.exec()
 
-    def choose_practice_scope(self):
+    def choose_practice_apps(self):
         dialog=QDialog(self)
+        dialog.setObjectName("practiceDialog")
         dialog.setWindowTitle("Begin automatic practice")
+        dialog.setMinimumWidth(460)
         layout=QVBoxLayout(dialog)
-        title=QLabel("Which shortcuts do you want to practice?")
-        title.setObjectName("heading")
-        layout.addWidget(title)
-        eligible=[s for s in self.shortcuts if Trainer.practice_candidate(s)]
-        count=sum(s.favorite for s in eligible)
-        all_shortcuts=QPushButton(f"All eligible shortcuts ({len(eligible)})")
-        all_shortcuts.setDefault(True)
-        all_shortcuts.clicked.connect(dialog.accept)
-        layout.addWidget(all_shortcuts)
-        favorites=QPushButton(f"Favorites only ({count})")
-        favorites.setEnabled(count>0)
-        favorites.setCheckable(True)
-        favorites.clicked.connect(dialog.accept)
-        layout.addWidget(favorites)
-        if not count:
+        heading=QLabel("Which shortcuts do you want to practice?")
+        heading.setObjectName("heading")
+        layout.addWidget(heading)
+
+        modes=QButtonGroup(dialog)
+        row=QHBoxLayout()
+        all_apps=QPushButton("All apps")
+        choose=QPushButton("Choose apps")
+        favorites=QPushButton("Favorites")
+        for button in (all_apps,choose,favorites):
+            button.setCheckable(True)
+            button.setAutoDefault(False)
+            modes.addButton(button)
+            row.addWidget(button,1)
+        layout.addLayout(row)
+        all_apps.setChecked(True)
+        favorites.setEnabled(any(Trainer.practice_candidate(s,favorites_only=True) for s in self.shortcuts))
+        if not favorites.isEnabled():
             note=QLabel("To practice favorites, check Favorite on an enabled shortcut.")
             note.setWordWrap(True)
             layout.addWidget(note)
-        cancel=QDialogButtonBox(QDialogButtonBox.Cancel)
-        cancel.rejected.connect(dialog.reject)
-        layout.addWidget(cancel)
-        if dialog.exec()!=QDialog.Accepted:
-            return None
-        return favorites.isChecked()
 
-    def choose_practice_apps(self):
-        favorites_only=self.choose_practice_scope()
-        if favorites_only is None:
-            return False
-        dialog=QDialog(self)
-        dialog.setWindowTitle("Begin automatic practice")
-        dialog.resize(460,500)
-        layout=QVBoxLayout(dialog)
-        heading=QLabel("Practice applications · Favorites only" if favorites_only else "Practice applications")
-        heading.setObjectName("heading")
-        layout.addWidget(heading)
-        all_apps=QCheckBox("All applications")
-        layout.addWidget(all_apps)
         search=QLineEdit()
         search.setPlaceholderText("Search applications…")
         search.setClearButtonEnabled(True)
         layout.addWidget(search)
         app_list=QListWidget(); app_list.setMinimumHeight(180)
         layout.addWidget(app_list,1)
-        selected=self.practice_settings.get("apps")
-        for app in sorted((a for a in self.apps.values() if a.id != SYSTEM),key=lambda a:a.name.casefold()):
+        selected=self.practice_settings.get("apps") or self.practice_settings.get("last_apps",[])
+        eligible_ids={s.app_id for s in self.shortcuts if Trainer.practice_candidate(s)} - {SYSTEM}
+        for app in sorted((a for a in self.apps.values() if a.id in eligible_ids),key=lambda a:a.name.casefold()):
             item=QListWidgetItem(self.app_icon(app.id),app.name); item.setData(Qt.UserRole,app.id)
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setToolTip(app.executable)
             item.setCheckState(Qt.Checked if selected and app.id in selected else Qt.Unchecked)
             app_list.addItem(item)
-        favorite_apps={s.app_id for s in self.shortcuts if Trainer.practice_candidate(s,favorites_only=True)}
-        note=QLabel()
-        note.setWordWrap(True)
-        layout.addWidget(note)
+        hint=QLabel("System Wide shortcuts are included in the applications you choose.")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
         buttons=QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         start=buttons.button(QDialogButtonBox.Ok)
-        start.setText("Start")
+        start.setText("Begin")
+        start.setObjectName("practiceBegin")
+        start.setDefault(True)
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
@@ -2882,48 +2903,36 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
                     if app_list.item(i).checkState()==Qt.Checked]
 
         def update_selection():
-            chosen=checked_apps()
-            count=len(chosen)
-            valid=all_apps.isChecked() or count>0
-            no_match=(favorites_only and valid and not all_apps.isChecked()
-                      and SYSTEM not in favorite_apps and favorite_apps.isdisjoint(chosen))
-            if no_match:
-                note.setText("No eligible favorites in these applications. Choose another application.")
-            elif favorites_only:
-                note.setText("System Wide favorites apply in the applications you choose.")
-            else:
-                note.setText("System Wide shortcuts are included in the applications you choose.")
-            start.setEnabled(valid and not no_match)
-            start.setText("Start" if all_apps.isChecked() or not count else f"Start ({count})")
+            start.setEnabled(not choose.isChecked() or bool(checked_apps()))
+
+        def show_selector(visible):
+            for widget in (search,app_list,hint):
+                widget.setVisible(visible)
+            update_selection()
+            dialog.adjustSize()
+            if visible:
+                search.setFocus()
 
         def filter_apps(text):
             for i in range(app_list.count()):
                 item=app_list.item(i)
                 item.setHidden(text.casefold() not in item.text().casefold())
 
-        def select_all(checked):
-            if checked:
-                app_list.blockSignals(True)
-                for i in range(app_list.count()):
-                    app_list.item(i).setCheckState(Qt.Unchecked)
-                app_list.blockSignals(False)
-            update_selection()
-
-        def select_individual(item):
-            if item.checkState()==Qt.Checked:
-                all_apps.setChecked(False)
-            update_selection()
-
         search.textChanged.connect(filter_apps)
-        app_list.itemChanged.connect(select_individual)
-        all_apps.toggled.connect(select_all)
-        all_apps.setChecked(selected is None)
-        update_selection()
+        app_list.itemChanged.connect(update_selection)
+        choose.toggled.connect(show_selector)
+        show_selector(False)
         if dialog.exec()!=QDialog.Accepted:
             return False
-        self.practice_settings["apps"]=None if all_apps.isChecked() else checked_apps()
+        if choose.isChecked():
+            self.practice_settings["apps"]=checked_apps()
+            self.practice_settings.pop("last_apps",None)
+        else:
+            if selected:
+                self.practice_settings["last_apps"]=selected
+            self.practice_settings["apps"]=None
         self.store.save_settings(self.practice_settings)
-        self.trainer.favorites_only=favorites_only
+        self.trainer.favorites_only=favorites.isChecked()
         return True
 
     def practice_dialog(self):
@@ -3004,7 +3013,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             return
         self.store.save_color_scheme(scheme.currentData())
         self.store.save_large_mode(large.isChecked())
-        settings={"chance":chance.value(),"interval":interval.value(),"apps":self.practice_settings["apps"],
+        settings={**self.practice_settings,"chance":chance.value(),"interval":interval.value(),
                                 "seconds":int(seconds.value()),"visibility":visibility.currentData()}
         if settings == self.practice_settings:
             self.status.setText("Settings saved")
@@ -3030,6 +3039,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             QMessageBox.information(self,"Train", "Enable at least one unmuted shortcut to start training.")
             return
         dialog=QDialog(self); dialog.setWindowTitle("Train"); dialog.setMinimumWidth(420)
+        dialog.setObjectName("trainingDialog")
         layout=QVBoxLayout(dialog)
         title=QLabel("Choose how to train"); title.setObjectName("heading"); layout.addWidget(title)
         favorites=QCheckBox("Favorites only")
@@ -3104,14 +3114,22 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         refresh_training_apps()
         hard_mode=QCheckBox("Hard mode · hide the shortcut keys")
         hard_mode.setChecked(self.training_hard); layout.addWidget(hard_mode)
-        time_row=QHBoxLayout(); time_row.addWidget(QLabel("Time per shortcut")); time_row.addStretch()
+        time_row=QHBoxLayout()
+        time_label=QLabel("Time per shortcut (seconds)")
+        time_row.addWidget(time_label)
         seconds=QDoubleSpinBox(); seconds.setDecimals(0); seconds.setRange(1,3600)
-        seconds.setValue(self.training_seconds); seconds.setSuffix(" seconds")
+        seconds.setValue(self.training_seconds)
+        seconds.setButtonSymbols(QDoubleSpinBox.NoButtons)
+        seconds.setMinimumWidth(64)
+        time_label.setBuddy(seconds)
         seconds.setToolTip("Time allowed for each prompt, from 1 to 3,600 seconds.")
-        time_row.addWidget(seconds); layout.addLayout(time_row)
+        time_row.addWidget(seconds); time_row.addStretch()
         buttons=QDialogButtonBox(QDialogButtonBox.Cancel | QDialogButtonBox.Ok)
-        buttons.button(QDialogButtonBox.Ok).setText("Start training")
-        buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
+        start=buttons.button(QDialogButtonBox.Ok)
+        start.setText("Start"); start.setMinimumWidth(88)
+        seconds.setFixedHeight(start.sizeHint().height())
+        buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject)
+        time_row.addWidget(buttons); layout.addLayout(time_row)
         if dialog.exec() != QDialog.Accepted:
             return
         category={categories.item(i).data(Qt.UserRole) for i in range(categories.count())

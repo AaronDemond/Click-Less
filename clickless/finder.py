@@ -5,16 +5,22 @@ from threading import Event
 from ctypes import wintypes as W
 
 from PySide6.QtCore import Qt, QEvent, QSize, QTimer
-from PySide6.QtGui import QCursor, QKeySequence, QShortcut, QPalette, QPainter
+from PySide6.QtGui import QCursor, QKeySequence, QShortcut, QPalette
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QStyledItemDelegate,
     QStyle, QStyleOptionViewItem)
 
 from .storage import SYSTEM
-from .theme import color, large_mode
+from .theme import large_mode
+from .widgets import KeycapLayout
 from .search import rank, semantic_matches, worker
 from .trainer import matches_application
 from .windows import key_labels
+
+
+KEYS_ROLE = Qt.UserRole + 1
+KEY_WIDTH_ROLE = Qt.UserRole + 2
+KEY_MARGIN = 6
 
 
 def key_text(keys):
@@ -28,7 +34,7 @@ def search_label(shortcut):
 
 
 class ResultDelegate(QStyledItemDelegate):
-    # Use the same wrapping rules for measurement and painting, including unbroken keys.
+    # Use the same wrapping rules for measuring and painting long action names.
     def text_layout(self, metrics, width, text):
         width = max(1, width - 10)
         flags = Qt.TextWordWrap
@@ -40,12 +46,11 @@ class ResultDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index):
         width = self.parent().columnWidth(index.column())
-        if index.data(Qt.UserRole):
-            width -= 18
+        if index.column() == 1:
+            layout = KeycapLayout(index.data(KEYS_ROLE), width - 2 * KEY_MARGIN)
+            return QSize(width, layout.height + (12 if large_mode() else 10))
         _, height = self.text_layout(option.fontMetrics, width, index.data())
-        if large_mode():
-            return QSize(width, max(39, height + (20 if index.data(Qt.UserRole) else 12)))
-        return QSize(width, max(32, height + (14 if index.data(Qt.UserRole) else 8)))
+        return QSize(width, max(39, height + 12) if large_mode() else max(32, height + 8))
 
     def paint(self, painter, option, index):
         style = QStyleOptionViewItem(option)
@@ -54,20 +59,16 @@ class ResultDelegate(QStyledItemDelegate):
         style.widget.style().drawControl(QStyle.CE_ItemViewItem, style, painter, style.widget)
         role = QPalette.HighlightedText if style.state & QStyle.State_Selected else QPalette.Text
         painter.save()
+        if index.column() == 1:
+            layout = KeycapLayout(index.data(KEYS_ROLE), style.rect.width() - 2 * KEY_MARGIN)
+            painter.setClipRect(style.rect, Qt.IntersectClip)
+            painter.translate(style.rect.right() + 1 - KEY_MARGIN - layout.width,
+                              style.rect.y() + (style.rect.height() - layout.height) / 2)
+            layout.paint(painter)
+            painter.restore()
+            return
         painter.setFont(style.font)
-        if index.data(Qt.UserRole):
-            # Keep the entire expression in one keycap, including wrapped lines.
-            cap = style.rect.adjusted(5, 4, -5, -4)
-            cap.setLeft(max(cap.left(), cap.right() - style.fontMetrics.horizontalAdvance(text) - 18))
-            painter.setRenderHint(QPainter.Antialiasing)
-            painter.setPen(color("key_border"))
-            painter.setBrush(color("key"))
-            painter.drawRoundedRect(cap, 6, 6)
-            style.rect = cap.adjusted(4, 0, -4, 0)
-            style.displayAlignment = Qt.AlignCenter
-            role = QPalette.Text
-        is_shortcut = index.column() == 1 and not index.data(Qt.UserRole)
-        painter.setPen(color("emphasis") if is_shortcut else style.palette.color(role))
+        painter.setPen(style.palette.color(role))
         wrap, _ = self.text_layout(style.fontMetrics, style.rect.width(), text)
         painter.drawText(style.rect.adjusted(5, 0, -5, 0),
                          wrap | int(style.displayAlignment) | int(Qt.AlignVCenter), text)
@@ -217,6 +218,9 @@ class ShortcutFinder(SearchWindow):
             text = key_text(s.display_keys)
             item = QTreeWidgetItem(self.results, [label, text])
             item.setData(1, Qt.UserRole, s.reference_only)
+            item.setData(1, KEYS_ROLE, s.display_keys)
+            # Filtering reuses these items. Measure their natural width only once.
+            item.setData(1, KEY_WIDTH_ROLE, KeycapLayout(s.display_keys).width + 2 * KEY_MARGIN)
             item.setToolTip(0, label.replace("<", "&lt;"))
             item.setToolTip(1, text.replace("<", "&lt;"))
             item.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
@@ -281,9 +285,7 @@ class ShortcutFinder(SearchWindow):
         self.empty.setVisible(not n)
         self.empty.setText("No matching actions" if self.rows else "No shortcuts saved for this application")
         if n:
-            metrics = self.results.fontMetrics()
-            self.results.key_width = max(metrics.horizontalAdvance(item.text(1)) +
-                                         (32 if item.data(1, Qt.UserRole) else 12) for item in self.matches)
+            self.results.key_width = max(item.data(1, KEY_WIDTH_ROLE) for item in self.matches)
             self.results.update_columns()
             if selected in self.matches:
                 self.results.setCurrentItem(selected)
