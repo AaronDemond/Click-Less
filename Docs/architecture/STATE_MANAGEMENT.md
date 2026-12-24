@@ -36,6 +36,8 @@ The observer has its own derived matcher/target sets. Catalog changes that affec
 
 SQLite's default connection thread ownership is retained. Worker callbacks cross to the UI through Bridge signals; search workers return indices and do not touch Store or widgets. Interception is the explicit lock-protected shared object. Observer flags and matcher replacement are shared directly; there is no general immutable snapshot protocol or lock around every flag.
 
+Application-version conflicts transfer usage permanently to the preferred shortcut ID while preserving that recipient's settings and import membership. The donor's membership is removed by deletion. Undoing its old import does not subtract transferred usage; undoing the recipient's import deletes the combined record. This ownership policy is recorded in the [usage merge decision](../decisions/0001-version-shortcut-usage-merge.md).
+
 ## Failure and cancellation
 
 Priority/favorite handlers restore their controls after a failed save, with signals blocked to prevent repeat writes. Editor validation keeps the draft available. Import transactions roll back on non-duplicate failure. Theme preview is transient until accepted, but settings/color persistence is not one encompassing transaction for all UI actions.

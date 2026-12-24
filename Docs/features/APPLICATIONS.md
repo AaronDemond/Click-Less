@@ -23,7 +23,13 @@ The UI skips scan updates when IDs have not changed or no newly discovered IDs a
 
 Related same-name launcher/client paths can merge when their installation relationship matches. Same-name unrelated installations must not be merged merely for sharing a name. Version identity uses package-family, versioned-directory or product metadata where available; preferred candidates rank installed executables and versions.
 
-Merging moves shortcuts, categories and import membership to the retained app and remaps saved practice selections. Conflicting rows in a recognized version merge are copied to `retired_shortcuts` before deletion from the active catalog. Non-version merges with conflicts are skipped. This archive is a storage mechanism; no recovery UI is established by this code.
+Merging moves shortcuts, categories and import membership to the retained app and remaps saved practice selections. Non-version merges with conflicts are skipped. In a recognized version merge, `_shortcut_conflicts` selects one newer recipient per older shortcut: exact case-sensitive action first, otherwise canonical keys (including recognizable Reference expressions). Among legacy duplicate actions, matching keys win, then the earliest recipient row ID.
+
+`_merge_shortcut_usage` adds lifetime totals independently of daily history and combines daily counts by date. The newer shortcut keeps its ID and every non-usage field, including favorite, priority, keys, action, category and practice settings. Older-only dates survive; overlapping dates add together. Undated historical uses remain in the total without inventing dates.
+
+Usage updates and older-row deletion occur in the same immediate transaction as reconciliation. Invalid or overflowing counts abort the transaction rather than lose precision. The donor is deleted only after transfer, so repeated discovery cannot replay it. Nonconflicting rows retain their IDs and move normally.
+
+The newer shortcut retains import ownership: undoing the older batch does not subtract transferred usage; undoing the newer batch deletes the surviving shortcut and combined history. Successful transfers no longer create retired archives. Existing `retired_shortcuts` data is neither replayed nor changed by reconciliation; previously lost daily history cannot be reconstructed. See the accepted [usage merge decision](../decisions/0001-version-shortcut-usage-merge.md).
 
 The UI remaps current selection, collapsed groups and the current training app, reloads shortcuts and reconfigures observation. Prior-version executables are not automatically retained as launcher aliases; matching executable filenames among old aliases are cleaned up.
 
@@ -35,6 +41,6 @@ A missing or outdated executable path affects scope matching; display-name equal
 
 ## Evidence and repeatable check
 
-No dedicated discovery/version-merge assertions were identified in the current tests. [TrainerTests.test_usage_sequences_stay_in_one_app_and_support_aliases](../../tests/test_core.py) verifies alias matching for usage, not discovery reconciliation.
+[AppVersionMergeTests](../../tests/test_app_version_merge.py) covers separate/overlapping dates, newer settings, action-first and canonical-key matching, legacy ties, undated totals, restart/retry, rollback/overflow, import ownership and nonconflicting moves. The tests use disposable databases and mocked version metadata; they do not exercise native discovery or version-resource parsing. [TrainerTests.test_usage_sequences_stay_in_one_app_and_support_aliases](../../tests/test_core.py) separately verifies alias matching for usage.
 
-A future approved check should use synthetic Application values and mocked version metadata with a disposable Store: compare related launchers, unrelated same-name installs, and conflicting version upgrades; inspect preserved rows, import membership and remapped selections. Windows discovery itself needs a controlled manual check. These checks are proposed validation, not executed evidence. See [coverage gaps](../KNOWN_ISSUES.md).
+Related-launcher identity and same-name installation detection still need separate controlled checks; Windows discovery itself needs a manual check. See [coverage gaps](../KNOWN_ISSUES.md).

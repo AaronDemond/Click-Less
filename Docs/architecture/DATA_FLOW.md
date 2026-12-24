@@ -35,6 +35,12 @@ Undo selects a persisted batch, confirms removal, then deletes remaining member 
 
 Sources: [windows.py](../../shortcutmaster/windows.py), [usage.py](../../shortcutmaster/usage.py), [ui.py](../../shortcutmaster/ui.py), [usage_dialog.py](../../shortcutmaster/usage_dialog.py). Evidence: [UsageGraphTests.test_another_shortcut_cannot_change_the_open_graph](../../tests/test_usage_graph.py).
 
+## Version conflict → combined usage
+
+`Store.merge_discovered_apps` uses `_shortcut_conflicts` to pick one recipient in the preferred application, favoring action over canonical keys. `_merge_shortcut_usage` adds the donor's total and upserts combined daily counts before deleting the donor. All reconciliation writes share an immediate transaction; failures roll them back. Lifetime totals are not reconstructed from dates, so undated history is retained.
+
+The recipient's ID, settings and import ownership remain unchanged. MainWindow's existing `on_discovered` reload then refreshes catalog snapshots and observer matching; a newly opened usage graph reads the combined dates from Store. See [application merge behavior](../features/APPLICATIONS.md) and [AppVersionMergeTests](../../tests/test_app_version_merge.py).
+
 ## Query → immediate results → delayed results
 
 `SearchWindow.search_actions` cancels the previous request, snapshots normalized query/actions/labels, and displays `rank` results synchronously. A nonempty query with labels starts a 140 ms debounce. After that, one shared executor runs `semantic_matches`; a 25 ms UI timer polls completion.

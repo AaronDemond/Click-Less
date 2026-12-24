@@ -39,7 +39,9 @@ For a new capability, copy the [feature template](features/TEMPLATE.md) to its o
 
 Copy the [decision template](decisions/TEMPLATE.md) to `decisions/NNNN-short-title.md`. List each record here with its status and link to any replacement.
 
-No accepted decision records are established by the current directory. The root [catalog architecture](../CATALOG_ARCHITECTURE.md) is explicitly retired; the [handoff](../SHORTCUTMASTER_HANDOFF.md) supplies historical context, with a migration wording exception recorded in [gaps](KNOWN_ISSUES.md). Do not treat either as authorization to reintroduce removed subsystems.
+- [0001 · Combine usage under the newer shortcut](decisions/0001-version-shortcut-usage-merge.md) — Accepted; recipient selection, additive history and import-undo ownership.
+
+The root [catalog architecture](../CATALOG_ARCHITECTURE.md) is explicitly retired; the [handoff](../SHORTCUTMASTER_HANDOFF.md) supplies historical context, with a migration wording exception recorded in [gaps](KNOWN_ISSUES.md). Do not treat either as authorization to reintroduce removed subsystems.
 
 ## Reading conventions
 

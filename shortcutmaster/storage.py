@@ -202,7 +202,7 @@ class Store:
         existing.sort(key=lambda a: identities[a.id][1] if a.id in identities else (False,(),""),
                       reverse=True)
         remapped={}
-        with self.db:
+        with self._shortcut_transaction():
             for i, a in enumerate(existing):
                 if a.id in remapped: continue
                 for b in existing[i+1:]:
@@ -210,19 +210,13 @@ class Store:
                     versions=(a.id in identities and b.id in identities and
                               identities[a.id][0]==identities[b.id][0])
                     if not versions and (a.name.casefold()!=b.name.casefold() or not self._related_apps(a,b)): continue
-                    conflicts=self.db.execute("""SELECT y.* FROM shortcuts y WHERE y.app_id=?
-                        AND EXISTS (SELECT 1 FROM shortcuts x WHERE x.app_id=?
-                            AND (x.keys=y.keys OR x.action=y.action))""",(b.id,a.id)).fetchall()
+                    conflicts=self._shortcut_conflicts(b.id, a.id)
                     if conflicts and not versions: continue
-                    for old in conflicts:
-                        # The current installation wins. Retain the old row and
-                        # its import membership for recovery without activating it.
-                        self.db.execute("""CREATE TABLE IF NOT EXISTS retired_shortcuts(
-                            id TEXT PRIMARY KEY, executable TEXT, original TEXT, batch INTEGER)""")
-                        self.db.execute("""INSERT OR REPLACE INTO retired_shortcuts VALUES(?,?,?,
-                            (SELECT batch FROM imported_rows WHERE shortcut_id=?))""",
-                            (old["id"],b.executable,json.dumps(dict(old)),old["id"]))
-                        self.db.execute("DELETE FROM shortcuts WHERE id=?",(old["id"],))
+                    for old_id, new_id in conflicts:
+                        # Keep the preferred version's identity and settings. Its
+                        # history owns the combined usage, including for import undo.
+                        self._merge_shortcut_usage(old_id, new_id)
+                        self.db.execute("DELETE FROM shortcuts WHERE id=?",(old_id,))
                     paths=[] if versions else [b.executable,*b.aliases]
                     if versions:
                         self.db.execute("DELETE FROM app_aliases WHERE app_id=? AND executable=?",(a.id,b.executable))
@@ -247,6 +241,50 @@ class Store:
                     settings['apps']=list(dict.fromkeys(remapped.get(x,x) for x in selected))
                     self.db.execute("UPDATE metadata SET value=? WHERE key='practice_settings'",(json.dumps(settings),))
         return remapped
+
+    def _shortcut_conflicts(self, old_app, new_app):
+        """Choose one recipient per donor: action, then canonical keys, then rowid."""
+        actions = {}
+        keys = {}
+        for row in self.db.execute(
+                "SELECT id,keys,action FROM shortcuts WHERE app_id=? ORDER BY rowid", (new_app,)):
+            combination = canonical_keys(json.loads(row["keys"]))
+            actions.setdefault(row["action"], []).append((row["id"], combination))
+            keys.setdefault(combination, row["id"])
+        conflicts = []
+        for row in self.db.execute(
+                "SELECT id,keys,action FROM shortcuts WHERE app_id=? ORDER BY rowid", (old_app,)):
+            combination = canonical_keys(json.loads(row["keys"]))
+            matching = actions.get(row["action"], [])
+            if matching:
+                target = next((sid for sid, key in matching if key == combination), matching[0][0])
+            else:
+                target = keys.get(combination)
+            if target is not None:
+                conflicts.append((row["id"], target))
+        return conflicts
+
+    def _merge_shortcut_usage(self, old_id, new_id):
+        """Transfer counts inside the caller's transaction without synthesizing dates."""
+        def add_counts(left, right):
+            if any(type(value) is not int or value < 0 for value in (left, right)):
+                raise ValueError("Shortcut usage must be a nonnegative whole number.")
+            total = left + right
+            if total >= 2**63:
+                raise ValueError("Combined shortcut usage exceeds the supported count range.")
+            return total
+
+        old_uses = self.db.execute("SELECT uses FROM shortcuts WHERE id=?", (old_id,)).fetchone()[0]
+        new_uses = self.db.execute("SELECT uses FROM shortcuts WHERE id=?", (new_id,)).fetchone()[0]
+        total = add_counts(old_uses, new_uses)
+        existing = dict(self.db.execute(
+            "SELECT day,uses FROM shortcut_usage WHERE shortcut_id=?", (new_id,)))
+        daily = [(day, add_counts(uses, existing.get(day, 0))) for day, uses in self.db.execute(
+            "SELECT day,uses FROM shortcut_usage WHERE shortcut_id=?", (old_id,))]
+        self.db.execute("UPDATE shortcuts SET uses=? WHERE id=?", (total, new_id))
+        self.db.executemany("""INSERT INTO shortcut_usage(shortcut_id,day,uses) VALUES(?,?,?)
+            ON CONFLICT(shortcut_id,day) DO UPDATE SET uses=excluded.uses""",
+            ((new_id, day, uses) for day, uses in daily))
 
     def upsert_apps(self, apps):
         with self.db:

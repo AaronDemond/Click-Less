@@ -30,11 +30,11 @@ The baseline documents this exception without rewriting the root handoff or inve
 
 ## Discovery/version reconciliation coverage
 
-[Store.merge_discovered_apps](../shortcutmaster/storage.py) can remap app IDs, move import ownership, preserve aliases and archive conflicting version rows. Dedicated tests for these reconciliation branches were not identified.
+[Store.merge_discovered_apps](../shortcutmaster/storage.py) combines conflicting shortcuts' lifetime and daily usage under the preferred version's shortcut, retaining its settings and import ownership. [AppVersionMergeTests](../tests/test_app_version_merge.py) covers this transfer, selection rules, rollback, retries and nonconflicting moves with mocked version identities. Native identity detection, executable metadata and launcher/alias reconciliation are not fully covered by these tests.
 
-The scanner is also not a complete metadata refresh: [on_discovered](../shortcutmaster/ui.py) skips results without new IDs. Whether same-ID metadata changes should refresh is an open behavior question, not a defect established by a failing check. The archive has no documented recovery UI.
+The scanner is also not a complete metadata refresh: [on_discovered](../shortcutmaster/ui.py) skips results without new IDs. Whether same-ID metadata changes should refresh is an open behavior question, not a defect established by a failing check. Old retired archives have no recovery UI and are not replayed. Daily history deleted by earlier conflict handling cannot be reconstructed by the new transfer path.
 
-Use synthetic apps and controlled version metadata for future reconciliation checks; native discovery needs separate Windows validation. See [applications](features/APPLICATIONS.md).
+Native discovery still needs separate Windows validation. See [applications](features/APPLICATIONS.md).
 
 ## Accessibility and native input verification
 
