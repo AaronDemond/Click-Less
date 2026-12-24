@@ -81,6 +81,60 @@ class UiTests(unittest.TestCase):
         checkbox=self.window.table.itemWidget(row,0).findChild(QCheckBox)
         QTest.mouseClick(checkbox,Qt.LeftButton)
         self.assertTrue(next(s for s in self.store.shortcuts() if s.id==sid).enabled)
+
+    def test_delete_preserves_unaffected_row_and_controls(self):
+        w=self.window
+        w.toggle_group(SYSTEM)
+        self.app.processEvents()
+        first,second=w.shortcuts[:2]
+        row=w.rows[second.id]
+        picker=w.table.itemWidget(row,5)
+        self.assertIsNotNone(picker)
+        w.table.itemWidget(w.rows[first.id],8).click()
+        self.app.processEvents()
+        self.assertNotIn(first.id,w.rows)
+        self.assertIs(w.rows[second.id],row)
+        self.assertIs(w.table.itemWidget(row,5),picker)
+
+    def test_import_and_undo_preserve_other_groups(self):
+        w=self.window
+        group=w.table_groups[SYSTEM][0]
+        page=[Shortcut(str(i),'editor',(-1,*map(ord,str(i))),f'Command {i}') for i in range(100)]
+        batch=self.store.import_shortcuts(page,'page.md')
+        w.reload()
+        self.app.processEvents()
+        self.assertIs(w.table_groups[SYSTEM][0],group)
+        self.assertEqual(w.table_groups['editor'][0].childCount(),len(page))
+        self.assertIsNotNone(w.table.itemWidget(w.rows['0'],5))
+        self.assertIsNone(w.table.itemWidget(w.rows['99'],5))
+        self.store.undo_import(batch)
+        w.after_removal()
+        self.app.processEvents()
+        self.assertNotIn('editor',w.table_groups)
+        self.assertIs(w.table_groups[SYSTEM][0],group)
+
+    def test_scrolling_rebinds_controls_and_keeps_offscreen_changes(self):
+        w=self.window
+        page=[Shortcut(str(i),SYSTEM,(-1,*map(ord,str(i))),f'Command {i}') for i in range(100)]
+        self.store.save_many(page)
+        w.reload()
+        self.assertIsNone(w.table.itemWidget(w.rows['0'],5))
+        w.toggle_group(SYSTEM)
+        self.app.processEvents()
+        self.assertIsNone(w.table.itemWidget(w.rows['99'],5))
+        w.update_enabled({'0','99'},False)
+        w.table.scrollToBottom()
+        self.app.processEvents()
+        self.assertIsNone(w.table.itemWidget(w.rows['0'],5))
+        last=w.rows['99']
+        self.assertFalse(w.table.itemWidget(last,0).findChild(QCheckBox).isChecked())
+        w.table.itemWidget(last,5).setCurrentText('9')
+        w.table.itemWidget(last,6).findChild(QCheckBox).click()
+        saved={s.id:s for s in self.store.shortcuts()}
+        self.assertEqual((saved['99'].priority,saved['99'].favorite),(9,True))
+        self.assertEqual((saved['0'].priority,saved['0'].favorite),(5,False))
+        self.assertFalse(saved['0'].enabled)
+
     def test_duplicate_validation_preserves_data(self):
         self.window.add_shortcut(); self.window.capture.set_keys((17,67)); self.window.action.setText('Duplicate')
         self.window.save()

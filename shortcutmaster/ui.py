@@ -23,7 +23,7 @@ from . import finder
 from .markdown_import import TYPES, mode_for, preview, read_rows
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
-from .widgets import STYLE, ORANGE, icon, icon_button, ElidingLabel, KeyCaps, PriorityPicker
+from .widgets import STYLE, ORANGE, icon, icon_button, ElidingLabel, KeyCaps, ShortcutDelegate
 
 
 class Bridge(QObject):
@@ -369,6 +369,8 @@ class MainWindow(finder.SearchWindow):
         clear_search.clicked.connect(self.reset_search)
         self.table_search.textEdited.connect(self.filter_table)
         self.table=QTreeWidget(); self.table.setColumnCount(9)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setItemDelegate(ShortcutDelegate(self))
         self.table.setHeaderLabels(["", "Shortcut  ↑", "Action", "Category", "Times Used", "Priority", "Favorite", "", ""])
         self.table.headerItem().setTextAlignment(5,Qt.AlignCenter)
         self.table.headerItem().setTextAlignment(6,Qt.AlignCenter)
@@ -379,6 +381,13 @@ class MainWindow(finder.SearchWindow):
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.table.setFocusPolicy(Qt.NoFocus)
+        # Coalesce scroll, layout and filter changes before mounting row controls.
+        self.control_timer=QTimer(self)
+        self.control_timer.setSingleShot(True)
+        self.control_timer.timeout.connect(self.sync_row_controls)
+        self.table.verticalScrollBar().valueChanged.connect(lambda _:self.control_timer.start())
+        self.table.itemExpanded.connect(lambda _:self.control_timer.start())
+        self.table.itemCollapsed.connect(lambda _:self.control_timer.start())
         self.table.viewport().installEventFilter(self)
         self.table.header().setSectionResizeMode(QHeaderView.Fixed)
         self.table.header().setStretchLastSection(False)
@@ -554,6 +563,7 @@ class MainWindow(finder.SearchWindow):
             return True
         if hasattr(self,"table") and watched is self.table.viewport() and event.type()==QEvent.Resize:
             QTimer.singleShot(0,self.resize_columns)
+            self.control_timer.start()
         return super().eventFilter(watched,event)
 
     def resize_columns(self):
@@ -648,7 +658,8 @@ class MainWindow(finder.SearchWindow):
         counts=dict.fromkeys(self.table_groups,0)
         for s in self.shortcuts:
             match=matches is None or s.id in matches
-            self.rows[s.id].setHidden(not match)
+            if self.rows[s.id].isHidden()==match:
+                self.rows[s.id].setHidden(not match)
             if match:
                 counts[s.app_id]+=1
         for app_id,(group,arrow) in self.table_groups.items():
@@ -662,73 +673,102 @@ class MainWindow(finder.SearchWindow):
                 f'{self.apps[app_id].name} <span style="color:#aab5c4;font-weight:400;">({count})</span>')
         self.empty.setText("No matching shortcuts." if searching else "Click Add Shortcut to create your first shortcut.")
         self.empty.setVisible(not any(counts.values()))
+        self.control_timer.start()
 
-    def row_checkbox(self,row,column,checked,name,tooltip,callback):
-        checkbox=QCheckBox()
-        checkbox.setChecked(checked)
-        checkbox.setAccessibleName(name)
-        checkbox.setToolTip(tooltip)
-        checkbox.toggled.connect(callback)
-        box=QWidget()
-        layout=QHBoxLayout(box)
-        layout.setContentsMargins(0,0,0,0)
-        layout.setAlignment(Qt.AlignCenter)
-        layout.addWidget(checkbox)
-        self.table.setItemWidget(row,column,box)
+    def sync_row_controls(self):
+        """Keep interactive cells only for rows around the viewport."""
+        self.control_timer.stop()
+        table=self.table
+        row=table.itemAt(0,0)
+        visible=[]
+        # Include a small buffer for wheel scrolling.
+        for _ in range(2):
+            if row is None or table.itemAbove(row) is None:
+                break
+            row=table.itemAbove(row)
+        bottom=table.viewport().height()+2*38
+        while row is not None and table.visualItemRect(row).top()<bottom:
+            if row.parent() is not None:
+                visible.append(row.data(0,Qt.UserRole))
+            row=table.itemBelow(row)
+        for sid in self.mounted.difference(visible):
+            for column in ShortcutDelegate.columns:
+                table.closePersistentEditor(self.rows[sid],column)
+        for sid in visible:
+            if sid not in self.mounted:
+                for column in ShortcutDelegate.columns:
+                    table.openPersistentEditor(self.rows[sid],column)
+        self.mounted=set(visible)
 
-    def refresh_table(self):
-        self.table.clear(); self.rows={}
-        self.table_groups={}
-        self.group_names={}
+    def refresh_table(self,previous=None):
+        self.shortcut_index={s.id:i for i,s in enumerate(self.shortcuts)}
         grouped={}
         for s in self.shortcuts:
             grouped.setdefault(s.app_id,[]).append(s)
-        for app_id,shortcuts in sorted(grouped.items(),key=lambda pair:(pair[0]!=SYSTEM,self.apps[pair[0]].name.casefold())):
-            app=self.apps[app_id]
-            group=QTreeWidgetItem(self.table)
-            group.setFirstColumnSpanned(True); group.setFlags(Qt.ItemIsEnabled)
-            group.setSizeHint(0,QSize(100,45))
-            header=QFrame(); header.setObjectName("groupHeader"); header.setStyleSheet("QFrame#groupHeader {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1b2125,stop:1 #12171b);border-top:1px solid #41494f;border-radius:7px;}")
-            layout=QHBoxLayout(header); layout.setContentsMargins(12,0,10,0); layout.setSpacing(0)
-            arrow=icon_button("right" if app_id in self.collapsed else "down","Collapse or expand application",size=22)
-            arrow.clicked.connect(lambda checked=False,a=app_id:self.toggle_group(a)); layout.addWidget(arrow)
-            self.table_groups[app_id]=(group,arrow)
-            layout.addSpacing(8)
-            picture=QLabel(); picture.setPixmap(self.app_icon(app_id).pixmap(34,34)); picture.setFixedWidth(34); layout.addWidget(picture)
-            layout.addSpacing(15)
-            name=QLabel()
-            self.group_names[app_id]=name
-            name.setStyleSheet("font-size:17px;font-weight:600;"); layout.addWidget(name); layout.addStretch()
-            self.table.setItemWidget(group,0,header)
-            for s in shortcuts:
-                row=QTreeWidgetItem(group); row.setData(0,Qt.UserRole,s.id); row.setSizeHint(0,QSize(100,38))
-                row.setText(2,s.action); row.setToolTip(2,f"{s.action}\n{s.category}")
+        if previous is None:
+            self.table.clear()
+            self.rows={}
+            self.mounted=set()
+            self.table_groups={}
+            self.group_names={}
+        else:
+            self.table.clearSelection()
+            for old in previous:
+                index=self.shortcut_index.get(old.id)
+                if index is None or self.shortcuts[index]!=old:
+                    self.mounted.discard(old.id)
+                    row=self.rows.pop(old.id)
+                    row.parent().removeChild(row)
+            for app_id in self.table_groups.keys()-grouped.keys():
+                group,_=self.table_groups.pop(app_id)
+                del self.group_names[app_id]
+                self.table.takeTopLevelItem(self.table.indexOfTopLevelItem(group))
+        for position,app_id in enumerate(sorted(grouped,key=lambda a:(a!=SYSTEM,self.apps[a].name.casefold()))):
+            if app_id not in self.table_groups:
+                self.add_group(app_id,position)
+            group,_=self.table_groups[app_id]
+            additions=[]
+            for index,s in enumerate(grouped[app_id]):
+                if s.id in self.rows:
+                    if additions:
+                        group.insertChildren(index-len(additions),additions)
+                        additions=[]
+                    continue
+                row=QTreeWidgetItem()
+                row.setData(0,Qt.UserRole,s.id)
                 for column in range(self.table.columnCount()):
                     row.setSizeHint(column,QSize(1,38))
+                row.setText(2,f"{s.action}  · muted" if s.muted else s.action)
+                row.setToolTip(2,f"{s.action}\n{s.category}")
                 row.setText(4,f"{s.uses:,}")
                 row.setTextAlignment(4,Qt.AlignLeft|Qt.AlignVCenter)
-                self.row_checkbox(row,0,s.enabled,f"Enable {s.action}","Enable practice for this shortcut",
-                                  lambda checked,sid=s.id:self.toggle_enabled(sid,checked))
-                caps=KeyCaps(s.keys); caps.setAttribute(Qt.WA_TransparentForMouseEvents)
-                self.table.setItemWidget(row,1,caps)
                 row.setText(3,s.category)
                 row.setToolTip(3,s.category)
-                priority=PriorityPicker(s)
-                priority.currentIndexChanged.connect(lambda index,sid=s.id:self.update_priority(sid,index+1))
-                self.table.setItemWidget(row,5,priority)
-                self.row_checkbox(row,6,s.favorite,f"Favorite {s.action}","Include in Favorites only when enabled",
-                                  lambda checked,sid=s.id:self.update_favorite(sid,checked))
-                edit=icon_button("pencil",f"Edit {s.action}",size=22)
-                edit.clicked.connect(lambda checked=False,sid=s.id:self.open_editor(sid)); self.table.setItemWidget(row,7,edit)
-                delete=icon_button("trash",f"Delete {s.action}",size=23)
-                delete.clicked.connect(lambda checked=False,sid=s.id:self.delete(sid)); self.table.setItemWidget(row,8,delete)
                 row.setToolTip(1," + ".join(key_labels(s.keys)) + (" · Muted" if s.muted else ""))
-                if s.muted:
-                    row.setText(2,f"{s.action}  · muted")
+                additions.append(row)
                 self.rows[s.id]=row
-            group.setExpanded(app_id not in self.collapsed)
+            if additions:
+                group.addChildren(additions)
         self.filter_table()
         self.resize_columns()
+
+    def add_group(self,app_id,position):
+        group=QTreeWidgetItem()
+        self.table.insertTopLevelItem(position,group)
+        group.setFirstColumnSpanned(True); group.setFlags(Qt.ItemIsEnabled)
+        group.setSizeHint(0,QSize(100,45))
+        header=QFrame(); header.setObjectName("groupHeader"); header.setStyleSheet("QFrame#groupHeader {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1b2125,stop:1 #12171b);border-top:1px solid #41494f;border-radius:7px;}")
+        layout=QHBoxLayout(header); layout.setContentsMargins(12,0,10,0); layout.setSpacing(0)
+        arrow=icon_button("right" if app_id in self.collapsed else "down","Collapse or expand application",size=22)
+        arrow.clicked.connect(lambda checked=False,a=app_id:self.toggle_group(a)); layout.addWidget(arrow)
+        self.table_groups[app_id]=(group,arrow)
+        layout.addSpacing(8)
+        picture=QLabel(); picture.setPixmap(self.app_icon(app_id).pixmap(34,34)); picture.setFixedWidth(34); layout.addWidget(picture)
+        layout.addSpacing(15)
+        name=QLabel()
+        self.group_names[app_id]=name
+        name.setStyleSheet("font-size:17px;font-weight:600;"); layout.addWidget(name); layout.addStretch()
+        self.table.setItemWidget(group,0,header)
 
     def toggle_group(self,app_id):
         group,arrow=self.table_groups[app_id]
@@ -910,6 +950,8 @@ class MainWindow(finder.SearchWindow):
         self.collapsed.discard(shortcut.app_id)
         self.reload()
         self.table.setCurrentItem(self.rows[shortcut.id])
+        self.table.scrollToItem(self.rows[shortcut.id])
+        self.sync_row_controls()
         self.status.setText(f"Saved {shortcut.action}" + (" · muted" if shortcut.muted else ""))
 
     def editor_keys(self):
@@ -995,7 +1037,7 @@ class MainWindow(finder.SearchWindow):
         if not ids:
             return
         self.store.set_enabled(ids,enabled)
-        for sid in ids:
+        for sid in ids & self.mounted:
             check=self.table.itemWidget(self.rows[sid],0).findChild(QCheckBox)
             check.blockSignals(True)
             check.setChecked(enabled)
@@ -1007,9 +1049,10 @@ class MainWindow(finder.SearchWindow):
         self.status.setText(f"Practice {'enabled' if enabled else 'disabled'} for {len(ids)} {noun}")
 
     def reload(self):
+        previous=self.shortcuts
         self.shortcuts=self.store.shortcuts()
         self.observer.configure(self.shortcuts,self.apps)
-        self.refresh_apps(); self.refresh_table()
+        self.refresh_table(previous)
 
     def discover_apps(self):
         if self.discovering or self._closing:

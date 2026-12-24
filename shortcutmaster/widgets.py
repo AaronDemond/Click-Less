@@ -1,9 +1,9 @@
 from __future__ import annotations
-from PySide6.QtCore import Qt, QRectF, QSize, Signal
+from PySide6.QtCore import Qt, QRectF, QSize, Signal, QSignalBlocker
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QLinearGradient, QFont
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-                              QStyledItemDelegate, QStyle, QFrame, QComboBox)
+                              QStyledItemDelegate, QStyle, QFrame, QComboBox, QCheckBox)
 from .windows import key_labels
 from .theme import mapped
 
@@ -161,6 +161,85 @@ class KeyCaps(QWidget):
                     x += 12
                 else:
                     painter.drawText(QRectF(x,-16,24,30),Qt.AlignCenter,"+"); x +=24
+
+
+class ShortcutDelegate(QStyledItemDelegate):
+    """Recycle persistent editors as rows enter and leave the viewport."""
+    columns=(0,1,5,6,7,8)
+
+    def __init__(self,window):
+        super().__init__(window.table)
+        self.window=window
+        self.available={column:[] for column in self.columns}
+
+    def createEditor(self,parent,option,index):
+        column=index.column()
+        pool=self.available[column]
+        if pool:
+            widget=pool.pop()
+        elif column in (0,6):
+            widget=QWidget(parent)
+            layout=QHBoxLayout(widget)
+            layout.setContentsMargins(0,0,0,0)
+            layout.setAlignment(Qt.AlignCenter)
+            check=QCheckBox()
+            layout.addWidget(check)
+            check.setToolTip("Enable practice for this shortcut" if column==0 else
+                             "Include in Favorites only when enabled")
+            callback=self.window.toggle_enabled if column==0 else self.window.update_favorite
+            check.toggled.connect(lambda checked:callback(widget.sid,checked))
+        elif column==1:
+            widget=KeyCaps(parent=parent)
+            widget.setAttribute(Qt.WA_TransparentForMouseEvents)
+        elif column==5:
+            widget=PriorityPicker(self.shortcut(index))
+            widget.setParent(parent)
+            widget.currentIndexChanged.connect(lambda value:self.window.update_priority(widget.sid,value+1))
+        else:
+            widget=icon_button("pencil" if column==7 else "trash","",size=22 if column==7 else 23)
+            widget.setParent(parent)
+            callback=self.window.open_editor if column==7 else self.window.delete
+            widget.clicked.connect(lambda:callback(widget.sid))
+        widget.control_column=column
+        return widget
+
+    def shortcut(self,index):
+        sid=index.siblingAtColumn(0).data(Qt.UserRole)
+        return self.window.shortcuts[self.window.shortcut_index[sid]]
+
+    def setEditorData(self,widget,index):
+        column=index.column()
+        s=self.shortcut(index)
+        widget.sid=s.id
+        if column in (0,6):
+            check=widget.findChild(QCheckBox)
+            check.setAccessibleName(f"Enable {s.action}" if column==0 else f"Favorite {s.action}")
+            with QSignalBlocker(check):
+                check.setChecked(s.enabled if column==0 else s.favorite)
+        elif column==1:
+            widget.set_keys(s.keys)
+        elif column==5:
+            widget.setAccessibleName(f"Priority {s.action}")
+            with QSignalBlocker(widget):
+                widget.setCurrentIndex(s.priority-1)
+        else:
+            label=f"Edit {s.action}" if column==7 else f"Delete {s.action}"
+            widget.setAccessibleName(label)
+            widget.setToolTip(label)
+
+    def destroyEditor(self,widget,index):
+        # Qt can invalidate the index before releasing its editor on deletion.
+        column=getattr(widget,"control_column",None)
+        if column is None:
+            return super().destroyEditor(widget,index)
+        if column==5:
+            widget.hidePopup()
+        widget.hide()
+        self.available[column].append(widget)
+
+    def eventFilter(self,widget,event):
+        # These controls save on their own signals, without Qt editing the text cells.
+        return False
 
 
 class AppDelegate(QStyledItemDelegate):
