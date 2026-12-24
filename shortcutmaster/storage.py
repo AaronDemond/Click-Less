@@ -29,7 +29,6 @@ class Shortcut:
     keys: tuple[int, ...]
     action: str
     category: str = "Edit"
-    frequency: float = 0.75
     muted: bool = False
     enabled: bool = True
     uses: int = 0
@@ -65,7 +64,6 @@ class Store:
             CREATE TABLE IF NOT EXISTS shortcuts (
                 id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES applications(id),
                 keys TEXT NOT NULL, action TEXT NOT NULL, category TEXT NOT NULL,
-                frequency REAL NOT NULL CHECK(frequency BETWEEN 0 AND 1),
                 muted INTEGER NOT NULL, enabled INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(app_id, keys)
             );
@@ -87,6 +85,8 @@ class Store:
             );
         ''')
         columns = {row["name"] for row in self.db.execute("PRAGMA table_info(shortcuts)")}
+        if "frequency" in columns:
+            self.db.execute("ALTER TABLE shortcuts DROP COLUMN frequency")
         if "priority" not in columns:
             self.db.execute(f"""ALTER TABLE shortcuts ADD COLUMN priority INTEGER NOT NULL
                 DEFAULT {DEFAULT_PRIORITY} CHECK(typeof(priority) = 'integer' AND priority BETWEEN 1 AND 10)""")
@@ -95,6 +95,9 @@ class Store:
                 DEFAULT 0 CHECK(favorite IN (0,1))""")
         self.upsert_apps([Application(SYSTEM, "System Wide")])
         with self.db:
+            # Previous versions counted practice responses. Reset once per database.
+            if self.db.execute("INSERT OR IGNORE INTO metadata VALUES('organic_usage_v1','1')").rowcount:
+                self.db.execute("UPDATE shortcuts SET uses=0")
             self.db.execute("UPDATE shortcuts SET enabled=0, muted=0 WHERE muted=1 AND keys NOT LIKE '[-3,%'")
         if not self.db.execute("SELECT 1 FROM metadata WHERE key='initialized'").fetchone():
             # Examples start disabled; checking a row starts practice.
@@ -192,7 +195,7 @@ class Store:
 
     def shortcuts(self, include_references=False):
         rows = (Shortcut(r['id'],r['app_id'],tuple(json.loads(r['keys'])),r['action'],r['category'],
-                         r['frequency'],bool(r['muted']),bool(r['enabled']),r['uses'],r['priority'],bool(r['favorite']))
+                         bool(r['muted']),bool(r['enabled']),r['uses'],r['priority'],bool(r['favorite']))
                 for r in self.db.execute("SELECT * FROM shortcuts ORDER BY rowid"))
         return [s for s in rows if include_references or not s.reference_only]
 
@@ -273,19 +276,17 @@ class Store:
             raise ValueError("Record a shortcut and enter an action.")
         if not shortcut.reference_only and shortcut.category.strip().casefold() == REFERENCE_CATEGORY.casefold():
             raise ValueError(f"{REFERENCE_CATEGORY} is reserved for Shortcut Finder imports.")
-        if not 0 <= shortcut.frequency <= 1:
-            raise ValueError("Frequency must be between 0 and 100%.")
         if type(shortcut.priority) is not int or not 1 <= shortcut.priority <= 10:
             raise ValueError("Priority must be a whole number from 1 to 10.")
         self.db.execute('''INSERT INTO shortcuts
-                (id,app_id,keys,action,category,frequency,muted,enabled,uses,priority,favorite)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                (id,app_id,keys,action,category,muted,enabled,uses,priority,favorite)
+                VALUES(?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET app_id=excluded.app_id, keys=excluded.keys,
-                action=excluded.action, category=excluded.category, frequency=excluded.frequency,
+                action=excluded.action, category=excluded.category,
                 muted=excluded.muted, enabled=excluded.enabled, priority=excluded.priority,
                 favorite=excluded.favorite''',
                 (shortcut.id,shortcut.app_id,json.dumps(shortcut.keys if shortcut.keys[0] == -1 or shortcut.reference_only else sorted(shortcut.keys)),shortcut.action.strip(),
-                 shortcut.category.strip() or "General",shortcut.frequency,int(shortcut.muted),
+                 shortcut.category.strip() or "General",int(shortcut.muted),
                  int(shortcut.enabled),shortcut.uses,shortcut.priority,int(shortcut.favorite)))
         self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) VALUES(?,?)",
                             (shortcut.app_id, shortcut.category.strip() or "General"))

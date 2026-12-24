@@ -56,7 +56,7 @@ class Trainer:
 
     @staticmethod
     def practice_candidate(shortcut, favorites_only=False):
-        return (shortcut.enabled and not shortcut.muted and shortcut.frequency > 0
+        return (shortcut.enabled and not shortcut.muted
                 and (not favorites_only or shortcut.favorite))
 
     def eligible(self, shortcut, foreground, applications):
@@ -111,7 +111,7 @@ class Trainer:
                       and (selected is None or s.app_id == SYSTEM or s.app_id in selected)]
         if not candidates or self.rng.random() >= self.settings["chance"]:
             return None
-        weights = [s.frequency * priority_weight(s.priority) for s in candidates]
+        weights = [priority_weight(s.priority) for s in candidates]
         shortcut = self.rng.choices(candidates, weights=weights, k=1)[0]
         self.pending=Prompt(shortcut,foreground.executable,now,now+self.settings["seconds"])
         return self.pending

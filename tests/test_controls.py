@@ -53,11 +53,13 @@ class ControlsTests(unittest.TestCase):
             self.assertLessEqual(w.minimumSizeHint().width(),width)
             self.assertEqual(w.compact,width<1250)
         w.add_shortcut()
-        self.assertEqual(w.tabs.count(),2)
-        self.assertIs(w.tabs.currentWidget(),w.editor_scroll)
+        app.processEvents()
+        self.assertTrue(w.editor.isVisible())
+        self.assertTrue(w.editor.isModal())
         self.assertTrue(w.app_combo.hasFocus())
         w.focus_app_search()
-        self.assertIs(w.tabs.currentWidget(),w.editor_scroll)
+        w.cancel_button.click()
+        self.assertFalse(w.editor.isVisible())
         def customize(dialog):
             w.theme.apply({"Accent":"#22aa88"})
             return QDialog.Rejected
@@ -77,7 +79,7 @@ class ControlsTests(unittest.TestCase):
             path=Path(folder)/"db"
             s=Store(path)
             s.save(Shortcut("muted",SYSTEM,(112,),"Muted",muted=True))
-            s.save(Shortcut("ref",SYSTEM,(-3,120),"Reference","Improper format",0,True,False))
+            s.save(Shortcut("ref",SYSTEM,(-3,120),"Reference","Improper format",muted=True,enabled=False))
             s.save_colors({"Accent":"#22aa88"})
             s.close()
             s=Store(path)

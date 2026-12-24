@@ -16,6 +16,7 @@ import time
 from .storage import Application
 from .trainer import Foreground, same_executable
 from .interception import PracticeInterception
+from .usage import UsageMatcher
 
 MODIFIERS = {16:16,160:16,161:16,17:17,162:17,163:17,18:18,164:18,165:18,91:91,92:91}
 KEY_NAMES = {8:"Backspace",9:"Tab",13:"Enter",16:"Shift",17:"Ctrl",18:"Alt",19:"Pause",20:"Caps Lock",
@@ -205,6 +206,9 @@ class WindowsObserver:
         self.on_chord = on_chord
         self.on_error = on_error
         self.targets = frozenset()
+        self.usage = UsageMatcher([], {})
+        self.on_usage = None
+        self.training = False
         self.recording = False
         self.skip_prompt = None
         self.on_find = None
@@ -292,8 +296,17 @@ class WindowsObserver:
         thread = self.user.GetWindowThreadProcessId(self.user.GetForegroundWindow(), None)
         return (self.user.GetKeyboardLayout(thread) or 0) & 0xffff
 
-    def configure(self, shortcuts):
+    def configure(self, shortcuts, applications):
+        self.usage = UsageMatcher(shortcuts, applications)
         self.targets = frozenset(frozenset(s.keys) for s in shortcuts if s.enabled and not s.muted)
+
+    def observe_usage(self, keys, foreground, blocked, read_char):
+        if blocked or self.training or self.recording:
+            self.usage.reset()
+            return
+        for sid in self.usage.match(keys, foreground, read_char):
+            if self.on_usage:
+                self.on_usage(sid)
 
     def start(self):
         if os.name != "nt":
@@ -335,6 +348,7 @@ class WindowsObserver:
                                     if self.user.GetAsyncKeyState(physical) & 0x8000}
                             keys = frozenset(mods | {vk})
                             if self.on_find and keys == {16,17,18,83}:
+                                self.usage.reset()
                                 if finder_registered:
                                     return self.user.CallNextHookEx(None,code,message,address)
                                 suppressed.add(vk)
@@ -343,6 +357,7 @@ class WindowsObserver:
                                 return 1
                             search = self.search_capture
                             if search and self.user.GetForegroundWindow() == search[0]:
+                                self.usage.reset()
                                 char = self.typed_character(vk,event.scanCode,mods)
                                 search[1](tuple(sorted(keys)),char)
                                 suppressed.add(vk)
@@ -361,6 +376,8 @@ class WindowsObserver:
                             char=(self.typed_character(vk,event.scanCode,mods)
                                   if single or self.sequence_listening or self.interception.needs_characters(observed) else "")
                             blocked=(not self.recording and self.interception.intercept(keys,char,foreground,observed))
+                            self.observe_usage(keys, foreground, blocked,
+                                               lambda: char or self.typed_character(vk,event.scanCode,mods))
                             if self.recording:
                                 if foreground and foreground.pid == os.getpid():
                                     captured = individual_key(vk, mods, char) if single else tuple(sorted(keys))
@@ -381,10 +398,15 @@ class WindowsObserver:
                         search = self.search_capture
                         if key and search and self.user.GetForegroundWindow() == search[0]:
                             search[1](key,"")
-                        elif key and ((self.recording and self.individual_recording) or (
-                                not self.recording and not self.sequence_listening
-                                and frozenset(key) in self.targets)):
-                            self.on_chord(key, self.foreground(), time.monotonic())
+                        elif key:
+                            foreground = self.foreground()
+                            observed = time.monotonic()
+                            blocked = not self.recording and self.interception.intercept(key,"",foreground,observed)
+                            self.observe_usage(key, foreground, blocked, lambda: "")
+                            if (self.recording and self.individual_recording) or (
+                                    not self.recording and not self.sequence_listening
+                                    and frozenset(key) in self.targets):
+                                self.on_chord(key, foreground, observed)
                         if vk in suppressed:
                             suppressed.discard(vk)
                             return 1

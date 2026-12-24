@@ -16,9 +16,9 @@ from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBox
     QTreeWidgetItem, QHeaderView, QComboBox, QDoubleSpinBox, QCheckBox, QFileIconProvider,
     QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QSizeGrip, QAbstractItemView,
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
-    QGridLayout, QScrollArea, QTabWidget, QColorDialog)
+    QGridLayout, QScrollArea, QColorDialog)
 from .theme import Theme, DEFAULTS
-from .storage import Store, Shortcut, SYSTEM, DEFAULT_PRIORITY
+from .storage import Store, Shortcut, SYSTEM
 from . import finder
 from .markdown_import import TYPES, mode_for, preview, read_rows
 from .trainer import Trainer, Prompt, same_executable, matches_application
@@ -31,6 +31,7 @@ class Bridge(QObject):
     find = Signal(object,object)
     apps_found = Signal(object)
     chord = Signal(object,object,float)
+    usage = Signal(str)
     error = Signal(str)
 
 
@@ -99,7 +100,7 @@ class Reminder(QWidget):
         self.hidden_hint=QLabel("Recall the shortcut from memory")
         self.hidden_hint.setStyleSheet("font-size:11px;color:#aab5c4;")
         self.hidden_hint.setMinimumHeight(38); self.hidden_hint.hide(); layout.addWidget(self.hidden_hint)
-        self.reveal_button=QPushButton("Reveal shortcut · no point")
+        self.reveal_button=QPushButton("Reveal shortcut")
         self.reveal_button.setCursor(Qt.PointingHandCursor)
         self.reveal_button.setFocusPolicy(Qt.NoFocus); self.reveal_button.setStyleSheet("font-size:10px;padding:3px;")
         self.reveal_button.clicked.connect(self.reveal); self.reveal_button.hide(); layout.addWidget(self.reveal_button)
@@ -229,10 +230,6 @@ class MainWindow(finder.SearchWindow):
         self.apps={a.id:a for a in self.store.applications()}
         self.shortcuts=self.store.shortcuts()
         self.editing_id=None
-        self.editing_enabled=True
-        self.loading_editor=False
-        self.autosave_timer=QTimer(self); self.autosave_timer.setSingleShot(True)
-        self.autosave_timer.setInterval(600); self.autosave_timer.timeout.connect(self.autosave)
         self.icons={}
         self.collapsed={s.app_id for s in self.shortcuts}
         self.rows={}
@@ -255,7 +252,9 @@ class MainWindow(finder.SearchWindow):
         self.bridge.search_keys.connect(self.search_performed)
         self.bridge.error.connect(self.monitor_error)
         self.observer=WindowsObserver(self.bridge.chord.emit,self.bridge.error.emit)
-        self.observer.configure(self.shortcuts)
+        self.bridge.usage.connect(self.record_usage)
+        self.observer.on_usage=self.bridge.usage.emit
+        self.observer.configure(self.shortcuts,self.apps)
         self.reminder=Reminder(self.store.get_reminder_geometry())
         self.reminder.geometry_chosen.connect(self.store.save_reminder_geometry)
         self.finder=finder.ShortcutFinder()
@@ -273,10 +272,6 @@ class MainWindow(finder.SearchWindow):
         self.theme.apply(self.store.get_colors())
         self.refresh_apps()
         self.refresh_table()
-        if self.shortcuts:
-            self.edit(self.shortcuts[0].id)
-        else:
-            self.add_shortcut()
         self.setup_tray()
         self.add_hotkey=QShortcut(QKeySequence("Ctrl+A"),self)
         self.add_hotkey.setContext(Qt.WindowShortcut)
@@ -290,14 +285,13 @@ class MainWindow(finder.SearchWindow):
         self.escape_hotkey=QShortcut(QKeySequence(Qt.Key_Escape),self)
         self.escape_hotkey.setContext(Qt.WindowShortcut)
         self.escape_hotkey.activated.connect(self.clear_main_focus)
-        self.search_hotkey=QShortcut(QKeySequence("Ctrl+F"),self)
+        self.search_hotkey=QShortcut(QKeySequence("Ctrl+F"),self.editor)
         self.search_hotkey.setContext(Qt.WindowShortcut)
         self.search_hotkey.activated.connect(self.focus_app_search)
         self.extra_hotkeys=[]
         for keys,callback in (("Ctrl+I",self.import_markdown),("Ctrl+Shift+I",self.undo_import),
                 ("Ctrl+B",lambda:self.set_practice_running(not self.practice_running)),
                 ("Ctrl+Shift+C",self.customize),("F1",self.show_help),
-                ("Ctrl+O",self.browse_app),("Ctrl+Shift+N",self.add_category),
                 ("Ctrl+Shift+E",lambda:self.set_selected_enabled(True)),
                 ("Ctrl+Shift+D",lambda:self.set_selected_enabled(False)),
                 ("Ctrl+Shift+Delete",self.delete_selected)):
@@ -330,12 +324,7 @@ class MainWindow(finder.SearchWindow):
         root.addLayout(self.toolbar)
         self.body_widget=QWidget()
         body=QHBoxLayout(self.body_widget); body.setContentsMargins(9,1,5,0); body.setSpacing(16)
-        self.body=body
         root.addWidget(self.body_widget,1)
-        self.tabs=QTabWidget()
-        self.tabs.setObjectName("compactTabs")
-        self.tabs.hide()
-        root.addWidget(self.tabs,1)
         self.compact=False
         self.center_widget=QWidget()
         center=QVBoxLayout(self.center_widget); center.setSpacing(10); center.setContentsMargins(0,0,0,7); body.addWidget(self.center_widget,1)
@@ -393,7 +382,6 @@ class MainWindow(finder.SearchWindow):
         self.table.viewport().installEventFilter(self)
         self.table.header().setSectionResizeMode(QHeaderView.Fixed)
         self.table.header().setStretchLastSection(False)
-        self.table.itemClicked.connect(self.table_clicked)
         center.addWidget(self.table,1)
         self.bulk_bar=QWidget()
         bulk=QHBoxLayout(self.bulk_bar)
@@ -413,12 +401,18 @@ class MainWindow(finder.SearchWindow):
         self.empty=QLabel("Click Add Shortcut to create your first shortcut.",self.table)
         self.empty.setAlignment(Qt.AlignCenter); self.empty.setStyleSheet("color:#aab5c4;font-size:13px;")
 
-        self.right=QFrame(); self.right.setObjectName("panel")
+        self.editor=QDialog(self)
+        self.editor.setMinimumWidth(400)
+        self.editor.resize(440,min(680,self.screen().availableGeometry().height()-80))
+        self.editor.finished.connect(self.editor_closed)
+        editor_layout=QVBoxLayout(self.editor)
+        editor_layout.setContentsMargins(0,0,0,0)
+        panel=QFrame(); panel.setObjectName("panel")
         self.editor_scroll=QScrollArea()
         self.editor_scroll.setWidgetResizable(True)
-        self.editor_scroll.setWidget(self.right)
-        body.addWidget(self.editor_scroll)
-        right=QVBoxLayout(self.right); right.setContentsMargins(24,24,18,20); right.setSpacing(0)
+        self.editor_scroll.setWidget(panel)
+        editor_layout.addWidget(self.editor_scroll)
+        right=QVBoxLayout(panel); right.setContentsMargins(24,24,18,20); right.setSpacing(0)
         self.editor_heading=QLabel("Edit Shortcut"); self.editor_heading.setObjectName("heading"); right.addWidget(self.editor_heading)
         right.addSpacing(18); right.addWidget(line()); right.addSpacing(13)
         right.addWidget(QLabel("Application")); right.addSpacing(7)
@@ -473,29 +467,14 @@ class MainWindow(finder.SearchWindow):
         self.save_button.installEventFilter(self)
         self.cancel_button=QPushButton("Cancel"); self.cancel_button.setObjectName("editorCancel"); self.cancel_button.setFixedHeight(51)
         self.cancel_button.setStyleSheet("QPushButton#editorCancel:focus { border:3px solid #006bff; background:#1b2024; }")
-        self.cancel_button.clicked.connect(self.cancel_edit)
+        self.cancel_button.clicked.connect(self.editor.reject)
         self.cancel_button.setShortcut(QKeySequence("Alt+C"))
         self.cancel_button.setToolTip("Cancel (Alt+C)")
         buttons.addWidget(self.save_button); buttons.addWidget(self.cancel_button); right.addLayout(buttons)
-        right.addSpacing(28); right.addWidget(line()); right.addSpacing(23)
-        frequency_row=QHBoxLayout(); frequency_row.addWidget(QLabel("Frequency")); frequency_row.addStretch()
-        info=QLabel(); info.setPixmap(icon("info","#b8c6d8",22).pixmap(22,22))
-        info.setToolTip("Automatic practice multiplies the priority weight by frequency. 0% excludes this shortcut from automatic practice. Train uses priority alone.")
-        frequency_row.addWidget(info); right.addLayout(frequency_row); right.addSpacing(9)
-        self.frequency=QDoubleSpinBox(); self.frequency.setRange(0,100); self.frequency.setDecimals(0)
-        self.frequency.setValue(75); self.frequency.setSingleStep(5)
-        percent=QLabel("%",self.frequency); percent.setStyleSheet("background:transparent;font-size:15px;")
-        percent_layout=QHBoxLayout(self.frequency); percent_layout.setContentsMargins(0,0,13,0)
-        percent_layout.addStretch(); percent_layout.addWidget(percent)
-        percent.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.frequency.setToolTip("Relative selection weight for automatic practice. 0% excludes this shortcut.")
-        right.addWidget(self.frequency); right.addSpacing(23)
-        self.action.textChanged.connect(self.schedule_autosave)
-        self.sequence_input.textChanged.connect(self.schedule_autosave)
-        self.category.currentTextChanged.connect(self.schedule_autosave)
-        self.app_combo.currentIndexChanged.connect(self.schedule_autosave)
-        self.shortcut_mode.currentIndexChanged.connect(self.schedule_autosave)
-        self.frequency.valueChanged.connect(self.schedule_autosave)
+        for button in (browse,self.add_category_button,self.save_button,self.cancel_button):
+            button.setAutoDefault(False)
+        for keys,callback in (("Ctrl+O",self.browse_app),("Ctrl+Shift+N",self.add_category)):
+            QShortcut(QKeySequence(keys),self.editor).activated.connect(callback)
         self.error=QLabel(); self.error.setObjectName("error"); self.error.setWordWrap(True)
         right.addSpacing(12); right.addWidget(self.error); right.addStretch()
         footer=QHBoxLayout(); footer.setContentsMargins(20,0,5,0)
@@ -512,13 +491,12 @@ class MainWindow(finder.SearchWindow):
             self.finder.focus_search()
             return
         self.stop_capture()
-        self.flush_autosave()
         saved=self.store.shortcuts(include_references=True)
         self.finder.present(foreground,self.apps,saved,previous)
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
-        if hasattr(self,"toolbar_buttons") and hasattr(self,"editor_scroll"):
+        if hasattr(self,"toolbar_buttons"):
             compact=self.width()<1250
             widths=(120,72,72,76,104,82,60) if compact else (136,)*7
             columns=4 if self.width()<sum(widths)+6*(len(widths)-1)+18 else len(widths)
@@ -536,28 +514,9 @@ class MainWindow(finder.SearchWindow):
                 self.search_type.setMaximumWidth(194 if compact else 16777215)
                 inset=9 if compact else 0
                 self.center_widget.layout().setContentsMargins(inset,0,inset,7)
-                panels=[self.center_widget,self.editor_scroll]
-                if compact:
-                    for panel,title in zip(panels,["Shortcuts","Edit"]):
-                        self.body.removeWidget(panel)
-                        panel.setMinimumWidth(0); panel.setMaximumWidth(16777215)
-                        self.tabs.addTab(panel,title)
-                    self.tabs.setCurrentIndex(0)
-                else:
-                    while self.tabs.count():
-                        self.tabs.removeTab(0)
-                    for panel in panels:
-                        self.body.addWidget(panel,1 if panel is self.center_widget else 0)
-                        panel.show()
-                self.tabs.setVisible(compact)
-                self.body_widget.setVisible(not compact)
-            if not compact:
-                self.editor_scroll.setFixedWidth(max(320,round(self.width()*.207)))
             self.resize_columns()
 
     def focus_app_search(self):
-        if self.compact:
-            self.tabs.setCurrentWidget(self.editor_scroll)
         self.app_combo.setFocus()
         self.editor_scroll.ensureWidgetVisible(self.app_combo)
 
@@ -770,10 +729,6 @@ class MainWindow(finder.SearchWindow):
             group.setExpanded(app_id not in self.collapsed)
         self.filter_table()
         self.resize_columns()
-        if self.editing_id in self.rows:
-            row=self.rows[self.editing_id]
-            if not row.isHidden() and row.parent() and row.parent().isExpanded():
-                self.table.setCurrentItem(row)
 
     def toggle_group(self,app_id):
         group,arrow=self.table_groups[app_id]
@@ -795,11 +750,6 @@ class MainWindow(finder.SearchWindow):
             arrow.setIcon(icon("down" if expanded else "right",size=22))
         self.selection_changed()
 
-    def table_clicked(self,item,column):
-        ids=self.selected_ids()
-        if len(ids)==1:
-            self.edit(next(iter(ids)))
-
     def selected_ids(self):
         return {item.data(0,Qt.UserRole) for item in self.table.selectedItems()
                 if item.data(0,Qt.UserRole) and item.parent().isExpanded()}
@@ -808,9 +758,6 @@ class MainWindow(finder.SearchWindow):
         count=len(self.selected_ids())
         self.selection_count.setText(f"{count} selected")
         self.bulk_bar.setVisible(count>1)
-        self.right.setEnabled(count<=1)
-        if count>1:
-            self.stop_capture()
 
     def set_selected_enabled(self,enabled):
         self.update_enabled(self.selected_ids(),enabled)
@@ -822,14 +769,14 @@ class MainWindow(finder.SearchWindow):
         app_id=self.app_combo.currentData()
         if not app_id:
             return
-        name, accepted=QInputDialog.getText(self, "Add category",
+        name, accepted=QInputDialog.getText(self.editor, "Add category",
             f"New category for {self.apps[app_id].name}:")
         if not accepted:
             return
         try:
             name=self.store.add_category(app_id, name)
         except (ValueError, sqlite3.Error) as error:
-            QMessageBox.warning(self,"Add category",str(error))
+            QMessageBox.warning(self.editor,"Add category",str(error))
             return
         self.update_categories()
         self.category.setCurrentText(name)
@@ -845,55 +792,47 @@ class MainWindow(finder.SearchWindow):
         self.category.setCurrentText("Edit")
         self.category.blockSignals(False)
 
-    def edit(self,shortcut_id):
-        self.flush_autosave()
+    def open_editor(self,shortcut_id):
         shortcut=next((s for s in self.shortcuts if s.id==shortcut_id),None)
         if not shortcut:
             return
         self.stop_capture()
-        self.loading_editor=True
-        self.editing_id=shortcut.id; self.editing_enabled=shortcut.enabled
-        self.save_button.hide(); self.cancel_button.hide()
-        self.editor_heading.setText("Edit Shortcut")
+        self.editing_id=shortcut.id
         self.shortcut_mode.setCurrentIndex(mode_for(shortcut.keys))
         self.sequence_input.setText("".join(chr(k) for k in shortcut.keys[1:]) if self.shortcut_mode.currentIndex()==1 else "")
         self.capture.set_keys(shortcut.keys); self.action.setText(shortcut.action)
         self.app_combo.setCurrentIndex(self.app_combo.findData(shortcut.app_id))
         self.update_categories()
         self.category.setCurrentText(shortcut.category)
-        self.frequency.setValue(shortcut.frequency*100)
-        self.loading_editor=False
-        self.error.clear()
-        if shortcut_id in self.rows and not self.rows[shortcut_id].isHidden() and self.rows[shortcut_id].parent().isExpanded():
-            self.table.setCurrentItem(self.rows[shortcut_id])
-
-    def open_editor(self,shortcut_id):
-        self.edit(shortcut_id)
-        if self.compact:
-            self.tabs.setCurrentWidget(self.editor_scroll)
+        self.show_editor("Edit Shortcut")
 
     def add_shortcut(self):
-        if self.compact:
-            self.tabs.setCurrentWidget(self.editor_scroll)
-        self.flush_autosave()
-        self.loading_editor=True
         self.stop_capture()
-        self.editing_id=None; self.editing_enabled=True
-        self.editor_heading.setText("Add Shortcut"); self.shortcut_mode.setCurrentIndex(0); self.sequence_input.clear(); self.capture.set_keys(())
+        self.editing_id=None
+        self.shortcut_mode.setCurrentIndex(0)
+        self.sequence_input.clear()
+        self.capture.set_keys(())
         self.action.clear()
-        self.update_categories(); self.category.setCurrentText("Edit"); self.frequency.setValue(75)
-        self.table.clearSelection(); self.error.clear()
-        self.save_button.show(); self.cancel_button.show()
-        self.loading_editor=False
+        self.update_categories()
+        self.show_editor("Add Shortcut")
+
+    def show_editor(self,title):
+        self.editor_heading.setText(title)
+        self.editor.setWindowTitle(title)
+        self.error.clear()
+        self.editor.open()
         self.focus_app_search()
+
+    def editor_closed(self):
+        self.stop_capture()
+        self.editing_id=None
 
     def change_shortcut_mode(self, index):
         self.stop_capture()
         self.capture.setVisible(index != 1)
         self.sequence_input.setVisible(index == 1)
-        if not self.loading_editor:
-            self.capture.set_keys(())
-            self.sequence_input.clear()
+        self.capture.set_keys(())
+        self.sequence_input.clear()
 
     def start_capture(self):
         self.observer.individual_recording=self.shortcut_mode.currentIndex()==2
@@ -904,6 +843,16 @@ class MainWindow(finder.SearchWindow):
         self.observer.recording=False
         if hasattr(self,"capture"):
             self.capture.recording=False; self.capture.update()
+
+    def record_usage(self,sid):
+        for index, shortcut in enumerate(self.shortcuts):
+            if shortcut.id == sid:
+                self.store.increment(sid)
+                updated = replace(shortcut, uses=shortcut.uses+1)
+                self.shortcuts[index] = updated
+                if sid in self.rows:
+                    self.rows[sid].setText(4,f"{updated.uses:,}")
+                break
 
     def on_chord(self,keys,foreground,observed_at):
         prompt=self.trainer.pending
@@ -919,7 +868,6 @@ class MainWindow(finder.SearchWindow):
             if tuple(keys)!=(27,) or self.observer.individual_recording:
                 self.capture.set_keys(keys)
             self.stop_capture(); self.error.clear()
-            self.schedule_autosave()
             return
         if self.training_app and self.trainer.pending and observed_at >= self.trainer.pending.deadline:
             self.finish_training("Time is up")
@@ -930,14 +878,6 @@ class MainWindow(finder.SearchWindow):
             if not self.training_app:
                 self.observer.interception.complete(attempted_prompt,observed_at)
             self.reminder.deadline=observed_at
-            awarded=not self.training_app and not self.reminder.revealed
-            if awarded:
-                self.store.increment(sid)
-            self.shortcuts=self.store.shortcuts()
-            row=self.rows.get(sid)
-            shortcut=next(s for s in self.shortcuts if s.id==sid)
-            if row:
-                row.setText(4,f"{shortcut.uses:,}")
             self.reminder.hide()
             if self.training_app:
                 self.observer.skip_prompt=None
@@ -946,52 +886,7 @@ class MainWindow(finder.SearchWindow):
                 self.status.setText(f"Training · {self.training_score} successful shortcuts")
                 self.training_tick(foreground)
             else:
-                self.status.setText(f"Practiced {shortcut.action} · " + (f"{shortcut.uses:,} successful uses" if awarded else "revealed · no point"))
-
-    def schedule_autosave(self, *_):
-        if self.editing_id and not self.loading_editor:
-            self.autosave_timer.start()
-
-    def flush_autosave(self):
-        if self.autosave_timer.isActive():
-            self.autosave_timer.stop()
-            self.autosave()
-
-    def autosave(self):
-        if self.loading_editor or not self.editing_id:
-            return
-        previous=next((s for s in self.shortcuts if s.id==self.editing_id),None)
-        if not previous:
-            return
-        keys=self.editor_keys()
-        if not keys:
-            return
-        action=self.action.text().strip()
-        category=self.category.currentText().strip()
-        if not action or not category:
-            self.error.setText("Enter an action and category to save this change.")
-            return
-        updated=replace(previous,app_id=self.app_combo.currentData(),keys=keys,
-            action=action,category=category,frequency=self.frequency.value()/100,
-            muted=False,enabled=self.editing_enabled)
-        if updated == previous:
-            self.error.clear()
-            return
-        try:
-            self.store.save(updated)
-        except sqlite3.IntegrityError:
-            self.error.setText("This application already has that shortcut. Changes were not saved.")
-            return
-        except (ValueError,sqlite3.Error) as error:
-            self.error.setText(f"Could not save: {error}")
-            return
-        if self.trainer.pending and self.trainer.pending.shortcut.id==updated.id:
-            self.dismiss_reminder()
-        self.shortcuts=self.store.shortcuts(); self.observer.configure(self.shortcuts)
-        if previous.app_id!=updated.app_id:
-            self.collapsed.discard(updated.app_id)
-        self.refresh_table()
-        self.error.clear(); self.status.setText(f"Saved {updated.action}" + (" · muted" if updated.muted else ""))
+                self.status.setText(f"Practiced {attempted_prompt.shortcut.action}")
 
     def save(self):
         self.stop_capture()
@@ -999,11 +894,9 @@ class MainWindow(finder.SearchWindow):
         keys=self.editor_keys()
         if not keys:
             return
-        shortcut=Shortcut(self.editing_id or uuid.uuid4().hex,self.app_combo.currentData(),keys,
-            self.action.text().strip(),self.category.currentText().strip(),self.frequency.value()/100,
-            False,self.editing_enabled,previous.uses if previous else 0,
-            priority=previous.priority if previous else DEFAULT_PRIORITY,
-            favorite=previous.favorite if previous else False)
+        details=dict(app_id=self.app_combo.currentData(),keys=keys,
+                     action=self.action.text().strip(),category=self.category.currentText().strip())
+        shortcut=replace(previous,**details) if previous else Shortcut(uuid.uuid4().hex,**details)
         try:
             self.store.save(shortcut)
         except sqlite3.IntegrityError:
@@ -1013,9 +906,10 @@ class MainWindow(finder.SearchWindow):
         except sqlite3.Error as error:
             self.error.setText(f"Could not save: {error}"); return
         self.dismiss_reminder()
-        self.editing_id=shortcut.id
+        self.editor.accept()
         self.collapsed.discard(shortcut.app_id)
-        self.reload(); self.edit(shortcut.id)
+        self.reload()
+        self.table.setCurrentItem(self.rows[shortcut.id])
         self.status.setText(f"Saved {shortcut.action}" + (" · muted" if shortcut.muted else ""))
 
     def editor_keys(self):
@@ -1032,15 +926,6 @@ class MainWindow(finder.SearchWindow):
             self.error.setText("Record one key." if mode==2 else "Record a combination, or choose Individual key.")
         return ()
 
-    def cancel_edit(self):
-        self.stop_capture()
-        if self.editing_id:
-            self.edit(self.editing_id)
-        elif self.shortcuts:
-            self.edit(self.shortcuts[0].id)
-        else:
-            self.add_shortcut()
-
     def delete(self,shortcut_id):
         ids=self.selected_ids()
         self.remove_shortcuts(ids if shortcut_id in ids else {shortcut_id})
@@ -1052,7 +937,6 @@ class MainWindow(finder.SearchWindow):
                 f"Delete all {len(ids)} selected shortcuts? This cannot be undone.",
                 QMessageBox.Yes | QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
             return
-        self.flush_autosave()
         self.store.delete_many(ids)
         self.after_removal()
         self.status.setText("Shortcut deleted" if len(ids)==1 else f"Deleted {len(ids)} shortcuts")
@@ -1062,12 +946,6 @@ class MainWindow(finder.SearchWindow):
         remaining={s.id for s in self.shortcuts}
         if self.trainer.pending and self.trainer.pending.shortcut.id not in remaining:
             self.dismiss_reminder()
-        if self.editing_id and self.editing_id not in remaining:
-            self.add_shortcut()
-        elif self.editing_id:
-            self.edit(self.editing_id)
-        else:
-            self.update_categories()
 
     def update_priority(self,shortcut_id,priority):
         index=next(i for i,s in enumerate(self.shortcuts) if s.id==shortcut_id)
@@ -1122,9 +1000,7 @@ class MainWindow(finder.SearchWindow):
             check.blockSignals(True)
             check.setChecked(enabled)
             check.blockSignals(False)
-        self.shortcuts=self.store.shortcuts(); self.observer.configure(self.shortcuts)
-        if self.editing_id in ids:
-            self.editing_enabled=enabled
+        self.shortcuts=self.store.shortcuts(); self.observer.configure(self.shortcuts,self.apps)
         if not enabled and self.trainer.pending and self.trainer.pending.shortcut.id in ids:
             self.dismiss_reminder()
         noun="shortcut" if len(ids)==1 else "shortcuts"
@@ -1132,7 +1008,7 @@ class MainWindow(finder.SearchWindow):
 
     def reload(self):
         self.shortcuts=self.store.shortcuts()
-        self.observer.configure(self.shortcuts)
+        self.observer.configure(self.shortcuts,self.apps)
         self.refresh_apps(); self.refresh_table()
 
     def discover_apps(self):
@@ -1165,20 +1041,18 @@ class MainWindow(finder.SearchWindow):
         self.practice_settings=self.store.get_settings()
         self.trainer.settings=self.practice_settings.copy()
         self.apps={a.id:a for a in self.store.applications()}
-        self.shortcuts=self.store.shortcuts(); self.observer.configure(self.shortcuts)
+        self.shortcuts=self.store.shortcuts(); self.observer.configure(self.shortcuts,self.apps)
         self.icons.clear(); self.refresh_table()
         self.refresh_apps(remapped.get(current,current))
         self.status.setText(f"{len(self.apps)-1} applications found · Check a row to enable practice")
         return remapped
 
     def browse_app(self):
-        path,_=QFileDialog.getOpenFileName(self,"Choose an application","","Windows applications (*.exe)")
+        path,_=QFileDialog.getOpenFileName(self.editor,"Choose an application","","Windows applications (*.exe)")
         if path:
             app=app_from_path(path)
             self.discovered_ids=None
             remapped=self.on_discovered([app]) or {}
-            if self.editing_id:
-                self.add_shortcut()
             self.refresh_apps()
             self.app_combo.setCurrentIndex(self.app_combo.findData(remapped.get(app.id,app.id)))
             self.focus_app_search()
@@ -1191,7 +1065,6 @@ class MainWindow(finder.SearchWindow):
 
     def import_markdown(self):
         self.stop_capture()
-        self.flush_autosave()
         path,_=QFileDialog.getOpenFileName(self,"Import shortcuts","","Markdown (*.md *.markdown *.mdown)")
         if not path:
             return
@@ -1267,12 +1140,11 @@ class MainWindow(finder.SearchWindow):
         self.reload()
         first=next((s for s in ready if not s.reference_only),None)
         if first:
-            self.edit(first.id)
+            self.table.setCurrentItem(self.rows[first.id])
         self.status.setText(summary.text().replace(" ready"," imported"))
 
     def undo_import(self):
         self.stop_capture()
-        self.flush_autosave()
         history=self.store.import_history()
         if not history:
             return
@@ -1308,7 +1180,7 @@ Practice shortcuts for the applications you use.
 
 ## Add and edit shortcuts
 
-Choose **Add Shortcut**, then select an **Application** or use **Browse** for an unlisted program. Choose **System Wide** for a shortcut that works everywhere. Select **Key combination** to record keys pressed together, or **Typed sequence** for characters entered one after another. Enter an action, choose a category, and save. Use **+** beside Category to create an application-specific category. Existing shortcuts save edits automatically. The row checkbox enables practice; the trash icon deletes the shortcut.
+Choose **Add Shortcut**, then select an **Application** or use **Browse** for an unlisted program. Choose **System Wide** for a shortcut that works everywhere. Select **Key combination** to record keys pressed together, or **Typed sequence** for characters entered one after another. Enter an action, choose a category, and save. Use **+** beside Category to create an application-specific category. Use the pencil to edit a shortcut. Choose **Save** to keep changes or **Cancel** to discard them. The row checkbox enables practice; the trash icon deletes the shortcut.
 
 Choose **Individual key** for a single character or named key. Case matters. Tap and release a modifier by itself to record it.
 
@@ -1336,13 +1208,17 @@ Check **Favorite** in the table to save a shortcut as a favorite. The leftmost c
 
 ## Priority
 
-Choose a **Priority** from 1 to 10 in the table. Changes save immediately. Shortcuts start at 5. Priority 10 carries 3.25 times the weight of priority 5. Automatic practice multiplies that weight by **Frequency**. Train uses priority alone.
+Choose a **Priority** from 1 to 10 in the table. Changes save immediately. Shortcuts start at 5. Priority 10 carries 3.25 times the weight of priority 5. Automatic practice and Train both use Priority.
+
+## Times Used
+
+Each matching shortcut counts once while you work in its application, even if practice is off or the row is unchecked. System Wide shortcuts count across applications. Training and responses to automatic prompts never count.
 
 ## Automatic practice
 
 Press **Begin**, choose **All eligible shortcuts** or **Favorites only**, then select your applications. Press **Start** to begin automatic practice and **End** to stop it. Practice starts stopped each time you open the app. Training and Shortcut Finder remain available. Use **Settings** to configure prompts.
 
-Press **Ctrl+Shift+C** to preview and save background, text, accent and border colors, or reset to the original colors. Narrow windows use Shortcuts and Edit tabs.
+Press **Ctrl+Shift+C** to preview and save background, text, accent and border colors, or reset to the original colors.
 
 ## Training
 
@@ -1368,8 +1244,8 @@ These apply while the main ShortcutMaster window is active:
 - **Ctrl+Shift+E** — Check selected shortcuts
 - **Ctrl+Shift+D** — Uncheck selected shortcuts
 - **Ctrl+Shift+Delete** — Delete selected shortcuts
-- **Alt+S / Alt+C** — Save / Cancel a new shortcut
-- **Enter** on the focused Save button — save a new shortcut
+- **Alt+S / Alt+C** — Save / Cancel shortcut changes
+- **Enter** on the focused Save button — save shortcut changes
 
 ## Keep practicing
 
@@ -1398,7 +1274,7 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         favorites.clicked.connect(dialog.accept)
         layout.addWidget(favorites)
         if not count:
-            note=QLabel("To practice favorites, check Favorite on an enabled shortcut with Frequency above 0%.")
+            note=QLabel("To practice favorites, check Favorite on an enabled shortcut.")
             note.setWordWrap(True)
             layout.addWidget(note)
         cancel=QDialogButtonBox(QDialogButtonBox.Cancel)
@@ -1512,10 +1388,10 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         seconds.setValue(self.practice_settings["seconds"]); layout.addWidget(seconds)
         layout.addWidget(QLabel("Shortcut display"))
         visibility=QComboBox()
-        for label,value in (("Show shortcut","show"),("Hide shortcut","hide"),("Reveal button · no point if revealed","reveal")):
+        for label,value in (("Show shortcut","show"),("Hide shortcut","hide"),("Reveal button","reveal")):
             visibility.addItem(label,value)
         visibility.setCurrentIndex(max(0,visibility.findData(self.practice_settings["visibility"]))); layout.addWidget(visibility)
-        note=QLabel("System Wide shortcuts apply within the selected applications. Priority and frequency determine how often each eligible shortcut appears.")
+        note=QLabel("System Wide shortcuts apply within the selected applications. Priority determines how often each eligible shortcut appears.")
         note.setWordWrap(True); note.setStyleSheet("font-size:10px;color:#aab5c4;"); layout.addWidget(note)
         buttons=QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
@@ -1646,6 +1522,7 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         app_id = random.choice(matching_apps).id if random_button.isChecked() else matching_apps[0].id
         self.trainer.cancel(); self.reminder.hide(); self.stop_capture()
         # Drop automatic practice prompts, including their post-prompt grace periods.
+        self.observer.training=True
         self.observer.interception.clear()
         self.observer.sequence_listening=False
         self.trainer.paused=False
@@ -1678,6 +1555,7 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         app_name=self.apps[self.training_app].name
         score=self.training_score
         self.training_app=None; self.training_last=None; self.training_category=None
+        self.observer.training=False
         self.trainer.configure(self.practice_settings)
         self.observer.skip_prompt=None
         self.reminder.skip_button.hide()
@@ -1823,7 +1701,7 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
     def closeEvent(self,event):
         if not self._closing:
             self.finder.close()
-            self.flush_autosave()
+            self.editor.reject()
             self._closing=True
             self.discovery_timer.stop()
             self.timer.stop(); self.observer.stop(); self.reminder.close(); self.tray.hide(); self.store.close()

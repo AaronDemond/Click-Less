@@ -42,13 +42,13 @@ Each shortcut belongs to an application and a category. The editor supports thre
 
 To record a modifier on its own, press and release it without another key.
 
-Select a row's pencil icon to edit it. Changes to existing shortcuts save automatically; new shortcuts use **Save**. Use the plus button beside **Category** to create a category for the selected application, and the trash icon to delete a shortcut.
+Choose **Add Shortcut** or a row’s pencil icon to open the editor. Choose **Save** to keep changes or **Cancel** to discard them. Use the plus button beside **Category** to create a category for the selected application, and the trash icon to delete a shortcut.
 
 The leftmost checkbox enables or disables a shortcut for practice. Check **Favorite** to include it in favorites-only sessions. Favorites save immediately and stay marked when you restart the app. Marking a favorite leaves the enable checkbox unchanged.
 
 Choose **Priority** directly in the table from **1** (lowest) to **10** (highest). Changes save immediately. Existing, new, and imported shortcuts start at **5**.
 
-Higher priorities appear more often in automatic practice and Train. Priority 10 carries **3.25 times** the weight of priority 5. Automatic practice multiplies that weight by **Frequency**, so **0%** excludes a shortcut from automatic practice. Train uses priority alone.
+Higher priorities appear more often in automatic practice and Train. Priority 10 carries **3.25 times** the weight of priority 5.
 
 For bulk changes, use **Ctrl+click** to select separate rows or **Shift+click** to select a range. Then choose **Check**, **Uncheck**, or **Delete** below the table. Deleting multiple rows asks for confirmation.
 
@@ -58,7 +58,7 @@ Press **Begin** and choose **All eligible shortcuts** or **Favorites only** for 
 
 In **Settings**, configure the prompt chance, interval in minutes, response time, and shortcut display mode. When an eligible application is active, ShortcutMaster may display a small, always-on-top prompt.
 
-A correct response within the time limit adds one to **Times Used**. Disabled shortcuts and shortcuts with a frequency of zero are excluded. During automatic practice, the successful shortcut is consumed so the active application does not perform its action.
+**Times Used** counts each matching shortcut while ShortcutMaster is running and you work in the listed application. System Wide shortcuts count across applications. Unchecked shortcuts still count, even with practice stopped. Training and responses to automatic prompts never count. Automatic practice consumes the prompted shortcut so the active application does not perform its action.
 
 ## Train in a focused session
 
@@ -94,7 +94,7 @@ The importer reads every Markdown table containing columns named **Shortcut**, *
 
 Use `+` between keys in a combination. Adjacent printable characters form a typed sequence when there is more than one character. A single character or named key is an individual key. Named keys include **Enter**, **Space**, **Right Arrow**, **Num Pad -**, and **F5**.
 
-Duplicate shortcuts are skipped. Valid imported shortcuts start enabled and unmuted, with a frequency of **75%** and zero uses. Missing categories are created for the destination application.
+Duplicate shortcuts are skipped. Valid imported shortcuts start enabled and unmuted, with a priority of **5** and zero uses. Missing categories are created for the destination application.
 
 ### Entries with unsupported formatting
 
@@ -106,7 +106,7 @@ The **Improper format** category is reserved for reference-only entries. Importi
 
 ### Undo an import
 
-Choose **Undo import** to remove the remaining shortcuts from a recorded import, including subsequent edits and practice scores. Unused categories created by that import are also removed. Unrelated shortcuts and skipped duplicates remain.
+Choose **Undo import** to remove the remaining shortcuts from a recorded import, including subsequent edits and usage counts. Unused categories created by that import are also removed. Unrelated shortcuts and skipped duplicates remain.
 
 Import history is available for imports made since the history feature was added.
 
@@ -114,7 +114,7 @@ Import history is available for imports made since the history feature was added
 
 Press **Ctrl+Shift+C** to preview and save background, text, accent, and border colors. **Cancel** restores the previous colors; **Reset colors** restores the defaults. Saved colors persist between launches.
 
-The window supports standard Windows dragging, resizing, and snapping. At narrow widths, the interface uses **Shortcuts** and **Edit** tabs with a scrollable editor.
+The window supports standard Windows dragging, resizing, and snapping. The shortcut editor opens in a separate dialog.
 
 ## Keyboard reference
 
@@ -136,8 +136,8 @@ Except for the global Finder shortcut, these commands apply within ShortcutMaste
 | Ctrl+Shift+E | Check selected shortcuts |
 | Ctrl+Shift+D | Uncheck selected shortcuts |
 | Ctrl+Shift+Delete | Delete selected shortcuts |
-| Alt+S / Alt+C | Save / cancel a new shortcut |
-| Enter on the focused Save button | Save a new shortcut |
+| Alt+S / Alt+C | Save / cancel shortcut changes |
+| Enter on the focused Save button | Save shortcut changes |
 | Escape | Remove focus in the main window |
 | Ctrl+Alt+Shift+S | Open Shortcut Finder from another application |
 

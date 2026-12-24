@@ -218,13 +218,6 @@ QPushButton#iconButton { background:transparent; border:none; padding:0; }
 QPushButton#iconButton:hover { background:#47301a; border-radius:5px; }
 QListWidget { background:transparent; border:none; outline:none; }
 QListWidget::item { border:none; }
-QTabWidget#compactTabs::pane { border:none; background:#0c1013; }
-QTabWidget#compactTabs QTabBar::tab { background:transparent; color:#aab5c4; padding:6px 16px; border-bottom:2px solid transparent; font-size:13px; font-weight:600; }
-QTabWidget#compactTabs QTabBar::tab:hover { color:#f4f4f5; background:#182026; }
-QTabWidget#compactTabs QTabBar::tab:selected { color:#ffad38; border-bottom-color:#ff9100; }
-QTabWidget#compactTabs QTreeWidget { font-size:14px; }
-QTabWidget#compactTabs QHeaderView::section { height:32px; font-size:13px; color:#bcc8d2; }
-QTabWidget#compactTabs QTreeWidget QCheckBox::indicator { width:16px; height:16px; }
 QTreeWidget { background:#101619; border:1px solid #30373c; border-radius:8px; outline:none; }
 QTreeWidget::item { border-bottom:1px solid #272e33; }
 QTreeWidget::item:hover { background:#1b252d; }

@@ -22,7 +22,6 @@ class BulkTests(unittest.TestCase):
         self.addCleanup(window.close)
         window.show()
         app.processEvents()
-        window.edit("x")
         with patch.object(QInputDialog,"getItem",side_effect=lambda *args:(args[3][0],True)), \
              patch.object(QMessageBox,"question",side_effect=[QMessageBox.No,QMessageBox.Yes]):
             window.undo_button.click()
@@ -67,7 +66,7 @@ class BulkTests(unittest.TestCase):
             buttons["Delete"].click()
         self.assertEqual([s.id for s in store.shortcuts()],[ids[0],ids[4]])
         self.assertFalse(window.bulk_bar.isVisible())
-        self.assertTrue(window.right.isEnabled())
+        self.assertFalse(window.editor.isVisible())
 
     def test_undo_after_restart(self):
         with tempfile.TemporaryDirectory() as folder:

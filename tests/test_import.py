@@ -165,7 +165,7 @@ class ImportTests(unittest.TestCase):
                     window.import_markdown()
                 entries = [s for s in store.shortcuts() if s.app_id=="app"]
                 self.assertEqual(len(entries),5)
-                self.assertTrue(all(s.enabled and not s.muted and s.frequency==.75 and not s.uses for s in entries))
+                self.assertTrue(all(s.enabled and not s.muted and s.priority==5 and not s.uses for s in entries))
                 self.assertNotIn("Tabs",store.categories(SYSTEM))
                 self.assertIn("Tabs",store.categories("app"))
                 foreground=Foreground("editor.exe",100000)
@@ -182,9 +182,10 @@ class ImportTests(unittest.TestCase):
                     window.choose_training()
                 self.assertFalse(guard.intercept((17,67),"",foreground,time.monotonic()))
                 for entry in entries:
-                    window.edit(entry.id)
+                    window.open_editor(entry.id)
                     self.assertEqual(window.shortcut_mode.currentIndex(),mode_for(entry.keys))
                     self.assertEqual(window.editor_keys(),entry.keys)
+                    window.editor.reject()
                     window.trainer.cancel()
                     with patch.object(window.trainer,"choose_training_shortcut",return_value=entry):
                         window.training_tick(foreground)

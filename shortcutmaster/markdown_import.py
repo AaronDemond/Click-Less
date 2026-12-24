@@ -119,6 +119,6 @@ def preview(rows, app_id, existing, categories):
                 seen.add(keys)
                 row.shortcut = Shortcut(uuid.uuid4().hex, app_id, keys,
                     action or text or "Unspecified action", row.category,
-                    frequency=0, muted=True, enabled=False)
+                    muted=True, enabled=False)
                 row.status = f"Finder only · {error}"
         yield row

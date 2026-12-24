@@ -31,7 +31,6 @@ class UiTests(unittest.TestCase):
         QTest.mouseClick(self.window.capture,Qt.LeftButton)
         self.window.on_chord((17,83),Foreground('ShortcutMaster.exe',os.getpid()),0)
         QTest.keyClicks(self.window.action,'Save document')
-        self.window.frequency.setValue(40)
         QTest.mouseClick(self.window.save_button,Qt.LeftButton)
         return next(s for s in self.store.shortcuts() if s.app_id=='editor')
     def test_action_search_by_meaning(self):
@@ -55,13 +54,21 @@ class UiTests(unittest.TestCase):
         self.assertTrue(cancelled.is_set())
         self.assertFalse(w.rows['restore'].isHidden())
 
-    def test_cancel_restores_saved_values(self):
-        sid=self.window.editing_id
-        self.window.action.setText('Unsaved edit'); self.window.frequency.setValue(1)
-        QTest.mouseClick(self.window.cancel_button,Qt.LeftButton)
-        original=next(s for s in self.store.shortcuts() if s.id==sid)
-        self.assertEqual(self.window.action.text(),original.action)
-        self.assertEqual(self.window.frequency.value(),original.frequency*100)
+    def test_cancel_discards_edits(self):
+        w=self.window
+        self.assertFalse(w.editor.isVisible())
+        original=self.create_shortcut()
+        self.assertFalse(w.editor.isVisible())
+        pencil=w.table.itemWidget(w.rows[original.id],7)
+        QTest.mouseClick(pencil,Qt.LeftButton)
+        self.assertTrue(w.editor.isVisible())
+        w.action.setText('Unsaved edit')
+        QTest.qWait(700)
+        QTest.mouseClick(w.cancel_button,Qt.LeftButton)
+        self.assertFalse(w.editor.isVisible())
+        self.assertIn(original,self.store.shortcuts())
+        w.open_editor(original.id)
+        self.assertEqual(w.action.text(),original.action)
     def test_application_picker(self):
         self.window.add_shortcut()
         combo=self.window.app_combo
@@ -70,7 +77,7 @@ class UiTests(unittest.TestCase):
     def test_enable_checkbox_persists(self):
         self.window.toggle_group(SYSTEM)
         self.app.processEvents()
-        sid=self.window.editing_id; row=self.window.rows[sid]
+        sid=self.window.shortcuts[0].id; row=self.window.rows[sid]
         checkbox=self.window.table.itemWidget(row,0).findChild(QCheckBox)
         QTest.mouseClick(checkbox,Qt.LeftButton)
         self.assertTrue(next(s for s in self.store.shortcuts() if s.id==sid).enabled)
@@ -85,14 +92,15 @@ class UiTests(unittest.TestCase):
         picker=w.table.itemWidget(w.rows[saved.id],5)
         self.assertEqual([picker.itemText(i) for i in range(picker.count())],list(map(str,range(1,11))))
         self.assertEqual(picker.currentText(),'5')
-        w.action.setText('Save changes')
         picker.setCurrentText('10')
         self.assertEqual(next(s for s in self.store.shortcuts() if s.id==saved.id).priority,10)
         self.assertEqual(w.training_candidates('editor')[0].priority,10)
-        w.flush_autosave()
-        w.save()
+        w.open_editor(saved.id)
+        w.action.setText('Save changes')
+        w.save_button.click()
+        self.assertFalse(w.editor.isVisible())
         updated=next(s for s in self.store.shortcuts() if s.id==saved.id)
-        self.assertEqual((updated.priority,updated.frequency,updated.action),(10,.4,'Save changes'))
+        self.assertEqual((updated.priority,updated.action),(10,'Save changes'))
         self.assertEqual(w.table.itemWidget(w.rows[saved.id],5).currentText(),'10')
     def test_usage_is_saved_and_refreshed(self):
         saved=self.create_shortcut()
@@ -103,8 +111,23 @@ class UiTests(unittest.TestCase):
         self.window.trainer=Trainer(clock=lambda:now[0],rng=Always(),own_pid=os.getpid())
         fg=Foreground(r'C:\Test\editor.exe',123)
         self.window.trainer.tick(fg,[saved],self.window.apps); now[0]=15
-        self.assertIsNotNone(self.window.trainer.tick(fg,[saved],self.window.apps))
+        prompt=self.window.trainer.tick(fg,[saved],self.window.apps)
+        observer=self.window.observer
+        observer.interception.arm(prompt)
+        def press(target,when):
+            blocked=observer.interception.intercept(saved.keys,"",target,when)
+            observer.observe_usage(saved.keys,target,blocked,lambda:"")
+        press(fg,16)
         self.window.on_chord(saved.keys,fg,16)
+        press(fg,17)
+        observer.training=True
+        press(fg,20)
+        observer.training=False
+        press(Foreground("other.exe",321),21)
+        press(Foreground(fg.executable,os.getpid()),22)
+        self.assertEqual(self.window.rows[saved.id].text(4),'0')
+        self.window.update_enabled({saved.id},False)
+        press(fg,23)
         self.assertEqual(next(s for s in self.store.shortcuts() if s.id==saved.id).uses,1)
         self.assertEqual(self.window.rows[saved.id].text(4),'1')
     def test_popup_cannot_accept_keyboard_focus(self):

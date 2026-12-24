@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 from shortcutmaster.storage import Application, Shortcut, Store, SYSTEM
 from shortcutmaster.trainer import Foreground, Trainer
+from shortcutmaster.usage import UsageMatcher
 
 class FakeRandom:
     def __init__(self,value=0): self.value=value
@@ -14,12 +15,24 @@ class FakeRandom:
     def random(self): return self.value
 
 class TrainerTests(unittest.TestCase):
+    def test_usage_sequences_stay_in_one_app_and_support_aliases(self):
+        app = replace(self.app, aliases=('alias.exe',))
+        sequence = Shortcut('seq','editor',(-1,97,98),'Sequence',enabled=False)
+        system = Shortcut('sys',SYSTEM,(66,),'B',enabled=False)
+        matcher = UsageMatcher([sequence,system],{app.id:app})
+        fg = Foreground('alias.exe',123)
+        self.assertEqual(matcher.match((65,),fg,lambda:'a'),set())
+        self.assertEqual(matcher.match((66,),Foreground('else.exe',456),lambda:'b'),{'sys'})
+        self.assertEqual(matcher.match((66,),fg,lambda:'b'),{'sys'})
+        matcher.match((65,),fg,lambda:'a')
+        self.assertEqual(matcher.match((66,),fg,lambda:'b'),{'sys','seq'})
+
     def setUp(self):
         self.now=0.0
         self.trainer=Trainer(clock=lambda:self.now,rng=FakeRandom(),own_pid=999)
         self.app=Application('editor','Editor',r'C:\Apps\Editor.exe')
         self.apps={self.app.id:self.app, SYSTEM:Application(SYSTEM,'System Wide')}
-        self.shortcut=Shortcut('s','editor',(17,83),'Save',frequency=1)
+        self.shortcut=Shortcut('s','editor',(17,83),'Save')
         self.fg=Foreground(self.app.executable,123)
         self.trainer.tick(self.fg,[self.shortcut],self.apps)
     def prompt(self,shortcut=None,foreground=None):
@@ -27,16 +40,16 @@ class TrainerTests(unittest.TestCase):
         return self.trainer.tick(foreground or self.fg,[shortcut or self.shortcut],self.apps)
     def test_eligible_application_prompts(self):
         self.assertEqual(self.prompt().shortcut,self.shortcut)
-    def test_automatic_practice_weights_priority_by_frequency(self):
+    def test_automatic_practice_uses_priority(self):
         rows=[replace(self.shortcut,priority=5),
-              replace(self.shortcut,id='other',priority=10,frequency=.5)]
+              replace(self.shortcut,id='other',priority=10)]
         self.trainer.rng.choices=Mock(return_value=rows[1:])
         self.now=15
         self.assertEqual(self.trainer.tick(self.fg,rows,self.apps).shortcut,rows[1])
-        self.trainer.rng.choices.assert_called_once_with(rows,weights=[1,1.625],k=1)
+        self.trainer.rng.choices.assert_called_once_with(rows,weights=[1,3.25],k=1)
     def test_training_weights_repeats_and_skip(self):
         low=replace(self.shortcut,priority=5)
-        high=replace(self.shortcut,id='other',priority=10,frequency=0)
+        high=replace(self.shortcut,id='other',priority=10)
         rows=[low,high]
         choose=self.trainer.choose_training_shortcut
         draw=self.trainer.rng.choices=Mock(return_value=[low])
@@ -68,7 +81,7 @@ class TrainerTests(unittest.TestCase):
     def test_pre_prompt_events_do_not_count(self):
         self.prompt(); self.assertIsNone(self.trainer.key_pressed((17,83),self.fg,observed_at=14.9))
     def test_disabled_muted_and_zero_never_prompt(self):
-        for changes in ({'enabled':False},{'muted':True},{'frequency':0}):
+        for changes in ({'enabled':False},{'muted':True}):
             with self.subTest(changes=changes):
                 self.setUp(); self.assertIsNone(self.prompt(replace(self.shortcut,**changes)))
     def test_chance_per_interval(self):
@@ -112,6 +125,18 @@ class StoreTests(unittest.TestCase):
     def test_defaults_disabled_with_zero_real_uses(self):
         self.assertEqual(len(self.store.shortcuts()),5)
         self.assertTrue(all(not s.enabled and s.uses==0 for s in self.store.shortcuts()))
+    def test_reset_legacy_counts_only_once(self):
+        original=self.store.shortcuts()
+        with self.store.db:
+            self.store.db.execute("DELETE FROM metadata WHERE key='organic_usage_v1'")
+            self.store.db.execute("UPDATE shortcuts SET uses=7")
+        self.store.close()
+        self.store=Store(self.path)
+        self.assertEqual(self.store.shortcuts(),original)
+        self.store.increment(original[0].id)
+        self.store.close()
+        self.store=Store(self.path)
+        self.assertEqual(self.store.shortcuts()[0].uses,1)
     def test_priority_migration_and_restart(self):
         original=self.store.shortcuts()
         self.store.db.execute("ALTER TABLE shortcuts DROP COLUMN priority")
@@ -136,8 +161,8 @@ class StoreTests(unittest.TestCase):
         self.store.upsert_apps([Application('editor','Editor','editor.exe')])
         self.store.save(replace(self.store.shortcuts()[0],id='other',app_id='editor'))
         self.assertEqual(len(self.store.shortcuts()),6)
-    def test_invalid_frequency_and_empty_fields_rejected(self):
-        for changes in ({'frequency':1.1},{'frequency':-.1},{'action':' '},{'keys':()}):
+    def test_empty_fields_rejected(self):
+        for changes in ({'action':' '},{'keys':()}):
             with self.subTest(changes=changes),self.assertRaises(ValueError):
                 self.store.save(replace(self.store.shortcuts()[0],**changes))
     def test_deleting_all_defaults_is_persistent(self):
