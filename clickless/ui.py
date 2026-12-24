@@ -1591,8 +1591,8 @@ class MainWindow(finder.SearchWindow):
         attempted_prompt=self.trainer.pending
         sid=self.trainer.key_pressed(keys,foreground,observed_at)
         if sid:
-            if not self.training_app:
-                self.observer.interception.complete(attempted_prompt,observed_at)
+            self.observer.interception.complete(attempted_prompt,observed_at)
+            self.observer.sequence_listening=False
             self.reminder.deadline=observed_at
             self.reminder.hide()
             if self.training_app:
@@ -1709,11 +1709,7 @@ class MainWindow(finder.SearchWindow):
         favorites_only=self.training_favorites_only if self.training_app else self.trainer.favorites_only
         pending=self.trainer.pending
         if not checked and favorites_only and pending and pending.shortcut.id==shortcut_id:
-            self.trainer.cancel()
-            self.reminder.hide()
-            self.observer.sequence_listening=False
-            self.observer.skip_prompt=None
-            self.observer.interception.clear()
+            self.cancel_prompt()
 
     def toggle_enabled(self,shortcut_id,enabled):
         ids=self.selected_ids()
@@ -2263,7 +2259,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         self.practice_settings = settings
         self.store.save_settings(self.practice_settings)
         if not self.training_app:
-            self.trainer.cancel(); self.reminder.hide(); self.observer.sequence_listening=False
+            self.cancel_prompt()
         self.trainer.configure(self.practice_settings)
         self.status.setText("Settings saved")
 
@@ -2380,11 +2376,9 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             QMessageBox.information(self,"Train", "Select at least one category with enabled, unmuted shortcuts.")
             return
         app_id = random.choice(matching_apps).id if random_button.isChecked() else matching_apps[0].id
-        self.trainer.cancel(); self.reminder.hide(); self.stop_capture()
-        # Drop automatic practice prompts, including their post-prompt grace periods.
+        self.cancel_prompt()
+        self.stop_capture()
         self.observer.training=True
-        self.observer.interception.clear()
-        self.observer.sequence_listening=False
         self.trainer.paused=False
         self.training_app=app_id; self.training_score=0; self.training_last=None
         self.training_category=category
@@ -2392,7 +2386,20 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         self.training_hard=hard_mode.isChecked(); self.training_seconds=int(seconds.value())
         self.train_button.setText("Stop Training")
         self.status.setText(f"Training ready · switch to {self.apps[app_id].name} to begin")
-        QMessageBox.information(self,"Training ready",f"Switch to {self.apps[app_id].name} to begin. You have {self.training_seconds} seconds for each shortcut.\n\nTraining shortcuts perform real actions in the active app.")
+        QMessageBox.information(self,"Training ready",f"Switch to {self.apps[app_id].name} to begin. You have {self.training_seconds} seconds for each shortcut.\n\nClick Less blocks the requested shortcut. Other shortcuts still work in the active app.")
+
+    def arm_prompt(self, prompt):
+        training=bool(self.training_app)
+        self.observer.interception.arm(prompt, training=training)
+        self.observer.skip_prompt=prompt if training else None
+        self.observer.sequence_listening=prompt.shortcut.keys[0]==-1
+
+    def cancel_prompt(self):
+        self.observer.interception.clear()
+        self.observer.skip_prompt=None
+        self.observer.sequence_listening=False
+        self.trainer.cancel()
+        self.reminder.hide()
 
     def skip_training(self):
         prompt=self.trainer.pending
@@ -2403,10 +2410,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             return
         self.training_last=prompt.shortcut.id
         self.training_skipped=True
-        self.trainer.cancel()
-        self.observer.skip_prompt=None
-        self.observer.sequence_listening=False
-        self.reminder.hide()
+        self.cancel_prompt()
         self.training_tick(self.observer.foreground())
 
     def finish_training(self, reason):
@@ -2414,12 +2418,11 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             return
         app_name=self.apps[self.training_app].name
         score=self.training_score
+        self.cancel_prompt()
         self.training_app=None; self.training_last=None; self.training_category=None
         self.observer.training=False
         self.trainer.configure(self.practice_settings)
-        self.observer.skip_prompt=None
         self.reminder.skip_button.hide()
-        self.trainer.cancel(); self.observer.sequence_listening=False; self.reminder.hide()
         self.train_button.setText("Train")
         self.status.setText(f"Training ended · {score} successful shortcuts")
         QMessageBox.information(self,"Training complete",f"{reason}\n\n{app_name}: {score} successful shortcut{'s' if score != 1 else ''}.")
@@ -2452,15 +2455,13 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         now=time.monotonic()
         prompt=Prompt(shortcut,foreground.executable,now,now+self.training_seconds)
         self.trainer.pending=prompt; self.trainer.sequence_buffer=""
-        self.observer.skip_prompt=prompt
+        self.arm_prompt(prompt)
         self.reminder.skip_button.setText("Skip" if shortcut.keys==(27,) else "Skip · Esc")
         self.reminder.skip_button.show()
-        self.observer.sequence_listening=bool(shortcut.keys and shortcut.keys[0]==-1)
         self.reminder.present(prompt,target.name,hard_mode=self.training_hard)
         self.reminder.heading.set_full_text(f"Training{' · Hard mode' if self.training_hard else ''} · {self.training_score} successful")
 
     def tick(self):
-        self.observer.sequence_listening = bool(self.trainer.pending and self.trainer.pending.shortcut.keys[0] == -1)
         foreground=self.observer.foreground()
         if self.observer.recording and (not foreground or foreground.pid!=os.getpid()):
             self.stop_capture(); self.error.setText("Recording stopped after switching applications.")
@@ -2469,21 +2470,25 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             return
         if not self.practice_running:
             return
+        previous=self.trainer.pending
         prompt=self.trainer.tick(foreground,self.shortcuts,self.apps)
         if prompt:
-            self.observer.interception.arm(prompt)
-            self.observer.sequence_listening = bool(prompt.shortcut.keys and prompt.shortcut.keys[0] == -1)
+            self.arm_prompt(prompt)
             self.reminder.present(prompt,self.apps[prompt.shortcut.app_id].name,visibility=self.practice_settings["visibility"])
         elif self.trainer.pending:
             self.reminder.countdown()
-        elif self.reminder.isVisible():
+        elif previous and self.trainer.clock() < previous.deadline:
+            # An app switch or loss of eligibility cancelled the prompt early.
+            self.cancel_prompt()
+        elif previous or self.reminder.isVisible():
+            self.observer.sequence_listening=False
             self.reminder.hide()
 
     def dismiss_reminder(self):
         if self.training_app:
             self.finish_training("Training stopped")
             return
-        self.trainer.cancel(); self.observer.sequence_listening=False; self.reminder.hide()
+        self.cancel_prompt()
 
     def monitor_error(self,message):
         self.status.setText(message)
@@ -2515,7 +2520,6 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         self.pause_action.setText(("End" if running else "Begin")+" automatic practice")
         if not self.training_app:
             self.dismiss_reminder()
-            self.observer.interception.clear()
             self.trainer.paused=False
             self.trainer.configure(self.practice_settings)
         scope=" · Favorites only" if self.trainer.favorites_only else ""

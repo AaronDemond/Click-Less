@@ -388,7 +388,7 @@ class WindowsObserver:
                             elif self.sequence_listening:
                                 # Negative sentinel encodes a translated character; an
                                 # invalid key resets the pending sequence.
-                                self.on_chord((-2-ord(char),) if char else (-2,),self.foreground(),time.monotonic())
+                                self.on_chord((-2-ord(char),) if char else (-2,),foreground,observed)
                             elif keys in self.targets:
                                 self.on_chord(tuple(sorted(keys)),foreground,observed)
                             if blocked:
