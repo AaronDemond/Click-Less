@@ -10,14 +10,14 @@ import threading
 import time
 import uuid
 
-from PySide6.QtCore import (Qt, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
+from PySide6.QtCore import (Qt, QModelIndex, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
                             QSaveFile, QIODevice, QEasingCurve, QVariantAnimation)
 from PySide6.QtGui import (QAction, QColor, QCursor, QFont, QIcon, QPainter, QPixmap,
                            QShortcut, QKeySequence)
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QLineEdit, QListWidget, QListWidgetItem, QTreeWidget,
     QTreeWidgetItem, QHeaderView, QComboBox, QDoubleSpinBox, QCheckBox, QFileIconProvider,
-    QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QSizeGrip, QAbstractItemView,
+    QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QAbstractItemView,
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
     QGridLayout, QScrollArea, QColorDialog)
 from .theme import Theme, DEFAULTS, SCHEMES, color, custom_colors, editable_colors, selected_scheme
@@ -30,59 +30,61 @@ from .usage_dialog import UsageDialog
 from .markdown_import import TYPES, mode_for, preview, read_rows, resolve_destination
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
-from .widgets import STYLE_TEMPLATE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate
+from .widgets import STYLE_TEMPLATE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate, AppDelegate
 
 
 # Logical columns whose header click reorders shortcut rows. Action columns stay put.
+CATALOG_ROW_HEIGHT = 54
 SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
-HEADER_TITLES = {1: "Shortcut", 2: "Action", 3: "Category", 4: "Times Used", 5: "Priority", 6: "Favorite"}
-
-
-def _mix(base, accent, amount):
-    amount = min(1, max(0, amount))
-    return QColor(
-        round(base.red() * (1 - amount) + accent.red() * amount),
-        round(base.green() * (1 - amount) + accent.green() * amount),
-        round(base.blue() * (1 - amount) + accent.blue() * amount),
-    )
+HEADER_TITLES = {1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite"}
 
 
 class CatalogHeader(QHeaderView):
-    """Paints the active sort column in the accent color."""
+    """Keep numeric columns aligned and span the three row actions visually."""
 
     def __init__(self):
         super().__init__(Qt.Horizontal)
-        self.sorted_column = 2
+        self.setFixedHeight(54)
+        self.check=QCheckBox(self.viewport())
+        self.check.setAccessibleName("Toggle all visible practice shortcuts")
+        self.check.setToolTip(self.check.accessibleName())
+        self.geometriesChanged.connect(self.position_check)
+
+    def position_check(self):
+        self.check.adjustSize()
+        self.check.move(self.sectionViewportPosition(0)+(self.sectionSize(0)-self.check.width())//2,
+                        (self.height()-self.check.height())//2)
 
     def paintSection(self, painter, rect, logicalIndex):
-        if logicalIndex != self.sorted_column:
-            super().paintSection(painter, rect, logicalIndex)
-            return
         painter.save()
-        accent = color("accent")
-        painter.fillRect(rect, _mix(color("surface"), accent, 0.22))
-        painter.fillRect(QRect(rect.left(), rect.bottom() - 2, rect.width(), 3), accent)
-        tree = self.parent()
-        text = ""
-        alignment = Qt.AlignLeft | Qt.AlignVCenter
-        if isinstance(tree, QTreeWidget) and tree.headerItem() is not None:
-            text = tree.headerItem().text(logicalIndex)
-            stored = tree.headerItem().textAlignment(logicalIndex)
-            if stored:
-                alignment = Qt.Alignment(stored) | Qt.AlignVCenter
-        font = QFont(self.font())
-        font.setWeight(QFont.Weight.DemiBold)
+        painter.fillRect(rect,color("group"))
+        painter.setPen(color("divider"))
+        painter.drawLine(rect.bottomLeft(),rect.bottomRight())
+        font=QFont(self.font())
+        font.setWeight(QFont.Bold)
+        font.setPixelSize(18 if self.width()>=1080 else 16)
         painter.setFont(font)
-        painter.setPen(accent)
-        painter.drawText(rect.adjusted(8, 0, -8, -2), alignment, text)
+        painter.setPen(color("text"))
+        text=self.parent().headerItem().text(logicalIndex)
+        align=Qt.AlignLeft
+        if logicalIndex in (5,6,7):
+            align=Qt.AlignHCenter
+        elif logicalIndex==4:
+            align=Qt.AlignRight
+        if logicalIndex in (7,8,9):
+            text="Actions"
+            align=Qt.AlignHCenter
+            rect=QRect(self.sectionViewportPosition(9),0,sum(self.sectionSize(i) for i in (7,8,9)),rect.height())
+        painter.drawText(rect.adjusted(4,0,-4,0),align|Qt.AlignVCenter,text)
         painter.restore()
 
 
 class GroupDragOverlay(QWidget):
     """Paints the lifted application row and the gap opening between the others."""
 
-    def __init__(self, parent):
+    def __init__(self, parent, background="surface"):
         super().__init__(parent)
+        self.background=background
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.rows=[]
         self.ghost=None
@@ -91,7 +93,7 @@ class GroupDragOverlay(QWidget):
 
     def paintEvent(self, event):
         painter=QPainter(self)
-        painter.fillRect(self.rect(), color("surface"))
+        painter.fillRect(self.rect(), color(self.background))
         for pixmap, rect in self.rows:
             if pixmap is not None and not pixmap.isNull():
                 painter.drawPixmap(rect.topLeft(), pixmap)
@@ -303,7 +305,8 @@ class MainWindow(finder.SearchWindow):
             app.shortcut_theme = Theme(app, STYLE_TEMPLATE)
         self.theme = app.shortcut_theme
         custom = custom_colors(self.store.get_colors())
-        self.theme.apply(selected_scheme(self.store.get_color_scheme(), custom), custom)
+        saved=self.store.get_color_scheme()
+        self.theme.apply(selected_scheme(saved, custom) if saved or custom else "light", custom)
         self.setWindowIcon(icon("bolt", "accent", 64))
         merged=self.store.merge_discovered_apps([])
         self.apps={a.id:a for a in self.store.applications()}
@@ -314,6 +317,8 @@ class MainWindow(finder.SearchWindow):
         self.app_order=self.store.app_order()
         self._group_press=None
         self._group_dragging=None
+        self._drag_view=None
+        self._drag_pointer=None
         self._pending_group_order=None
         self._drag_overlay=None
         self._drag_pixmaps={}
@@ -407,65 +412,135 @@ class MainWindow(finder.SearchWindow):
         self.move(screen.center()-self.rect().center())
 
     def build_ui(self):
-        root=QVBoxLayout(self); root.setContentsMargins(0,0,0,0); root.setSpacing(0)
-        self.toolbar=QGridLayout()
-        self.toolbar.setContentsMargins(9,9,9,4)
-        self.toolbar.setSpacing(6)
-        self.toolbar.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        root.addLayout(self.toolbar)
-        self.body_widget=QWidget()
-        body=QHBoxLayout(self.body_widget); body.setContentsMargins(9,1,5,0); body.setSpacing(16)
-        root.addWidget(self.body_widget,1)
-        self.compact=False
-        self.center_widget=QWidget()
-        center=QVBoxLayout(self.center_widget); center.setSpacing(10); center.setContentsMargins(0,0,0,7); body.addWidget(self.center_widget,1)
-        self.add_button=QPushButton("Add Shortcut"); self.add_button.setObjectName("add")
-        set_icon(self.add_button, "plus", "accent"); self.add_button.setIconSize(QSize(18,18))
-        self.add_button.clicked.connect(self.add_shortcut)
-        self.import_button=QPushButton("Import")
-        self.import_button.clicked.connect(self.import_markdown)
-        self.undo_button=QPushButton("Undo import")
+        root=QHBoxLayout(self)
+        root.setContentsMargins(0,0,0,0)
+        root.setSpacing(0)
+        self.match_count=0
+        self.active_app=None
+        self.grouped=False
+        self.sidebar=QFrame()
+        self.sidebar.setObjectName("sidebar")
+        root.addWidget(self.sidebar)
+        side=QVBoxLayout(self.sidebar)
+        side.setContentsMargins(0,14,0,0)
+        side.setSpacing(0)
+        self.app_search=QLineEdit()
+        self.app_search.setPlaceholderText("Find an app")
+        self.app_search.setAccessibleName("Find an app")
+        self.app_search.setClearButtonEnabled(True)
+        self.app_search_action=self.app_search.addAction(icon("search"),QLineEdit.LeadingPosition)
+        inset=QVBoxLayout()
+        inset.setContentsMargins(14,0,14,8)
+        inset.addWidget(self.app_search)
+        inset.addSpacing(12)
+        inset.addWidget(line())
+        side.addLayout(inset)
+        self.app_menu=QPushButton("Applications")
+        self.app_menu.setObjectName("applications")
+        self.app_menu.setToolTip("All applications, settings and help")
+        menu=QMenu(self.app_menu)
+        menu.addAction("Show all applications",self.show_all_apps)
+        self.undo_button=menu.addAction("Undo import",self.undo_import)
         self.undo_button.setVisible(bool(self.store.import_history()))
-        self.undo_button.clicked.connect(self.undo_import)
-        self.train_button=QPushButton("Train"); self.train_button.setObjectName("primary")
-        self.train_button.clicked.connect(self.choose_training)
-        settings_button=QPushButton("Settings")
-        settings_button.clicked.connect(self.practice_dialog)
-        help_button=QPushButton("Help")
-        help_button.clicked.connect(self.show_help)
-        self.begin_button=QPushButton("Begin")
-        self.begin_button.clicked.connect(lambda:self.set_practice_running(not self.practice_running))
-        self.toolbar_buttons=[self.add_button,self.train_button,self.begin_button,self.import_button,
-                              self.undo_button,settings_button,help_button]
-        for button,keys in zip(self.toolbar_buttons,["Ctrl+A","Ctrl+T","Ctrl+B","Ctrl+I","Ctrl+Shift+I","Ctrl+S","F1"]):
-            button.setToolTip(f"{button.text().strip()} ({keys})")
-        self.toolbar_layout=None
-        search_bar=QHBoxLayout()
-        self.search_type=QComboBox()
-        self.search_type.addItems(["Action","Actual shortcut"])
-        self.search_type.setAccessibleName("Search by")
+        menu.addSeparator()
+        menu.addAction("Settings",self.practice_dialog)
+        menu.addAction("Customize colors",self.customize)
+        menu.addAction("Help",self.show_help)
+        self.app_menu.setMenu(menu)
+        side.addWidget(self.app_menu)
+        self.app_list=QListWidget()
+        self.app_list.setObjectName("appList")
+        self.app_list.setAccessibleName("Applications")
+        self.app_list.setItemDelegate(AppDelegate(self.app_list))
+        self.app_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.app_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.app_list.viewport().installEventFilter(self)
+        self.app_list.viewport().setCursor(Qt.OpenHandCursor)
+        self.app_list.currentItemChanged.connect(self.choose_catalog_app)
+        self.app_search.textChanged.connect(self.filter_apps)
+        side.addWidget(self.app_list,1)
+        self.transfer=QGridLayout()
+        self.transfer.setContentsMargins(8,0,8,8)
+        self.transfer.addWidget(line(),0,0,1,2)
+        self.import_button=QPushButton("Import")
+        self.export_button=QPushButton("Export")
+        self.import_button.clicked.connect(self.import_markdown)
+        self.export_button.clicked.connect(self.export_backup)
+        for col,(button,name) in enumerate(((self.import_button,"import"),(self.export_button,"export"))):
+            set_icon(button,name)
+            button.setIconSize(QSize(24,24))
+            self.transfer.addWidget(button,1,col)
+        side.addLayout(self.transfer)
+
+        self.center_widget=QFrame()
+        self.center_widget.setObjectName("catalog")
+        root.addWidget(self.center_widget,1)
+        center=QVBoxLayout(self.center_widget)
+        center.setContentsMargins(0,0,0,0)
+        center.setSpacing(0)
+        self.content=QVBoxLayout()
+        self.content.setContentsMargins(18,8,16,0)
+        self.content.setSpacing(18)
+        center.addLayout(self.content,1)
+        title=QHBoxLayout()
+        self.app_picture=QLabel()
+        title.addWidget(self.app_picture)
+        self.app_title=ElidingLabel()
+        self.app_title.setObjectName("appTitle")
+        title.addWidget(self.app_title,1)
+        self.help_button=icon_button("help","Help (F1)")
+        self.settings_button=icon_button("settings","Settings (Ctrl+S)")
+        self.help_button.clicked.connect(self.show_help)
+        self.settings_button.clicked.connect(self.practice_dialog)
+        title.addWidget(self.help_button)
+        title.addWidget(self.settings_button)
+        self.add_button=QPushButton("Add shortcut")
+        self.add_button.setObjectName("addShortcut")
+        set_icon(self.add_button,"plus")
+        self.add_button.setIconSize(QSize(24,24))
+        self.add_button.clicked.connect(self.add_shortcut)
+        title.addWidget(self.add_button)
+        self.content.addLayout(title)
+
+        self.filters=QGridLayout()
+        self.filters.setSpacing(0)
+        self.tabs=QButtonGroup(self)
+        for index,label in enumerate(("All shortcuts","Selected","Favorites")):
+            button=QPushButton(label)
+            button.setObjectName("catalogTab")
+            button.setCheckable(True)
+            self.tabs.addButton(button,index)
+            self.filters.addWidget(button,0,index,Qt.AlignBottom)
+        self.tabs.button(0).setChecked(True)
+        self.tabs.idClicked.connect(self.filter_table)
         self.table_search=QLineEdit()
         self.table_search.setAccessibleName("Search shortcuts")
-        self.table_search.setPlaceholderText("Search by action…")
         self.table_search.installEventFilter(self)
+        self.table_search.setClearButtonEnabled(True)
+        self.clear_keys=self.table_search.addAction(icon("close"),QLineEdit.TrailingPosition)
+        self.clear_keys.setVisible(False)
+        self.clear_keys.setToolTip("Clear shortcut search")
+        self.clear_keys.triggered.connect(self.reset_search)
+        self.search_action=self.table_search.addAction(icon("search"),QLineEdit.LeadingPosition)
+        self.search_action.setToolTip("Switch between action and shortcut search")
+        self.search_action.setCheckable(True)
+        menu.addAction(self.search_action)
+        self.search_action.setText("Search by actual shortcut")
+        self.search_action.toggled.connect(self.reset_search)
         self.search_chord=()
         self.search_sequence=()
-        clear_search=QPushButton("Clear")
-        clear_search.setAccessibleName("Clear shortcut search")
-        search_bar.addWidget(self.search_type)
-        search_bar.addWidget(self.table_search,1)
-        search_bar.addWidget(clear_search)
-        self.export_button=QPushButton("Export")
-        self.export_button.setToolTip("Back up shortcuts by application (Ctrl+E)")
-        self.export_button.clicked.connect(self.export_backup)
-        for button in (clear_search,self.export_button):
-            button.setStyleSheet("QPushButton {padding:9px 10px;}")
-        search_bar.addWidget(self.export_button)
-        center.addLayout(search_bar)
-        self.search_type.currentIndexChanged.connect(self.reset_search)
-        clear_search.clicked.connect(self.reset_search)
+        self.search_container=QWidget()
+        self.search_layout=QVBoxLayout(self.search_container)
+        self.search_layout.setContentsMargins(0,0,0,10)
+        self.search_layout.addWidget(self.table_search)
+        self.filters.addWidget(self.search_container,0,4)
+        self.filters.setColumnStretch(3,1)
+        self.filters.addWidget(line(),2,0,1,5)
+        self.content.addLayout(self.filters)
         self.table_search.textEdited.connect(self.filter_table)
-        self.table=QTreeWidget(); self.table.setColumnCount(10)
+        self.table=QTreeWidget()
+        self.table.setObjectName("catalogTable")
+        self.table.setColumnCount(10)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setItemDelegate(ShortcutDelegate(self))
         # Action A–Z is the opening order. Groups stay in their existing app order.
@@ -474,9 +549,8 @@ class MainWindow(finder.SearchWindow):
         self._sort_pending=False
         header=CatalogHeader()
         self.table.setHeader(header)
-        header.sorted_column=self.sort_column
         self.table.setSortingEnabled(False)
-        self.table.setHeaderLabels(["", "Shortcut", "Action", "Category", "Times Used", "Priority", "Favorite", "", "", ""])
+        self.table.setHeaderLabels([HEADER_TITLES.get(i,"") for i in range(self.table.columnCount())])
         header.setSectionsClickable(True)
         header.setSortIndicatorShown(False)
         header.sectionClicked.connect(self.sort_by_header)
@@ -484,6 +558,9 @@ class MainWindow(finder.SearchWindow):
         header.installEventFilter(self)
         # Keep the edit and delete columns at their existing logical indices.
         header.moveSection(9,7)
+        header.moveSection(2,1)
+        header.check.clicked.connect(self.toggle_visible)
+        self.table.horizontalScrollBar().valueChanged.connect(header.position_check)
         self.table.headerItem().setTextAlignment(5,Qt.AlignCenter)
         self.table.headerItem().setTextAlignment(6,Qt.AlignCenter)
         self.refresh_header_labels()
@@ -491,7 +568,8 @@ class MainWindow(finder.SearchWindow):
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setFocusPolicy(Qt.NoFocus)
         # Coalesce scroll, layout and filter changes before mounting row controls.
         self.control_timer=QTimer(self)
@@ -507,21 +585,41 @@ class MainWindow(finder.SearchWindow):
         self._paint_group_drop_line()
         self.table.header().setSectionResizeMode(QHeaderView.Fixed)
         self.table.header().setStretchLastSection(False)
-        center.addWidget(self.table,1)
-        self.bulk_bar=QWidget()
-        bulk=QHBoxLayout(self.bulk_bar)
-        bulk.setContentsMargins(0,0,0,0)
+        self.content.addWidget(self.table,1)
+        self.content.addStretch(0)
+        self.bulk_bar=QFrame()
+        self.bulk_bar.setObjectName("catalogFooter")
+        self.footer=QGridLayout(self.bulk_bar)
+        self.footer.setContentsMargins(18,12,14,12)
+        self.footer.setSpacing(12)
         self.selection_count=QLabel()
-        bulk.addWidget(self.selection_count)
-        bulk.addStretch()
-        for label,callback in (("Check",lambda:self.set_selected_enabled(True)),
-                               ("Uncheck",lambda:self.set_selected_enabled(False)),
-                               ("Delete",self.delete_selected)):
-            button=QPushButton(label)
-            button.clicked.connect(callback)
-            bulk.addWidget(button)
-        self.bulk_bar.hide()
-        center.addWidget(self.bulk_bar)
+        self.selection_count.setObjectName("selectionCount")
+        self.clear_button=QPushButton("Clear selection")
+        self.clear_button.setObjectName("clearSelection")
+        self.clear_button.clicked.connect(lambda:self.update_enabled(self.checked_ids,False))
+        self.train_button=QPushButton("Train now")
+        self.begin_button=QPushButton("Passive training")
+        self.train_button.setObjectName("trainNow")
+        self.begin_button.setObjectName("passive")
+        self.train_button.clicked.connect(self.choose_training)
+        self.begin_button.clicked.connect(lambda:self.set_practice_running(not self.practice_running))
+        set_icon(self.train_button,"play","on_primary")
+        set_icon(self.begin_button,"monitor","white")
+        for button in (self.train_button,self.begin_button):
+            button.setIconSize(QSize(25,25))
+        for button,keys in ((self.add_button,"Ctrl+A"),(self.import_button,"Ctrl+I"),
+                            (self.export_button,"Ctrl+E"),(self.train_button,"Ctrl+T")):
+            button.setToolTip(f"{button.text()} ({keys})")
+        self.footer.addWidget(self.selection_count,0,0)
+        self.footer.addWidget(self.clear_button,0,1)
+        self.footer.setColumnStretch(2,1)
+        self.footer.addWidget(self.train_button,0,3)
+        self.footer.addWidget(self.begin_button,0,4)
+        self.table.setContextMenuPolicy(Qt.ActionsContextMenu)
+        for label,callback in (("Check highlighted rows",lambda:self.set_selected_enabled(True)),
+                               ("Uncheck highlighted rows",lambda:self.set_selected_enabled(False)),
+                               ("Delete highlighted rows",self.delete_selected)):
+            self.table.addAction(label,callback)
         self.table.itemSelectionChanged.connect(self.selection_changed)
         self.empty=QLabel("Click Add Shortcut to create your first shortcut.",self.table)
         self.empty.setAlignment(Qt.AlignCenter); self.empty.setObjectName("mutedText"); self.empty.setStyleSheet("font-size:13px;")
@@ -609,12 +707,7 @@ class MainWindow(finder.SearchWindow):
             QShortcut(QKeySequence(keys),self.editor).activated.connect(callback)
         self.error=QLabel(); self.error.setObjectName("error"); self.error.setWordWrap(True)
         right.addSpacing(12); right.addWidget(self.error); right.addStretch()
-        footer=QHBoxLayout(); footer.setContentsMargins(20,0,5,0)
-        self.status=QLabel("Press Begin to start automatic practice.")
-        self.status.setWordWrap(True)
-        self.status.setObjectName("mutedText"); self.status.setStyleSheet("font-size:11px;"); footer.addWidget(self.status,1)
-        footer.addWidget(QSizeGrip(self))
-        footer_widget=QWidget(); footer_widget.setMinimumHeight(27); footer_widget.setLayout(footer); root.addWidget(footer_widget)
+        center.addWidget(self.bulk_bar)
 
     def toggle_finder(self,foreground,previous):
         if self._closing:
@@ -628,25 +721,95 @@ class MainWindow(finder.SearchWindow):
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
-        if hasattr(self,"toolbar_buttons"):
-            compact=self.width()<1250
-            widths=(120,72,72,76,104,82,60) if compact else (136,)*7
-            columns=4 if self.width()<sum(widths)+6*(len(widths)-1)+18 else len(widths)
-            if (compact,columns)!=self.toolbar_layout:
-                self.toolbar_layout=(compact,columns)
-                while self.toolbar.count():
-                    self.toolbar.takeAt(0)
-                for i,(button,width) in enumerate(zip(self.toolbar_buttons,widths)):
-                    button.setFixedSize(width,30 if compact else 34)
-                    button.setStyleSheet("QPushButton { font-size:%dpx; padding:2px 4px; }" % (13 if compact else 14))
-                    self.toolbar.addWidget(button,i//columns,i%columns)
-            if compact!=self.compact:
-                self.compact=compact
-                self.search_type.setMinimumWidth(160 if compact else 0)
-                self.search_type.setMaximumWidth(194 if compact else 16777215)
-                inset=9 if compact else 0
-                self.center_widget.layout().setContentsMargins(inset,0,inset,7)
-            self.resize_columns()
+        if not hasattr(self,"table"):
+            return
+        narrow=self.width()<820
+        stacked=self.width()<1120
+        self.sidebar.setFixedWidth(136 if narrow else max(190,round(self.width()*.213)))
+        self.content.setContentsMargins(6 if narrow else 18,8,6 if narrow else 16,0)
+        self.content.setSpacing(6 if narrow else 20)
+        self.app_picture.setFixedSize(32 if narrow else 60,32 if narrow else 60)
+        self.app_picture.setScaledContents(True)
+        self.table_search.setMinimumWidth(0 if stacked else round(self.width()*.33))
+        vertical_transfer=self.sidebar.width()<245
+        if getattr(self,"layout_mode",None)!=(narrow,stacked,vertical_transfer):
+            self.layout_mode=narrow,stacked,vertical_transfer
+            self.transfer.addWidget(self.export_button,2 if vertical_transfer else 1,0 if vertical_transfer else 1)
+            self.filters.addWidget(self.search_container,1 if stacked else 0,0 if stacked else 4,1,5 if stacked else 1)
+            self.search_layout.setContentsMargins(0,4 if stacked else 0,0,8 if stacked else 10)
+            for button in (self.help_button,self.settings_button):
+                size=22 if narrow else 28
+                button.setIconSize(QSize(size,size))
+                button.setFixedSize(size+12,size+12)
+            for column in range(3):
+                self.filters.setColumnStretch(column,int(stacked))
+            self.filters.setColumnStretch(3,0 if stacked else 1)
+            self.footer.setContentsMargins(4 if narrow else 18,8 if narrow else 15,4 if narrow else 14,8 if narrow else 15)
+            self.footer.setSpacing(4 if narrow else 12)
+            self.footer.addWidget(self.train_button,int(stacked),0 if stacked else 3)
+            self.footer.addWidget(self.begin_button,int(stacked),1 if stacked else 4)
+            self.footer.setColumnStretch(2,0 if stacked else 1)
+            for widget in (self.sidebar,self.center_widget):
+                widget.setProperty("compact",narrow)
+                for child in widget.findChildren(QWidget):
+                    child.style().unpolish(child)
+                    child.style().polish(child)
+        self.resize_columns()
+
+    def rebuild_sidebar(self):
+        counts=Counter(s.app_id for s in self.shortcuts)
+        order=self.ordered_app_ids(counts or [SYSTEM])
+        if self.active_app not in order:
+            self.active_app=order[0]
+        self.app_list.blockSignals(True)
+        self.app_list.clear()
+        for app_id in order:
+            name=self.apps[app_id].name
+            item=QListWidgetItem(self.app_icon(app_id),name,self.app_list)
+            item.setToolTip(f"{name}\nDrag to reorder this application")
+            item.setData(Qt.UserRole,app_id)
+            item.setData(Qt.UserRole+1,counts[app_id])
+            if app_id==self.active_app and not self.grouped:
+                self.app_list.setCurrentItem(item)
+        self.app_list.blockSignals(False)
+        self.filter_apps(self.app_search.text())
+        self.update_catalog_heading()
+
+    def filter_apps(self,text):
+        if self._group_press and self._group_press[0] is self.app_list.viewport():
+            self._cancel_group_drag()
+        for i in range(self.app_list.count()):
+            item=self.app_list.item(i)
+            item.setHidden(text.strip().casefold() not in item.text().casefold())
+
+    def update_catalog_heading(self):
+        name="All applications" if self.grouped else self.apps[self.active_app].name
+        self.app_title.set_full_text(name)
+        self.app_title.setToolTip(name)
+        artwork=self.windowIcon() if self.grouped else self.app_icon(self.active_app)
+        self.app_picture.setPixmap(artwork.pixmap(64,64))
+        if not self.search_action.isChecked():
+            self.table_search.setPlaceholderText("Search "+name)
+        root=QModelIndex() if self.grouped or not self.table_groups else self.table.indexFromItem(self.table_groups[self.active_app][0])
+        self.table.setRootIndex(root)
+
+    def choose_catalog_app(self,item):
+        if item is None:
+            return
+        self.active_app=item.data(Qt.UserRole)
+        self.grouped=False
+        self.update_catalog_heading()
+        self.filter_table()
+        self.table.scrollToTop()
+
+    def show_all_apps(self):
+        self.grouped=True
+        self.app_list.setCurrentRow(-1)
+        self.update_catalog_heading()
+        self.filter_table()
+
+    def toggle_visible(self,checked):
+        self.update_enabled(self.visible_practice_ids,checked)
 
     def focus_app_search(self):
         self.app_combo.setFocus()
@@ -660,8 +823,11 @@ class MainWindow(finder.SearchWindow):
         self.error.clear()
 
     def eventFilter(self, watched, event):
-        if self._group_dragging and event.type()==QEvent.KeyPress and event.key()==Qt.Key_Escape and not event.isAutoRepeat():
-            self._cancel_group_drag()
+        if self._group_dragging and event.type() in (QEvent.ShortcutOverride,QEvent.KeyPress) and event.key()==Qt.Key_Escape:
+            # Own Escape before the main window's clear-focus shortcut can consume it.
+            event.accept()
+            if event.type()==QEvent.KeyPress:
+                self._cancel_group_drag()
             return True
         if self._group_dragging and event.type() in (QEvent.MouseMove,QEvent.MouseButtonRelease):
             if event.type()==QEvent.MouseMove and event.buttons()&Qt.LeftButton:
@@ -670,11 +836,11 @@ class MainWindow(finder.SearchWindow):
             if event.type()==QEvent.MouseButtonRelease and event.button()==Qt.LeftButton:
                 self._finish_group_drag(event.globalPosition().toPoint())
                 return True
-        app_id=getattr(watched,"group_app_id",None)
-        if app_id and self._group_header_event(watched,event):
-            return True
+        if getattr(watched,"group_app_id",None) or (hasattr(self,"app_list") and watched is self.app_list.viewport()):
+            if self._group_header_event(watched,event):
+                return True
         if watched is getattr(self,"table_search",None):
-            if event.type()==QEvent.FocusIn and self.search_type.currentIndex()==1:
+            if event.type()==QEvent.FocusIn and self.search_action.isChecked():
                 self.observer.search_capture=(int(self.winId()),self.bridge.search_keys.emit)
             elif event.type()==QEvent.FocusOut:
                 self.observer.search_capture=None
@@ -709,27 +875,35 @@ class MainWindow(finder.SearchWindow):
         return super().eventFilter(watched,event)
 
     def resize_columns(self):
-        width=max(320,self.table.viewport().width())
+        width=self.table.viewport().width()
         self.refresh_header_labels()
-        self.table.setColumnHidden(3,width<800)
-        self.table.setColumnHidden(4,width<610)
-        keys=min(280,max(110,round(width*.23)))
-        category=round(width*.17) if width>=800 else 0
-        used=0 if width<610 else 64 if width<960 else 110
-        priority=84
-        favorite=68 if width<800 else 84
-        enabled=36 if width<610 else 52
-        button=32 if width<610 else 40
-        action=width-enabled-keys-category-used-priority-favorite-3*button
-        fixed=[enabled,keys,action,category,used,priority,favorite,button,button,button]
+        self.table.setColumnHidden(3,width<870)
+        self.table.setColumnHidden(4,width<750)
+        button=min(50,max(38,width//24))
+        wide=width>=1080
+        fixed=[60 if wide else 48,max(165,round(width*.22)),0,round(width*.12) if width>=870 else 0,
+               (132 if wide else 116 if width>=960 else 72) if width>=750 else 0,
+               98 if wide else 86,98 if wide else 88,button,button,button]
+        fixed[2]=max(145,width-sum(fixed))
         for col,size in enumerate(fixed):
             self.table.setColumnWidth(col,size)
-        self.empty.setGeometry(15,100,width-30,80)
+        self.table.header().position_check()
+        self.empty.setGeometry(8,54,max(1,width-16),60)
+        self.fit_catalog()
+
+    def fit_catalog(self):
+        if self.grouped:
+            self.table.setMaximumHeight(16777215)
+            return
+        height=self.table.header().height()+2+max(60,self.match_count*CATALOG_ROW_HEIGHT)
+        if self.table.header().length()>self.table.width()-2:
+            height+=self.table.horizontalScrollBar().sizeHint().height()
+        self.table.setMaximumHeight(height)
 
     def header_text(self,column):
         width=max(320,self.table.viewport().width())
         if column==4:
-            label="Used" if width<960 else "Times Used"
+            label="Used" if width<960 else "Times used"
         else:
             label=HEADER_TITLES.get(column,"")
         if column==self.sort_column and label:
@@ -748,7 +922,6 @@ class MainWindow(finder.SearchWindow):
             item.setToolTip(column,tip)
         header=self.table.header()
         if isinstance(header,CatalogHeader):
-            header.sorted_column=self.sort_column
             header.viewport().update()
 
     def sort_value(self,shortcut):
@@ -804,9 +977,12 @@ class MainWindow(finder.SearchWindow):
             for group,_arrow in self.table_groups.values():
                 if group.childCount()<2:
                     continue
+                hidden={row for row in (group.child(i) for i in range(group.childCount())) if row.isHidden()}
                 rows=group.takeChildren()
                 rows.sort(key=lambda row:self._row_sort_key(row,by_id),reverse=reverse)
                 group.addChildren(rows)
+                for row in hidden:
+                    row.setHidden(True)
             table.verticalScrollBar().setValue(scroll)
             for sid in selected:
                 row=self.rows.get(sid)
@@ -838,6 +1014,10 @@ class MainWindow(finder.SearchWindow):
             self.table.header().viewport().update()
             self._paint_group_drop_line()
         self.icons.pop(SYSTEM, None)
+        self.clear_keys.setIcon(icon("close"))
+        self.search_action.setIcon(icon("search"))
+        self.app_search_action.setIcon(icon("search"))
+        self.rebuild_sidebar()
         index = self.app_combo.findData(SYSTEM)
         if index >= 0:
             self.app_combo.setItemIcon(index, self.app_icon(SYSTEM))
@@ -862,12 +1042,13 @@ class MainWindow(finder.SearchWindow):
         self.observer.search_capture=None
         self.search_chord=()
         self.search_sequence=()
-        perform=self.search_type.currentIndex()==1
+        perform=self.search_action.isChecked()
         self.table_search.setReadOnly(perform)
+        self.clear_keys.setVisible(perform)
         self.table_search.clear()
         self.filter_table()
-        self.table_search.setPlaceholderText("Press a shortcut or type a sequence…" if perform else "Search by action…")
-        self.table_search.setToolTip("Esc searches for Escape and returns focus to the search type." if perform else "")
+        self.table_search.setPlaceholderText("Press a shortcut or type a sequence…" if perform else "Search "+self.app_title.full_text)
+        self.table_search.setToolTip("Press Esc to search for Escape. Click the magnifier to search by action." if perform else "")
         self.table_search.setFocus(Qt.OtherFocusReason)
         if perform and self.table_search.hasFocus():
             self.observer.search_capture=(int(self.winId()),self.bridge.search_keys.emit)
@@ -891,19 +1072,19 @@ class MainWindow(finder.SearchWindow):
         self.table_search.setText(label)
         self.filter_table()
         if keys==(27,):
-            self.search_type.setFocus(Qt.OtherFocusReason)
+            self.table_search.clearFocus()
 
     def filter_table(self):
         self.table.clearSelection()
         query=self.table_search.text().strip()
-        if self.search_type.currentIndex()==0 and query:
+        if not self.search_action.isChecked() and query:
             self.search_ids=[s.id for s in self.shortcuts]
             self.search_actions(query,(s.action for s in self.shortcuts),
                                 tuple(finder.search_label(s) for s in self.shortcuts))
             return
         self.cancel_search()
         matches=None
-        if self.search_type.currentIndex()==1 and (self.search_chord or self.search_sequence):
+        if self.search_action.isChecked() and (self.search_chord or self.search_sequence):
             prefix=(-1,*self.search_sequence)
             matches={s.id for s in self.shortcuts if s.keys==self.search_chord or
                      (self.search_sequence and s.keys[:len(prefix)]==prefix)}
@@ -913,10 +1094,20 @@ class MainWindow(finder.SearchWindow):
         self.apply_filter({self.search_ids[i] for i in indices})
 
     def apply_filter(self,matches):
-        searching=matches is not None
+        self.catalog_matches=matches
+        searching=matches is not None or self.tabs.checkedId()!=0
+        self.checked_ids=set()
+        self.visible_practice_ids=set()
         counts=dict.fromkeys(self.table_groups,0)
         for s in self.shortcuts:
-            match=matches is None or s.id in matches
+            in_scope=self.grouped or s.app_id==self.active_app
+            if in_scope and s.enabled and not s.reference_only:
+                self.checked_ids.add(s.id)
+            match=(in_scope and (matches is None or s.id in matches)
+                   and (self.tabs.checkedId()!=1 or s.enabled)
+                   and (self.tabs.checkedId()!=2 or s.favorite))
+            if match and not s.reference_only:
+                self.visible_practice_ids.add(s.id)
             if self.rows[s.id].isHidden()==match:
                 self.rows[s.id].setHidden(not match)
             if match:
@@ -924,13 +1115,23 @@ class MainWindow(finder.SearchWindow):
         for app_id,(group,arrow) in self.table_groups.items():
             count=counts[app_id]
             group.setHidden(not count)
-            expanded=searching or app_id not in self.collapsed
+            expanded=not self.grouped or searching or app_id not in self.collapsed
             if expanded!=group.isExpanded():
                 group.setExpanded(expanded)
                 set_icon(arrow, "down" if expanded else "right", size=22)
             name, counter = self.group_names[app_id]
             name.setText(self.apps[app_id].name)
             counter.setText(f" ({count})")
+        total=len(self.checked_ids)
+        self.selection_count.setText(f"{total} shortcut{'s' if total!=1 else ''} selected")
+        self.clear_button.setEnabled(bool(total))
+        self.clear_button.setToolTip("Disable practice for all checked shortcuts in "+self.app_title.full_text)
+        check=self.table.header().check
+        check.setEnabled(bool(self.visible_practice_ids))
+        check.setChecked(bool(self.visible_practice_ids) and self.visible_practice_ids<=self.checked_ids)
+        self.match_count=sum(counts.values())
+        self.fit_catalog()
+        self.table.viewport().update()
         self.empty.setText("No matching shortcuts." if searching else "Click Add Shortcut to create your first shortcut.")
         self.empty.setVisible(not any(counts.values()))
         self.control_timer.start()
@@ -946,7 +1147,7 @@ class MainWindow(finder.SearchWindow):
             if row is None or table.itemAbove(row) is None:
                 break
             row=table.itemAbove(row)
-        bottom=table.viewport().height()+2*38
+        bottom=table.viewport().height()+2*CATALOG_ROW_HEIGHT
         while row is not None and table.visualItemRect(row).top()<bottom:
             if row.parent() is not None:
                 visible.append(row.data(0,Qt.UserRole))
@@ -961,6 +1162,10 @@ class MainWindow(finder.SearchWindow):
         self.mounted=set(visible)
 
     def refresh_table(self,previous=None):
+        if self._group_press or self._pending_group_order:
+            self._cancel_group_drag()
+        # Release the view root before a reload can remove its application.
+        self.table.setRootIndex(QModelIndex())
         self.shortcut_index={s.id:i for i,s in enumerate(self.shortcuts)}
         grouped={}
         for s in self.shortcuts:
@@ -998,11 +1203,11 @@ class MainWindow(finder.SearchWindow):
                 row=QTreeWidgetItem()
                 row.setData(0,Qt.UserRole,s.id)
                 for column in range(self.table.columnCount()):
-                    row.setSizeHint(column,QSize(1,38))
+                    row.setSizeHint(column,QSize(1,CATALOG_ROW_HEIGHT))
                 row.setText(2,f"{s.action}  · muted" if s.muted else s.action)
                 row.setToolTip(2,f"{s.action}\n{s.category}")
                 row.setText(4,f"{s.uses:,}")
-                row.setTextAlignment(4,Qt.AlignLeft|Qt.AlignVCenter)
+                row.setTextAlignment(4,Qt.AlignRight|Qt.AlignVCenter)
                 row.setText(3,s.category)
                 row.setToolTip(3,s.category)
                 row.setToolTip(1,finder.key_text(s.display_keys).replace("<","&lt;"))
@@ -1010,9 +1215,10 @@ class MainWindow(finder.SearchWindow):
                 self.rows[s.id]=row
             if additions:
                 group.addChildren(additions)
-        self.filter_table()
-        self.apply_column_sort(sync=False)
         self.place_groups(order)
+        self.rebuild_sidebar()
+        self.apply_column_sort(sync=False)
+        self.filter_table()
         self.resize_columns()
         self.sync_row_controls()
 
@@ -1066,44 +1272,58 @@ class MainWindow(finder.SearchWindow):
                     bottom=max(bottom,self.table.visualItemRect(child).bottom())
         return rect.top(),bottom
 
-    def _group_drop_index(self,global_pos):
-        y=self.table.viewport().mapFromGlobal(global_pos).y()
-        visible=[index for index in range(self.table.topLevelItemCount())
-                 if not self.table.topLevelItem(index).isHidden()]
-        if not visible:
-            return 0
-        for index in visible:
-            top,bottom=self._group_block(self.table.topLevelItem(index))
-            if y<(top+bottom)/2:
+    def _group_drop_index(self,global_pos,blocks):
+        y=self._drag_view.viewport().mapFromGlobal(global_pos).y()
+        for _,index,top,height in blocks:
+            if y<top+height/2:
                 return index
-        return visible[-1]+1
+        return blocks[-1][1]+1 if blocks else 0
 
     def _group_header_event(self,header,event):
-        if self._group_dragging:
+        if self._group_dragging or self._pending_group_order:
             return False
+        sidebar=header is self.app_list.viewport()
         if event.type()==QEvent.MouseButtonPress and event.button()==Qt.LeftButton:
-            self._group_press=(header,event.globalPosition().toPoint())
+            if sidebar:
+                item=self.app_list.itemAt(event.position().toPoint())
+                if item is None:
+                    return False
+                app_id=item.data(Qt.UserRole)
+            else:
+                app_id=header.group_app_id
+            self._group_press=(header,event.globalPosition().toPoint(),app_id)
+            # Delay selection until release so dragging never changes the open catalog.
+            return sidebar
+        if not self._group_press:
             return False
-        if event.type()==QEvent.MouseMove and (event.buttons()&Qt.LeftButton) and self._group_press:
-            pressed,origin=self._group_press
-            if pressed is not header:
-                return False
-            if (event.globalPosition().toPoint()-origin).manhattanLength()<QApplication.startDragDistance():
-                return False
-            self._group_dragging=header.group_app_id
+        pressed,origin,app_id=self._group_press
+        if pressed is not header:
+            return False
+        if event.type()==QEvent.MouseMove and event.buttons()&Qt.LeftButton:
+            pos=event.globalPosition().toPoint()
+            if (pos-origin).manhattanLength()<QApplication.startDragDistance():
+                return sidebar
+            self._drag_view=self.app_list if sidebar else self.table
+            self._group_dragging=app_id
             QApplication.instance().installEventFilter(self)
             QApplication.setOverrideCursor(Qt.ClosedHandCursor)
-            self._begin_group_drag_visuals(event.globalPosition().toPoint())
-            self._move_group_drag(event.globalPosition().toPoint())
+            self._begin_group_drag_visuals(origin)
+            self._move_group_drag(pos)
             return True
         if event.type()==QEvent.MouseButtonRelease and event.button()==Qt.LeftButton:
             self._group_press=None
+            if sidebar:
+                item=self.app_list.itemAt(event.position().toPoint())
+                if item and item.data(Qt.UserRole)==app_id:
+                    self.app_list.setCurrentItem(item)
+                return True
         return False
 
     def _move_group_drag(self,global_pos):
-        viewport=self.table.viewport()
+        self._drag_pointer=global_pos
+        viewport=self._drag_view.viewport()
         y=viewport.mapFromGlobal(global_pos).y()
-        bar=self.table.verticalScrollBar()
+        bar=self._drag_view.verticalScrollBar()
         before=bar.value()
         if y<28:
             bar.setValue(bar.value()-28)
@@ -1114,6 +1334,14 @@ class MainWindow(finder.SearchWindow):
         self._update_group_drag_visuals(global_pos)
 
     def _visible_group_blocks(self):
+        if self._drag_view is self.app_list:
+            blocks=[]
+            for index in range(self.app_list.count()):
+                item=self.app_list.item(index)
+                if not item.isHidden():
+                    rect=self.app_list.visualItemRect(item)
+                    blocks.append((item.data(Qt.UserRole),index,rect.top(),rect.height()))
+            return blocks
         groups={group:app_id for app_id,(group,_) in self.table_groups.items()}
         blocks=[]
         for index in range(self.table.topLevelItemCount()):
@@ -1124,25 +1352,35 @@ class MainWindow(finder.SearchWindow):
             blocks.append((groups[item], index, top, max(1, bottom-top+1)))
         return blocks
 
+    def _group_snapshots(self,blocks):
+        viewport=self.table.viewport()
+        header=self.table.itemWidget(self.table_groups[self._group_dragging][0],0)
+        if header is not None:
+            saved_style=header.styleSheet()
+            header.setStyleSheet(f"QFrame#groupHeader {{background:{color('surface').name()}; border:none; border-radius:0;}}")
+            header.repaint()
+        try:
+            return {app_id:viewport.grab(QRect(0,top,viewport.width(),height))
+                    for app_id,_,top,height in blocks}
+        finally:
+            if header is not None:
+                header.setStyleSheet(saved_style)
+                header.repaint()
+
     def _begin_group_drag_visuals(self,global_pos):
         blocks=self._visible_group_blocks()
         dragged=next((block for block in blocks if block[0]==self._group_dragging), None)
         if dragged is None:
             return
-        viewport=self.table.viewport()
-        self._drag_pixmaps={}
-        dragged_header=self.table.itemWidget(self.table_groups[self._group_dragging][0], 0)
-        saved_style=dragged_header.styleSheet() if dragged_header is not None else ""
-        if dragged_header is not None:
-            # The lifted row keeps its icon and name, on the empty table color, with no border.
-            dragged_header.setStyleSheet(
-                f"QFrame#groupHeader {{background:{color('surface').name()}; border:none; border-radius:0;}}")
-            dragged_header.repaint()
-        for app_id,_index,top,height in blocks:
-            self._drag_pixmaps[app_id]=viewport.grab(QRect(0, top, viewport.width(), height))
-        if dragged_header is not None:
-            dragged_header.setStyleSheet(saved_style)
-            dragged_header.repaint()
+        viewport=self._drag_view.viewport()
+        if self._drag_view is self.app_list:
+            delegate=self.app_list.itemDelegate()
+            self._drag_pixmaps={
+                app_id:delegate.drag_snapshot(self.app_list.item(index),height,app_id==self._group_dragging)
+                for app_id,index,_,height in blocks
+            }
+        else:
+            self._drag_pixmaps=self._group_snapshots(blocks)
         self._drag_app_id=self._group_dragging
         self._drag_grab_y=viewport.mapFromGlobal(global_pos).y()-dragged[2]
         self._drag_base_top=blocks[0][2]
@@ -1152,7 +1390,7 @@ class MainWindow(finder.SearchWindow):
         self._drag_gap_to=self._drag_gap_from
         self._drag_progress=1.0
         self._drag_slot=None
-        overlay=GroupDragOverlay(viewport)
+        overlay=GroupDragOverlay(viewport,"window_mid" if self._drag_view is self.app_list else "surface")
         overlay.setGeometry(viewport.rect())
         overlay.show()
         overlay.raise_()
@@ -1177,22 +1415,17 @@ class MainWindow(finder.SearchWindow):
         gy,gh=self._drag_gap_to
         self._drag_gap_to=(gy+delta, gh)
 
-    def _drag_landing_order(self,raw_index):
-        order=self.current_group_order()
+    def _drag_landing_order(self,global_pos,blocks):
+        """Move visible apps only. Hidden apps retain their saved positions."""
         app_id=self._group_dragging
+        order=[key for key,_,_,_ in blocks]
         if app_id not in order:
-            return order, None
-        origin=order.index(app_id)
-        index=raw_index
-        if index>origin:
-            index-=1
-        index=max(0, min(index, len(order)-1))
-        if index==origin:
-            return order, origin
-        moved=list(order)
-        moved.pop(origin)
-        moved.insert(index, app_id)
-        return moved, index
+            return order,None
+        raw=self._group_drop_index(global_pos,blocks)
+        slot=sum(index<raw and key!=app_id for key,index,_,_ in blocks)
+        order.remove(app_id)
+        order.insert(slot,app_id)
+        return order,slot
 
     def _layout_drag_targets(self,blocks,landing):
         """Stack the other applications around a gap where the dragged one will land."""
@@ -1226,8 +1459,7 @@ class MainWindow(finder.SearchWindow):
         blocks=self._visible_group_blocks()
         if not blocks:
             return
-        raw=self._group_drop_index(global_pos)
-        landing,slot=self._drag_landing_order(raw)
+        landing,slot=self._drag_landing_order(global_pos,blocks)
         targets,homes,gap_y,gap_h=self._layout_drag_targets(blocks, landing)
         if slot!=self._drag_slot:
             shown=self._shown_drag_ys(homes)
@@ -1264,13 +1496,13 @@ class MainWindow(finder.SearchWindow):
     def _on_drag_anim(self,value):
         self._drag_progress=float(value)
         if self._drag_overlay is not None:
-            self._paint_drag_frame(QCursor.pos(), self._visible_group_blocks())
+            self._paint_drag_frame(self._drag_pointer, self._visible_group_blocks())
 
     def _paint_drag_frame(self,global_pos,blocks):
         overlay=self._drag_overlay
         if overlay is None:
             return
-        viewport=self.table.viewport()
+        viewport=self._drag_view.viewport()
         overlay.setGeometry(viewport.rect())
         progress=self._drag_progress
         rows=[]
@@ -1297,22 +1529,15 @@ class MainWindow(finder.SearchWindow):
         overlay.update()
 
     def _finish_group_drag(self,global_pos):
-        app_id=self._group_dragging
+        blocks=self._visible_group_blocks()
+        landing,slot=self._drag_landing_order(global_pos,blocks)
         self._end_group_drag()
-        if app_id not in self.table_groups:
+        if slot is None or landing==[key for key,_,_,_ in blocks]:
             self._clear_group_drag_visuals()
             return
         order=self.current_group_order()
-        origin=order.index(app_id)
-        index=self._group_drop_index(global_pos)
-        if index>origin:
-            index-=1
-        index=max(0,min(index,len(order)-1))
-        if index==origin:
-            self._clear_group_drag_visuals()
-            return
-        order.pop(origin)
-        order.insert(index,app_id)
+        for key,(_,index,_,_) in zip(landing,blocks):
+            order[index]=key
         # Reparenting the header that received this mouse release crashes Qt.
         self._pending_group_order=order
         QTimer.singleShot(0,self._commit_group_order)
@@ -1323,9 +1548,17 @@ class MainWindow(finder.SearchWindow):
         if not order:
             self._clear_group_drag_visuals()
             return
-        self.app_order=list(order)
-        self.store.save_app_order(self.app_order)
-        self.place_groups(self.app_order)
+        try:
+            self.store.save_app_order(order)
+        except sqlite3.Error as error:
+            self._clear_group_drag_visuals()
+            self.show_warning(f"Could not save application order: {error}")
+            return
+        self.app_order=order
+        scroll=self.app_list.verticalScrollBar().value()
+        self.place_groups(order)
+        self.rebuild_sidebar()
+        self.app_list.verticalScrollBar().setValue(scroll)
         self._clear_group_drag_visuals()
 
     def _end_group_drag(self):
@@ -1348,6 +1581,8 @@ class MainWindow(finder.SearchWindow):
             self._drag_anim.stop()
         overlay=self._drag_overlay
         self._drag_overlay=None
+        self._drag_view=None
+        self._drag_pointer=None
         self._drag_pixmaps={}
         self._drag_slot=None
         self._drag_base_top=None
@@ -1419,9 +1654,9 @@ class MainWindow(finder.SearchWindow):
                 if item.data(0,Qt.UserRole) and item.parent().isExpanded()}
 
     def selection_changed(self):
-        count=len(self.selected_ids())
-        self.selection_count.setText(f"{count} selected")
-        self.bulk_bar.setVisible(count>1)
+        selected=bool(self.selected_ids())
+        for action in self.table.actions():
+            action.setEnabled(selected)
 
     def set_selected_enabled(self,enabled):
         self.update_enabled(self.selected_ids(),enabled)
@@ -1519,6 +1754,8 @@ class MainWindow(finder.SearchWindow):
         self.show_editor("Edit Shortcut")
 
     def add_shortcut(self):
+        if not self.grouped:
+            self.app_combo.setCurrentIndex(self.app_combo.findData(self.active_app))
         self.stop_capture()
         self.editing_id=None
         self.original_reference=None
@@ -1627,6 +1864,7 @@ class MainWindow(finder.SearchWindow):
             self.error.setText(f"Could not save: {error}"); return
         self.dismiss_reminder()
         self.editor.accept()
+        self.active_app=shortcut.app_id
         self.collapsed.discard(shortcut.app_id)
         self.reload()
         self.table.setCurrentItem(self.rows[shortcut.id])
@@ -1684,7 +1922,7 @@ class MainWindow(finder.SearchWindow):
             picker.blockSignals(True)
             picker.setCurrentText(str(previous.priority))
             picker.blockSignals(False)
-            self.status.setText(f"Could not save priority: {error}")
+            self.show_warning(f"Could not save priority: {error}")
             return
         self.shortcuts[index]=updated
         self.resort_sorted_column(5)
@@ -1701,9 +1939,10 @@ class MainWindow(finder.SearchWindow):
             checkbox.blockSignals(True)
             checkbox.setChecked(previous.favorite)
             checkbox.blockSignals(False)
-            self.status.setText(f"Could not save favorite: {error}")
+            self.show_warning(f"Could not save favorite: {error}")
             return
         self.shortcuts[index]=updated
+        self.apply_filter(self.catalog_matches)
         self.resort_sorted_column(6)
         self.status.setText(f"{'Added to' if checked else 'Removed from'} favorites · {updated.action}")
         favorites_only=self.training_favorites_only if self.training_app else self.trainer.favorites_only
@@ -1729,7 +1968,8 @@ class MainWindow(finder.SearchWindow):
                 check.blockSignals(True)
                 check.setChecked(self.shortcuts[self.shortcut_index[sid]].enabled)
                 check.blockSignals(False)
-            self.status.setText(f"Could not save practice: {error}")
+            self.apply_filter(self.catalog_matches)
+            self.show_warning(f"Could not save practice: {error}")
             return
         for sid in ids & self.mounted:
             check=self.table.itemWidget(self.rows[sid],0).findChild(QCheckBox)
@@ -1737,6 +1977,7 @@ class MainWindow(finder.SearchWindow):
             check.setChecked(enabled)
             check.blockSignals(False)
         self.shortcuts=self.store.shortcuts(include_references=True); self.observer.configure(self.shortcuts,self.apps)
+        self.apply_filter(self.catalog_matches)
         if not enabled and self.trainer.pending and self.trainer.pending.shortcut.id in ids:
             self.dismiss_reminder()
         noun="shortcut" if len(ids)==1 else "shortcuts"
@@ -1780,6 +2021,7 @@ class MainWindow(finder.SearchWindow):
         current=self.app_combo.currentData()
         if new_ids:
             remapped=self.store.merge_discovered_apps(apps)
+            self.active_app=remapped.get(self.active_app,self.active_app)
             self.app_order=self.store.app_order()
             self.collapsed={remapped.get(x,x) for x in self.collapsed}
             if self.training_app:
@@ -1855,7 +2097,7 @@ class MainWindow(finder.SearchWindow):
             QMessageBox.warning(self,"Import failed",f"No shortcuts imported. {error}")
             return
         if added:
-            self.undo_button.show()
+            self.undo_button.setVisible(True)
             self.apps={a.id:a for a in self.store.applications()}
             self.refresh_apps()
             self.collapsed.difference_update(selected)
@@ -1951,7 +2193,7 @@ class MainWindow(finder.SearchWindow):
             self.apps={a.id:a for a in self.store.applications()}
             self.refresh_apps()
         if batch is not None:
-            self.undo_button.show()
+            self.undo_button.setVisible(True)
         self.collapsed.difference_update(s.app_id for s in ready if s.id in imported)
         self.reload()
         saved=[s for s in ready if s.id in imported]
@@ -2423,7 +2665,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         self.observer.training=False
         self.trainer.configure(self.practice_settings)
         self.reminder.skip_button.hide()
-        self.train_button.setText("Train")
+        self.train_button.setText("Train now")
         self.status.setText(f"Training ended · {score} successful shortcuts")
         QMessageBox.information(self,"Training complete",f"{reason}\n\n{app_name}: {score} successful shortcut{'s' if score != 1 else ''}.")
 
@@ -2491,12 +2733,26 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         self.cancel_prompt()
 
     def monitor_error(self,message):
-        self.status.setText(message)
+        self.show_warning(message)
         self.error.setText(message)
+
+    def update_tray_tip(self):
+        self.tray.setToolTip("Click Less · "+(self.status.text() or "shortcut practice"))
+
+    def show_warning(self,message):
+        self.status.setText(message)
+        warning=QMessageBox(QMessageBox.Warning,"Click Less","",QMessageBox.Ok,self)
+        warning.setTextFormat(Qt.PlainText)
+        warning.setText(message)
+        warning.setAttribute(Qt.WA_DeleteOnClose)
+        warning.open()
 
     def setup_tray(self):
         self.tray=QSystemTrayIcon(self.windowIcon(),self)
-        self.tray.setToolTip("Click Less · shortcut practice")
+        # Keep the latest result available on the tray icon without a footer line.
+        self.status=QAction(self)
+        self.status.changed.connect(self.update_tray_tip)
+        self.update_tray_tip()
         menu=QMenu(self)
         menu.addAction("Open Click Less",self.restore)
         self.pause_action=QAction("Begin automatic practice",self)
@@ -2515,7 +2771,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         if running and not self.practice_running and not self.choose_practice_apps():
             return
         self.practice_running=running
-        self.begin_button.setText("End" if running else "Begin")
+        self.begin_button.setText("Stop passive" if running else "Passive training")
         self.begin_button.setToolTip(("End" if running else "Begin")+" automatic practice (Ctrl+B)")
         self.pause_action.setText(("End" if running else "Begin")+" automatic practice")
         if not self.training_app:
@@ -2523,7 +2779,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             self.trainer.paused=False
             self.trainer.configure(self.practice_settings)
         scope=" · Favorites only" if self.trainer.favorites_only else ""
-        self.status.setText(f"Automatic practice running{scope}" if running else "Automatic practice stopped · press Begin to start")
+        self.status.setText(f"Automatic practice running{scope}" if running else "")
 
     def customize(self):
         dialog=QDialog(self)

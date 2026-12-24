@@ -57,6 +57,10 @@ _ROLES = {
     "key":              ("#1c2125", "#f0f4fa", "#10291d", "#2e2443", "#21262d"),
     "key_bottom":       ("#101416", "#dce5f3", "#091b12", "#211a33", "#161b22"),
     "key_border":       ("#777f85", "#75849c", "#57876d", "#927ab3", "#6e7681"),
+    "white": ("#ffffff",)*5,
+    "favorite": ("#ffbf33","#e9a200","#ffbf33","#ffbf33","#ffbf33"),
+    "passive": ("#00863d",)*5,
+    "passive_hover": ("#006d35",)*5,
     "focus":            ("#006bff", "#093b8e", "#7bffc1", "#e3c8ff", "#58a6ff"),
 }
 

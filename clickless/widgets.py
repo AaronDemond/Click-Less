@@ -3,11 +3,17 @@ from PySide6.QtCore import Qt, QRectF, QSize, Signal, QSignalBlocker, QObject
 from PySide6.QtGui import QIcon, QPainter, QPen, QPixmap, QLinearGradient, QFont
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-                              QStyledItemDelegate, QStyle, QFrame, QComboBox, QCheckBox)
+                              QStyledItemDelegate, QStyleOptionViewItem, QStyle, QFrame, QComboBox, QCheckBox)
 from .windows import key_labels
 from .theme import PALETTES, color, stylesheet
 
 PATHS = {
+    "help": '<circle cx="14" cy="14" r="11.5"/><path d="M10.4 10a3.7 3.7 0 1 1 5.6 3.2c-1.6 1-2 1.6-2 3.1M14 20v.25"/>',
+    "settings": ('<circle cx="14" cy="14" r="4.2"/>'
+                 '<path d="M12 2h4l.7 3 2.1.9 2.6-1.6 2.8 2.8-1.6 2.6.9 2.1 2.5.6v3.2l-2.5.6-.9 2.1 1.6 2.6-2.8 2.8-2.6-1.6-2.1.9-.7 3h-4l-.7-3-2.1-.9-2.6 1.6-2.8-2.8 1.6-2.6-.9-2.1-2.5-.6v-3.2l2.5-.6.9-2.1-1.6-2.6 2.8-2.8 2.6 1.6 2.1-.9Z"/>'),
+    "play": '<path fill="currentColor" d="M6 3v22l18-11Z"/>',
+    "import": '<path d="M14 2v17m-6-6 6 6 6-6M3 15v10h22V15"/>',
+    "export": '<path d="M14 19V2m-6 6 6-6 6 6M3 13v12h22V13"/>',
     "monitor": '<rect x="3" y="4" width="22" height="15" rx="1"/><path d="M10 24h8M14 19v5"/>',
     "chart": '<path d="M4 4v20h21M8 17l5-6 4 3 7-9"/>',
     "pencil": '<path d="m5 19-1 5 5-1L24 8l-4-4L5 19Zm12-12 4 4M5 19l4 4"/>',
@@ -165,13 +171,13 @@ class KeyCaps(QWidget):
             painter.setPen(color("accent" if self.recording else "muted"))
             painter.drawText(self.rect(),Qt.AlignCenter,"Press keys…" if self.recording else "Click to record shortcut")
             return
-        font = QFont("Segoe UI"); font.setPixelSize(15 if self.capture else 14)
+        font = QFont("Segoe UI"); font.setPixelSize(15); font.setWeight(QFont.DemiBold)
         painter.setFont(font)
         labels = key_labels(self.keys)
         sequence = self.keys and self.keys[0] == -1
         widths = [max(34,painter.fontMetrics().horizontalAdvance(label)+18) for label in labels]
         total = sum(widths)+(12 if sequence else 24)*(len(widths)-1)
-        scale = min(1,(self.width()-12)/max(1,total))
+        scale = min(1.15 if self.height()>=50 and not self.capture else 1,(self.width()-12)/max(1,total))
         painter.translate(self.width()/2 if self.capture else 4,self.height()/2)
         painter.scale(scale,scale)
         x = -total/2 if self.capture else 0
@@ -179,7 +185,7 @@ class KeyCaps(QWidget):
             gradient = QLinearGradient(0,-15,0,15)
             gradient.setColorAt(0,color("key_top")); gradient.setColorAt(.35,color("key")); gradient.setColorAt(1,color("key_bottom"))
             painter.setBrush(gradient); painter.setPen(QPen(color("key_border"),1))
-            painter.drawRoundedRect(QRectF(x,-15,width,30),6,6)
+            painter.drawRect(QRectF(x,-14,width,28))
             painter.setPen(color("text")); painter.drawText(QRectF(x,-16,width,30),Qt.AlignCenter,label)
             x += width
             if i < len(labels)-1:
@@ -187,6 +193,23 @@ class KeyCaps(QWidget):
                     x += 12
                 else:
                     painter.drawText(QRectF(x,-16,24,30),Qt.AlignCenter,"+"); x +=24
+
+
+class FavoriteBox(QCheckBox):
+    def paintEvent(self,event):
+        painter=QPainter(self)
+        font=QFont("Segoe UI Symbol")
+        font.setPixelSize(35)
+        painter.setFont(font)
+        role="favorite" if self.isChecked() else "text"
+        painter.setPen(color(role if self.isEnabled() else "disabled"))
+        painter.drawText(self.rect(),Qt.AlignCenter,"★" if self.isChecked() else "☆")
+        if self.hasFocus():
+            painter.setPen(color("focus"))
+            painter.drawRect(self.rect().adjusted(0,0,-1,-1))
+
+    def hitButton(self,pos):
+        return self.rect().contains(pos)
 
 
 class ShortcutDelegate(QStyledItemDelegate):
@@ -198,6 +221,14 @@ class ShortcutDelegate(QStyledItemDelegate):
         super().__init__(window.table)
         self.window=window
         self.available={column:[] for column in self.columns}
+
+    def paint(self,painter,option,index):
+        sid=index.siblingAtColumn(0).data(Qt.UserRole)
+        if sid in getattr(self.window,"checked_ids",()):
+            painter.fillRect(option.rect,color("selection"))
+        if index.column()==2:
+            option.font.setWeight(QFont.Bold)
+        super().paint(painter,option,index)
 
     def createEditor(self,parent,option,index):
         column=index.column()
@@ -217,7 +248,9 @@ class ShortcutDelegate(QStyledItemDelegate):
                 layout=QHBoxLayout(widget)
                 layout.setContentsMargins(0,0,0,0)
                 layout.setAlignment(Qt.AlignCenter)
-                check=QCheckBox()
+                check=QCheckBox() if column==0 else FavoriteBox()
+                if column==6:
+                    check.setFixedSize(36,36)
                 layout.addWidget(check)
                 callback=self.window.toggle_enabled if column==0 else self.window.update_favorite
                 check.toggled.connect(lambda checked:callback(widget.sid,checked))
@@ -229,8 +262,9 @@ class ShortcutDelegate(QStyledItemDelegate):
                 widget.setParent(parent)
                 widget.currentIndexChanged.connect(lambda value:self.window.update_priority(widget.sid,value+1))
             else:
-                widget=icon_button(self.actions[column][0],"",size=23 if column==8 else 22)
-                widget.setMinimumWidth(0)
+                widget=icon_button(self.actions[column][0],"",size=27)
+                widget.setMaximumSize(16777215,16777215)
+                widget.setMinimumSize(0,0)
                 widget.setParent(parent)
                 callback={9:self.window.open_usage, 7:self.window.open_editor, 8:self.window.delete}[column]
                 widget.clicked.connect(lambda:callback(widget.sid))
@@ -282,32 +316,51 @@ class ShortcutDelegate(QStyledItemDelegate):
 
 
 class AppDelegate(QStyledItemDelegate):
+    def drag_snapshot(self,item,height,lifted):
+        """Render the same delegate even for rows scrolled outside the viewport."""
+        view=self.parent()
+        viewport=view.viewport()
+        ratio=viewport.devicePixelRatioF()
+        pixmap=QPixmap(round(viewport.width()*ratio),round(height*ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(color("surface" if lifted else "window_mid"))
+        option=QStyleOptionViewItem()
+        option.initFrom(view)
+        option.font=view.font()
+        option.rect=viewport.rect()
+        option.rect.setHeight(height)
+        option.state=QStyle.State_Selected if item.isSelected() and not lifted else QStyle.State_None
+        with QPainter(pixmap) as painter:
+            self.paint(painter,option,view.indexFromItem(item))
+        return pixmap
+
     def paint(self,painter,option,index):
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         rect = option.rect.adjusted(0,1,-3,-1)
         if option.state & QStyle.State_Selected:
-            gradient = QLinearGradient(rect.topLeft(),rect.topRight())
-            gradient.setColorAt(0,color("menu_selection")); gradient.setColorAt(1,color("selection"))
-            painter.setBrush(gradient); painter.setPen(QPen(color("accent"),1))
-            painter.drawRoundedRect(rect.adjusted(1,1,-1,-1),7,7)
+            painter.fillRect(rect,color("selection"))
+            painter.fillRect(rect.left(),rect.top(),5,rect.height(),color("primary"))
         elif option.state & QStyle.State_MouseOver:
             painter.fillRect(rect,color("row_hover"))
         app_icon = index.data(Qt.DecorationRole)
+        compact=rect.width()<160
         if app_icon:
-            app_icon.paint(painter,rect.x()+14,rect.y()+5,30,30)
+            size=20 if compact else 34
+            app_icon.paint(painter,rect.x()+(7 if compact else 24),rect.center().y()-size//2,size,size)
         painter.setFont(option.font)
         painter.setPen(color("text"))
         name = index.data(Qt.DisplayRole)
         count = str(index.data(Qt.UserRole+1) or 0)
-        available = rect.width()-95
-        painter.drawText(rect.adjusted(64,0,-36,0),Qt.AlignVCenter,
+        left=31 if compact else 72
+        available = rect.width()-left-36
+        painter.drawText(rect.adjusted(left,0,-36,0),Qt.AlignVCenter,
                          painter.fontMetrics().elidedText(name,Qt.ElideRight,available))
         painter.setPen(color("muted"))
         painter.drawText(rect.adjusted(0,0,-12,0),Qt.AlignRight|Qt.AlignVCenter,count)
         painter.restore()
     def sizeHint(self,option,index):
-        return QSize(0,40)
+        return QSize(0,50)
 
 
 STYLE_TEMPLATE = '''
@@ -382,4 +435,43 @@ QDoubleSpinBox::down-arrow {{ image:url({_assets}/down$arrow_suffix.svg); width:
 QCheckBox::indicator:checked {{ image:url({_assets}/check$check_suffix.svg); }}
 """
 
+STYLE_TEMPLATE += '''
+QFrame#sidebar {background:$window_mid; border-right:1px solid $divider;}
+QFrame#catalog {background:$surface;}
+QFrame#sidebar QPushButton, QFrame#catalog QPushButton {
+    border-radius:0; background:transparent; border:none; padding:11px 16px; font-size:19px; font-weight:600;
+}
+QFrame#sidebar QPushButton:hover, QFrame#catalog QPushButton:hover {background:$hover;}
+QFrame#sidebar QPushButton:focus, QFrame#catalog QPushButton:focus {border:1px solid $focus;}
+QFrame#sidebar QLineEdit, QFrame#catalog QLineEdit {
+    background:$surface; border-radius:0; padding:7px 9px; font-size:19px;
+}
+QFrame#sidebar QPushButton#applications {text-align:left; padding-left:22px; font-weight:bold;}
+QListWidget#appList {background:transparent; border:none; font-size:19px; font-weight:500;}
+QLabel#appTitle {font-size:40px; font-weight:bold;}
+QFrame#catalog QPushButton#addShortcut {border:1px solid $border; padding:10px 24px;}
+QFrame#catalog QPushButton#catalogTab {border-bottom:5px solid transparent; padding:10px 18px;}
+QFrame#catalog QPushButton#catalogTab:checked {color:$primary; border-bottom-color:$primary; font-weight:bold;}
+QTreeWidget#catalogTable {border-radius:0; font-size:18px;}
+QFrame#catalog QPushButton#iconButton {padding:0; border-radius:0;}
+QTreeWidget#catalogTable PriorityPicker {border-radius:0; border:none; background:transparent; margin:5px; padding:0 12px; font-size:17px;}
+QTreeWidget#catalogTable PriorityPicker::drop-down {width:19px;}
+QTreeWidget#catalogTable PriorityPicker:hover, QTreeWidget#catalogTable PriorityPicker:focus {border:1px solid $accent;}
+QTreeWidget#catalogTable QCheckBox::indicator {width:21px;height:21px;border-radius:0;}
+QFrame#catalogFooter {border-top:1px solid $divider;}
+QLabel#selectionCount {font-weight:bold; font-size:19px;}
+QFrame#catalog QPushButton#clearSelection {color:$primary; text-decoration:underline; padding:2px 16px; border-left:1px solid $divider;}
+QFrame#catalog QPushButton#trainNow {background:$primary; color:$on_primary; padding:13px 35px;}
+QFrame#catalog QPushButton#trainNow:hover {background:$primary_hover;}
+QFrame#catalog QPushButton#passive {background:$passive; color:$white; padding:13px 29px;}
+QFrame#catalog QPushButton#passive:hover {background:$passive_hover;}
+QTreeWidget#catalogTable QCheckBox {spacing:0;}
+QFrame#catalog[compact="true"] QPushButton, QFrame#sidebar[compact="true"] QPushButton,
+QFrame#catalog[compact="true"] QPushButton#catalogTab, QFrame#catalog[compact="true"] QPushButton#addShortcut,
+QFrame#catalog[compact="true"] QPushButton#passive, QFrame#catalog[compact="true"] QPushButton#trainNow,
+QFrame#catalog[compact="true"] QPushButton#clearSelection {font-size:13px; padding:4px;}
+QFrame#sidebar[compact="true"] QListWidget, QFrame#sidebar[compact="true"] QLineEdit,
+QFrame#catalog[compact="true"] QLabel#selectionCount {font-size:13px;}
+QFrame#catalog[compact="true"] QLabel#appTitle {font-size:21px;}
+'''
 STYLE = stylesheet(STYLE_TEMPLATE, PALETTES["classic"])
