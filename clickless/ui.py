@@ -10,15 +10,17 @@ import threading
 import time
 import uuid
 
-from PySide6.QtCore import Qt, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent, QSaveFile, QIODevice
-from PySide6.QtGui import QAction, QCursor, QIcon, QShortcut, QKeySequence
+from PySide6.QtCore import (Qt, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
+                            QSaveFile, QIODevice, QEasingCurve, QVariantAnimation)
+from PySide6.QtGui import (QAction, QColor, QCursor, QFont, QIcon, QPainter, QPixmap,
+                           QShortcut, QKeySequence)
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QLineEdit, QListWidget, QListWidgetItem, QTreeWidget,
     QTreeWidgetItem, QHeaderView, QComboBox, QDoubleSpinBox, QCheckBox, QFileIconProvider,
     QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QSizeGrip, QAbstractItemView,
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
     QGridLayout, QScrollArea, QColorDialog)
-from .theme import Theme, DEFAULTS, SCHEMES, custom_colors, editable_colors, selected_scheme
+from .theme import Theme, DEFAULTS, SCHEMES, color, custom_colors, editable_colors, selected_scheme
 from .storage import (DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATEGORY,
                       REFERENCE_PREFIX, MAX_AUTO_SEQUENCE)
 from . import finder
@@ -29,6 +31,73 @@ from .markdown_import import TYPES, mode_for, preview, read_rows, resolve_destin
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
 from .widgets import STYLE_TEMPLATE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate
+
+
+# Logical columns whose header click reorders shortcut rows. Action columns stay put.
+SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
+HEADER_TITLES = {1: "Shortcut", 2: "Action", 3: "Category", 4: "Times Used", 5: "Priority", 6: "Favorite"}
+
+
+def _mix(base, accent, amount):
+    amount = min(1, max(0, amount))
+    return QColor(
+        round(base.red() * (1 - amount) + accent.red() * amount),
+        round(base.green() * (1 - amount) + accent.green() * amount),
+        round(base.blue() * (1 - amount) + accent.blue() * amount),
+    )
+
+
+class CatalogHeader(QHeaderView):
+    """Paints the active sort column in the accent color."""
+
+    def __init__(self):
+        super().__init__(Qt.Horizontal)
+        self.sorted_column = 2
+
+    def paintSection(self, painter, rect, logicalIndex):
+        if logicalIndex != self.sorted_column:
+            super().paintSection(painter, rect, logicalIndex)
+            return
+        painter.save()
+        accent = color("accent")
+        painter.fillRect(rect, _mix(color("surface"), accent, 0.22))
+        painter.fillRect(QRect(rect.left(), rect.bottom() - 2, rect.width(), 3), accent)
+        tree = self.parent()
+        text = ""
+        alignment = Qt.AlignLeft | Qt.AlignVCenter
+        if isinstance(tree, QTreeWidget) and tree.headerItem() is not None:
+            text = tree.headerItem().text(logicalIndex)
+            stored = tree.headerItem().textAlignment(logicalIndex)
+            if stored:
+                alignment = Qt.Alignment(stored) | Qt.AlignVCenter
+        font = QFont(self.font())
+        font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(font)
+        painter.setPen(accent)
+        painter.drawText(rect.adjusted(8, 0, -8, -2), alignment, text)
+        painter.restore()
+
+
+class GroupDragOverlay(QWidget):
+    """Paints the lifted application row and the gap opening between the others."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.rows=[]
+        self.ghost=None
+        self.ghost_rect=QRect()
+        self.gap_rect=QRect()
+
+    def paintEvent(self, event):
+        painter=QPainter(self)
+        painter.fillRect(self.rect(), color("surface"))
+        for pixmap, rect in self.rows:
+            if pixmap is not None and not pixmap.isNull():
+                painter.drawPixmap(rect.topLeft(), pixmap)
+        if self.ghost is not None and not self.ghost.isNull() and not self.ghost_rect.isNull():
+            painter.drawPixmap(self.ghost_rect.topLeft(), self.ghost)
+        painter.end()
 
 
 class Bridge(QObject):
@@ -242,6 +311,22 @@ class MainWindow(finder.SearchWindow):
         self.editing_id=None
         self.icons={}
         self.collapsed={s.app_id for s in self.shortcuts}
+        self.app_order=self.store.app_order()
+        self._group_press=None
+        self._group_dragging=None
+        self._pending_group_order=None
+        self._drag_overlay=None
+        self._drag_pixmaps={}
+        self._drag_anim=None
+        self._drag_slot=None
+        self._drag_progress=1.0
+        self._drag_from={}
+        self._drag_to={}
+        self._drag_gap_from=(0, 0)
+        self._drag_gap_to=(0, 0)
+        self._drag_grab_y=0
+        self._drag_base_top=None
+        self._drag_app_id=None
         self.rows={}
         self.provider=QFileIconProvider()
         self.trainer=Trainer()
@@ -383,12 +468,25 @@ class MainWindow(finder.SearchWindow):
         self.table=QTreeWidget(); self.table.setColumnCount(10)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setItemDelegate(ShortcutDelegate(self))
-        self.table.setHeaderLabels(["", "Shortcut  ↑", "Action", "Category", "Times Used", "Priority", "Favorite", "", "", ""])
+        # Action A–Z is the opening order. Groups stay in their existing app order.
+        self.sort_column=2
+        self.sort_order=Qt.AscendingOrder
+        self._sort_pending=False
+        header=CatalogHeader()
+        self.table.setHeader(header)
+        header.sorted_column=self.sort_column
+        self.table.setSortingEnabled(False)
+        self.table.setHeaderLabels(["", "Shortcut", "Action", "Category", "Times Used", "Priority", "Favorite", "", "", ""])
+        header.setSectionsClickable(True)
+        header.setSortIndicatorShown(False)
+        header.sectionClicked.connect(self.sort_by_header)
+        header.setMouseTracking(True)
+        header.installEventFilter(self)
         # Keep the edit and delete columns at their existing logical indices.
-        self.table.header().moveSection(9,7)
+        header.moveSection(9,7)
         self.table.headerItem().setTextAlignment(5,Qt.AlignCenter)
         self.table.headerItem().setTextAlignment(6,Qt.AlignCenter)
-        self.table.headerItem().setToolTip(6,"Mark shortcuts for favorites-only practice and training")
+        self.refresh_header_labels()
         self.table.setRootIsDecorated(False); self.table.setIndentation(0)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -403,6 +501,10 @@ class MainWindow(finder.SearchWindow):
         self.table.itemExpanded.connect(lambda _:self.control_timer.start())
         self.table.itemCollapsed.connect(lambda _:self.control_timer.start())
         self.table.viewport().installEventFilter(self)
+        self.group_drop_line=QFrame(self.table.viewport())
+        self.group_drop_line.setFrameShape(QFrame.NoFrame)
+        self.group_drop_line.hide()
+        self._paint_group_drop_line()
         self.table.header().setSectionResizeMode(QHeaderView.Fixed)
         self.table.header().setStretchLastSection(False)
         center.addWidget(self.table,1)
@@ -558,6 +660,19 @@ class MainWindow(finder.SearchWindow):
         self.error.clear()
 
     def eventFilter(self, watched, event):
+        if self._group_dragging and event.type()==QEvent.KeyPress and event.key()==Qt.Key_Escape and not event.isAutoRepeat():
+            self._cancel_group_drag()
+            return True
+        if self._group_dragging and event.type() in (QEvent.MouseMove,QEvent.MouseButtonRelease):
+            if event.type()==QEvent.MouseMove and event.buttons()&Qt.LeftButton:
+                self._move_group_drag(event.globalPosition().toPoint())
+                return True
+            if event.type()==QEvent.MouseButtonRelease and event.button()==Qt.LeftButton:
+                self._finish_group_drag(event.globalPosition().toPoint())
+                return True
+        app_id=getattr(watched,"group_app_id",None)
+        if app_id and self._group_header_event(watched,event):
+            return True
         if watched is getattr(self,"table_search",None):
             if event.type()==QEvent.FocusIn and self.search_type.currentIndex()==1:
                 self.observer.search_capture=(int(self.winId()),self.bridge.search_keys.emit)
@@ -585,11 +700,17 @@ class MainWindow(finder.SearchWindow):
         if hasattr(self,"table") and watched is self.table.viewport() and event.type()==QEvent.Resize:
             QTimer.singleShot(0,self.resize_columns)
             self.control_timer.start()
+        if hasattr(self,"table") and watched is self.table.header():
+            if event.type()==QEvent.MouseMove:
+                column=self.table.header().logicalIndexAt(event.position().toPoint())
+                watched.setCursor(Qt.PointingHandCursor if column in SORTABLE_COLUMNS else Qt.ArrowCursor)
+            elif event.type()==QEvent.Leave:
+                watched.unsetCursor()
         return super().eventFilter(watched,event)
 
     def resize_columns(self):
         width=max(320,self.table.viewport().width())
-        self.table.headerItem().setText(4,"Used" if width<960 else "Times Used")
+        self.refresh_header_labels()
         self.table.setColumnHidden(3,width<800)
         self.table.setColumnHidden(4,width<610)
         keys=min(280,max(110,round(width*.23)))
@@ -605,9 +726,117 @@ class MainWindow(finder.SearchWindow):
             self.table.setColumnWidth(col,size)
         self.empty.setGeometry(15,100,width-30,80)
 
+    def header_text(self,column):
+        width=max(320,self.table.viewport().width())
+        if column==4:
+            label="Used" if width<960 else "Times Used"
+        else:
+            label=HEADER_TITLES.get(column,"")
+        if column==self.sort_column and label:
+            label=f"{label}  {'↑' if self.sort_order==Qt.AscendingOrder else '↓'}"
+        return label
+
+    def refresh_header_labels(self):
+        item=self.table.headerItem()
+        direction="ascending" if self.sort_order==Qt.AscendingOrder else "descending"
+        for column,title in HEADER_TITLES.items():
+            item.setText(column,self.header_text(column))
+            tip=(f"Sorted {direction}. Click to reverse." if column==self.sort_column
+                 else f"Sort by {title}")
+            if column==6:
+                tip="Mark shortcuts for favorites-only practice and training. "+tip
+            item.setToolTip(column,tip)
+        header=self.table.header()
+        if isinstance(header,CatalogHeader):
+            header.sorted_column=self.sort_column
+            header.viewport().update()
+
+    def sort_value(self,shortcut):
+        column=self.sort_column
+        if column==1:
+            primary=finder.key_text(shortcut.display_keys).casefold()
+        elif column==2:
+            primary=shortcut.action.casefold()
+        elif column==3:
+            primary=shortcut.category.casefold()
+        elif column==4:
+            primary=shortcut.uses
+        elif column==5:
+            primary=shortcut.priority
+        else:
+            primary=bool(shortcut.favorite)
+        return (primary, shortcut.action.casefold(), shortcut.id)
+
+    def sort_by_header(self,column):
+        if column not in SORTABLE_COLUMNS:
+            return
+        if column==self.sort_column:
+            self.sort_order=Qt.DescendingOrder if self.sort_order==Qt.AscendingOrder else Qt.AscendingOrder
+        else:
+            self.sort_column=column
+            self.sort_order=Qt.AscendingOrder
+        self.apply_column_sort()
+
+    def _row_sort_key(self,row,by_id):
+        shortcut=by_id.get(row.data(0,Qt.UserRole))
+        if shortcut is None:
+            return ("", "", "")
+        return self.sort_value(shortcut)
+
+    def apply_column_sort(self, sync=True):
+        """Reorder existing shortcut rows inside each application group."""
+        by_id={s.id:s for s in self.shortcuts}
+        reverse=self.sort_order==Qt.DescendingOrder
+        table=self.table
+        selected={item.data(0,Qt.UserRole) for item in table.selectedItems() if item.data(0,Qt.UserRole)}
+        scroll=table.verticalScrollBar().value()
+        table.setUpdatesEnabled(False)
+        table.blockSignals(True)
+        try:
+            # Release visible editors before rows leave the tree, then mount them again.
+            for sid in list(self.mounted):
+                row=self.rows.get(sid)
+                if row is None:
+                    continue
+                for column in ShortcutDelegate.columns:
+                    table.closePersistentEditor(row,column)
+            self.mounted.clear()
+            for group,_arrow in self.table_groups.values():
+                if group.childCount()<2:
+                    continue
+                rows=group.takeChildren()
+                rows.sort(key=lambda row:self._row_sort_key(row,by_id),reverse=reverse)
+                group.addChildren(rows)
+            table.verticalScrollBar().setValue(scroll)
+            for sid in selected:
+                row=self.rows.get(sid)
+                if row is not None and not row.isHidden():
+                    row.setSelected(True)
+        finally:
+            table.blockSignals(False)
+            table.setUpdatesEnabled(True)
+        self.selection_changed()
+        self.refresh_header_labels()
+        if sync:
+            self.sync_row_controls()
+
+    def resort_sorted_column(self,column):
+        # The edited control is still inside its change signal. Reorder on the next turn.
+        if self.sort_column!=column or self._sort_pending:
+            return
+        self._sort_pending=True
+        QTimer.singleShot(0,self._finish_pending_sort)
+
+    def _finish_pending_sort(self):
+        self._sort_pending=False
+        self.apply_column_sort()
+
     def refresh_theme_icons(self):
         self.setWindowIcon(icon("bolt", "accent", 64))
         self.tray.setIcon(self.windowIcon())
+        if hasattr(self,"table"):
+            self.table.header().viewport().update()
+            self._paint_group_drop_line()
         self.icons.pop(SYSTEM, None)
         index = self.app_combo.findData(SYSTEM)
         if index >= 0:
@@ -754,9 +983,10 @@ class MainWindow(finder.SearchWindow):
                 group,_=self.table_groups.pop(app_id)
                 del self.group_names[app_id]
                 self.table.takeTopLevelItem(self.table.indexOfTopLevelItem(group))
-        for position,app_id in enumerate(sorted(grouped,key=lambda a:(a!=SYSTEM,self.apps[a].name.casefold()))):
+        order=self.ordered_app_ids(grouped)
+        for app_id in order:
             if app_id not in self.table_groups:
-                self.add_group(app_id,position)
+                self.add_group(app_id,self.table.topLevelItemCount())
             group,_=self.table_groups[app_id]
             additions=[]
             for index,s in enumerate(grouped[app_id]):
@@ -781,7 +1011,350 @@ class MainWindow(finder.SearchWindow):
             if additions:
                 group.addChildren(additions)
         self.filter_table()
+        self.apply_column_sort(sync=False)
+        self.place_groups(order)
         self.resize_columns()
+        self.sync_row_controls()
+
+    def ordered_app_ids(self,app_ids):
+        """Saved drag order first, then any new applications by name."""
+        present=set(app_ids)
+        saved=[app_id for app_id in self.app_order if app_id in present]
+        rest=sorted(present-set(saved),key=lambda app_id:(app_id!=SYSTEM,self.apps[app_id].name.casefold()))
+        return saved+rest
+
+    def current_group_order(self):
+        groups={group:app_id for app_id,(group,_) in self.table_groups.items()}
+        return [groups[self.table.topLevelItem(index)]
+                for index in range(self.table.topLevelItemCount())
+                if self.table.topLevelItem(index) in groups]
+
+    def place_groups(self,order):
+        """Move application groups without removing them or their shortcuts."""
+        order=[app_id for app_id in order if app_id in self.table_groups]
+        for app_id in self.current_group_order():
+            if app_id not in order:
+                order.append(app_id)
+        if self.current_group_order()==order:
+            self.table_groups={app_id:self.table_groups[app_id] for app_id in order}
+            return
+        table=self.table
+        table.setUpdatesEnabled(False)
+        try:
+            # sortChildren compares column text and leaves child rows in place.
+            for index,app_id in enumerate(order):
+                self.table_groups[app_id][0].setText(0,f"{index:04d}")
+            table.invisibleRootItem().sortChildren(0,Qt.AscendingOrder)
+            for app_id in order:
+                self.table_groups[app_id][0].setText(0,"")
+        finally:
+            table.setUpdatesEnabled(True)
+        self.table_groups={app_id:self.table_groups[app_id] for app_id in order}
+        self.sync_row_controls()
+
+    def _paint_group_drop_line(self):
+        if hasattr(self,"group_drop_line"):
+            self.group_drop_line.setStyleSheet(f"background:{color('accent').name()};border:none;")
+
+    def _group_block(self,item):
+        rect=self.table.visualItemRect(item)
+        bottom=rect.bottom()
+        if item.isExpanded():
+            for index in range(item.childCount()):
+                child=item.child(index)
+                if not child.isHidden():
+                    bottom=max(bottom,self.table.visualItemRect(child).bottom())
+        return rect.top(),bottom
+
+    def _group_drop_index(self,global_pos):
+        y=self.table.viewport().mapFromGlobal(global_pos).y()
+        visible=[index for index in range(self.table.topLevelItemCount())
+                 if not self.table.topLevelItem(index).isHidden()]
+        if not visible:
+            return 0
+        for index in visible:
+            top,bottom=self._group_block(self.table.topLevelItem(index))
+            if y<(top+bottom)/2:
+                return index
+        return visible[-1]+1
+
+    def _group_header_event(self,header,event):
+        if self._group_dragging:
+            return False
+        if event.type()==QEvent.MouseButtonPress and event.button()==Qt.LeftButton:
+            self._group_press=(header,event.globalPosition().toPoint())
+            return False
+        if event.type()==QEvent.MouseMove and (event.buttons()&Qt.LeftButton) and self._group_press:
+            pressed,origin=self._group_press
+            if pressed is not header:
+                return False
+            if (event.globalPosition().toPoint()-origin).manhattanLength()<QApplication.startDragDistance():
+                return False
+            self._group_dragging=header.group_app_id
+            QApplication.instance().installEventFilter(self)
+            QApplication.setOverrideCursor(Qt.ClosedHandCursor)
+            self._begin_group_drag_visuals(event.globalPosition().toPoint())
+            self._move_group_drag(event.globalPosition().toPoint())
+            return True
+        if event.type()==QEvent.MouseButtonRelease and event.button()==Qt.LeftButton:
+            self._group_press=None
+        return False
+
+    def _move_group_drag(self,global_pos):
+        viewport=self.table.viewport()
+        y=viewport.mapFromGlobal(global_pos).y()
+        bar=self.table.verticalScrollBar()
+        before=bar.value()
+        if y<28:
+            bar.setValue(bar.value()-28)
+        elif y>viewport.height()-28:
+            bar.setValue(bar.value()+28)
+        if bar.value()!=before:
+            self._shift_drag_visuals(before-bar.value())
+        self._update_group_drag_visuals(global_pos)
+
+    def _visible_group_blocks(self):
+        groups={group:app_id for app_id,(group,_) in self.table_groups.items()}
+        blocks=[]
+        for index in range(self.table.topLevelItemCount()):
+            item=self.table.topLevelItem(index)
+            if item.isHidden() or item not in groups:
+                continue
+            top,bottom=self._group_block(item)
+            blocks.append((groups[item], index, top, max(1, bottom-top+1)))
+        return blocks
+
+    def _begin_group_drag_visuals(self,global_pos):
+        blocks=self._visible_group_blocks()
+        dragged=next((block for block in blocks if block[0]==self._group_dragging), None)
+        if dragged is None:
+            return
+        viewport=self.table.viewport()
+        self._drag_pixmaps={}
+        dragged_header=self.table.itemWidget(self.table_groups[self._group_dragging][0], 0)
+        saved_style=dragged_header.styleSheet() if dragged_header is not None else ""
+        if dragged_header is not None:
+            # The lifted row keeps its icon and name, on the empty table color, with no border.
+            dragged_header.setStyleSheet(
+                f"QFrame#groupHeader {{background:{color('surface').name()}; border:none; border-radius:0;}}")
+            dragged_header.repaint()
+        for app_id,_index,top,height in blocks:
+            self._drag_pixmaps[app_id]=viewport.grab(QRect(0, top, viewport.width(), height))
+        if dragged_header is not None:
+            dragged_header.setStyleSheet(saved_style)
+            dragged_header.repaint()
+        self._drag_app_id=self._group_dragging
+        self._drag_grab_y=viewport.mapFromGlobal(global_pos).y()-dragged[2]
+        self._drag_base_top=blocks[0][2]
+        self._drag_from={app_id:top for app_id,_index,top,_height in blocks}
+        self._drag_to=dict(self._drag_from)
+        self._drag_gap_from=(dragged[2], dragged[3])
+        self._drag_gap_to=self._drag_gap_from
+        self._drag_progress=1.0
+        self._drag_slot=None
+        overlay=GroupDragOverlay(viewport)
+        overlay.setGeometry(viewport.rect())
+        overlay.show()
+        overlay.raise_()
+        self._drag_overlay=overlay
+        if self._drag_anim is None:
+            self._drag_anim=QVariantAnimation(self)
+            self._drag_anim.setDuration(180)
+            self._drag_anim.setEasingCurve(QEasingCurve.OutCubic)
+            self._drag_anim.valueChanged.connect(self._on_drag_anim)
+        self.group_drop_line.hide()
+
+    def _shift_drag_visuals(self,delta):
+        if not delta or self._drag_overlay is None:
+            return
+        self._drag_base_top=(self._drag_base_top or 0)+delta
+        for app_id in self._drag_from:
+            self._drag_from[app_id]+=delta
+        for app_id in self._drag_to:
+            self._drag_to[app_id]+=delta
+        gy,gh=self._drag_gap_from
+        self._drag_gap_from=(gy+delta, gh)
+        gy,gh=self._drag_gap_to
+        self._drag_gap_to=(gy+delta, gh)
+
+    def _drag_landing_order(self,raw_index):
+        order=self.current_group_order()
+        app_id=self._group_dragging
+        if app_id not in order:
+            return order, None
+        origin=order.index(app_id)
+        index=raw_index
+        if index>origin:
+            index-=1
+        index=max(0, min(index, len(order)-1))
+        if index==origin:
+            return order, origin
+        moved=list(order)
+        moved.pop(origin)
+        moved.insert(index, app_id)
+        return moved, index
+
+    def _layout_drag_targets(self,blocks,landing):
+        """Stack the other applications around a gap where the dragged one will land."""
+        heights={app_id:height for app_id,_index,_top,height in blocks}
+        homes={app_id:top for app_id,_index,top,_height in blocks}
+        drag_id=self._drag_app_id or self._group_dragging
+        ordered=[app_id for app_id in landing if app_id in heights and app_id!=drag_id]
+        y=blocks[0][2]
+        gap_h=heights.get(drag_id, 45)
+        gap_at=len(ordered)
+        if drag_id in landing:
+            follower=landing[landing.index(drag_id)+1:landing.index(drag_id)+2]
+            if follower and follower[0] in ordered:
+                gap_at=ordered.index(follower[0])
+        targets={}
+        gap_y=y
+        for position,app_id in enumerate(ordered):
+            if position==gap_at:
+                gap_y=y
+                y+=gap_h
+            targets[app_id]=y
+            y+=heights[app_id]
+        if gap_at==len(ordered):
+            gap_y=y
+        return targets, homes, gap_y, gap_h
+
+    def _update_group_drag_visuals(self,global_pos):
+        overlay=self._drag_overlay
+        if overlay is None or not self._group_dragging:
+            return
+        blocks=self._visible_group_blocks()
+        if not blocks:
+            return
+        raw=self._group_drop_index(global_pos)
+        landing,slot=self._drag_landing_order(raw)
+        targets,homes,gap_y,gap_h=self._layout_drag_targets(blocks, landing)
+        if slot!=self._drag_slot:
+            shown=self._shown_drag_ys(homes)
+            self._drag_from={app_id:shown.get(app_id, homes[app_id]) for app_id in targets}
+            self._drag_to=targets
+            current_gap=self._shown_gap()
+            self._drag_gap_from=current_gap if self._drag_slot is not None else (gap_y, 0)
+            self._drag_gap_to=(gap_y, gap_h)
+            self._drag_slot=slot
+            self._drag_progress=0.0
+            self._drag_anim.stop()
+            self._drag_anim.setStartValue(0.0)
+            self._drag_anim.setEndValue(1.0)
+            self._drag_anim.start()
+        self._paint_drag_frame(global_pos, blocks)
+
+    def _shown_drag_ys(self,homes):
+        progress=self._drag_progress
+        shown={}
+        for app_id,home in homes.items():
+            if app_id==(self._drag_app_id or self._group_dragging):
+                continue
+            start=self._drag_from.get(app_id, home)
+            end=self._drag_to.get(app_id, home)
+            shown[app_id]=start+(end-start)*progress
+        return shown
+
+    def _shown_gap(self):
+        progress=self._drag_progress
+        y0,h0=self._drag_gap_from
+        y1,h1=self._drag_gap_to
+        return (y0+(y1-y0)*progress, h0+(h1-h0)*progress)
+
+    def _on_drag_anim(self,value):
+        self._drag_progress=float(value)
+        if self._drag_overlay is not None:
+            self._paint_drag_frame(QCursor.pos(), self._visible_group_blocks())
+
+    def _paint_drag_frame(self,global_pos,blocks):
+        overlay=self._drag_overlay
+        if overlay is None:
+            return
+        viewport=self.table.viewport()
+        overlay.setGeometry(viewport.rect())
+        progress=self._drag_progress
+        rows=[]
+        for app_id,_index,_top,height in blocks:
+            if app_id==(self._drag_app_id or self._group_dragging):
+                continue
+            start=self._drag_from.get(app_id, _top)
+            end=self._drag_to.get(app_id, _top)
+            y=round(start+(end-start)*progress)
+            pixmap=self._drag_pixmaps.get(app_id)
+            if pixmap is not None:
+                rows.append((pixmap, QRect(0, y, pixmap.width(), pixmap.height())))
+        gap_y,gap_h=self._shown_gap()
+        overlay.rows=rows
+        overlay.gap_rect=QRect(0, round(gap_y), viewport.width(), max(0, round(gap_h)))
+        ghost=self._drag_pixmaps.get(self._drag_app_id or self._group_dragging)
+        overlay.ghost=ghost
+        if ghost is not None:
+            ghost_y=round(viewport.mapFromGlobal(global_pos).y()-self._drag_grab_y)
+            overlay.ghost_rect=QRect(0, ghost_y, ghost.width(), ghost.height())
+        else:
+            overlay.ghost_rect=QRect()
+        overlay.raise_()
+        overlay.update()
+
+    def _finish_group_drag(self,global_pos):
+        app_id=self._group_dragging
+        self._end_group_drag()
+        if app_id not in self.table_groups:
+            self._clear_group_drag_visuals()
+            return
+        order=self.current_group_order()
+        origin=order.index(app_id)
+        index=self._group_drop_index(global_pos)
+        if index>origin:
+            index-=1
+        index=max(0,min(index,len(order)-1))
+        if index==origin:
+            self._clear_group_drag_visuals()
+            return
+        order.pop(origin)
+        order.insert(index,app_id)
+        # Reparenting the header that received this mouse release crashes Qt.
+        self._pending_group_order=order
+        QTimer.singleShot(0,self._commit_group_order)
+
+    def _commit_group_order(self):
+        order=self._pending_group_order
+        self._pending_group_order=None
+        if not order:
+            self._clear_group_drag_visuals()
+            return
+        self.app_order=list(order)
+        self.store.save_app_order(self.app_order)
+        self.place_groups(self.app_order)
+        self._clear_group_drag_visuals()
+
+    def _end_group_drag(self):
+        dragging=self._group_dragging
+        self._group_press=None
+        self._group_dragging=None
+        if hasattr(self,"group_drop_line"):
+            self.group_drop_line.hide()
+        if dragging:
+            QApplication.instance().removeEventFilter(self)
+            QApplication.restoreOverrideCursor()
+
+    def _cancel_group_drag(self):
+        self._pending_group_order=None
+        self._end_group_drag()
+        self._clear_group_drag_visuals()
+
+    def _clear_group_drag_visuals(self):
+        if self._drag_anim is not None:
+            self._drag_anim.stop()
+        overlay=self._drag_overlay
+        self._drag_overlay=None
+        self._drag_pixmaps={}
+        self._drag_slot=None
+        self._drag_base_top=None
+        self._drag_app_id=None
+        if overlay is not None:
+            overlay.hide()
+            overlay.deleteLater()
 
     def add_group(self,app_id,position):
         group=QTreeWidgetItem()
@@ -793,6 +1366,10 @@ class MainWindow(finder.SearchWindow):
         arrow=icon_button("right" if app_id in self.collapsed else "down","Collapse or expand application",size=22)
         arrow.clicked.connect(lambda checked=False,a=app_id:self.toggle_group(a)); layout.addWidget(arrow)
         self.table_groups[app_id]=(group,arrow)
+        header.group_app_id=app_id
+        header.setCursor(Qt.OpenHandCursor)
+        header.setToolTip("Drag to reorder this application")
+        header.installEventFilter(self)
         layout.addSpacing(8)
         picture = QLabel()
         if app_id == SYSTEM:
@@ -800,6 +1377,7 @@ class MainWindow(finder.SearchWindow):
         else:
             picture.setPixmap(self.app_icon(app_id).pixmap(34,34))
         picture.setFixedWidth(34)
+        picture.setAttribute(Qt.WA_TransparentForMouseEvents,True)
         layout.addWidget(picture)
         layout.addSpacing(15)
         name = QLabel()
@@ -808,6 +1386,8 @@ class MainWindow(finder.SearchWindow):
         counter = QLabel()
         counter.setObjectName("mutedText")
         counter.setStyleSheet("font-size:17px;")
+        name.setAttribute(Qt.WA_TransparentForMouseEvents,True)
+        counter.setAttribute(Qt.WA_TransparentForMouseEvents,True)
         self.group_names[app_id] = name, counter
         layout.addWidget(name)
         layout.addWidget(counter)
@@ -987,6 +1567,7 @@ class MainWindow(finder.SearchWindow):
                 self.shortcuts[index] = updated
                 if sid in self.rows:
                     self.rows[sid].setText(4,f"{updated.uses:,}")
+                self.resort_sorted_column(4)
                 break
 
     def on_chord(self,keys,foreground,observed_at):
@@ -1106,6 +1687,7 @@ class MainWindow(finder.SearchWindow):
             self.status.setText(f"Could not save priority: {error}")
             return
         self.shortcuts[index]=updated
+        self.resort_sorted_column(5)
         self.status.setText(f"Saved priority {priority} for {updated.action}")
 
     def update_favorite(self,shortcut_id,checked):
@@ -1122,6 +1704,7 @@ class MainWindow(finder.SearchWindow):
             self.status.setText(f"Could not save favorite: {error}")
             return
         self.shortcuts[index]=updated
+        self.resort_sorted_column(6)
         self.status.setText(f"{'Added to' if checked else 'Removed from'} favorites · {updated.action}")
         favorites_only=self.training_favorites_only if self.training_app else self.trainer.favorites_only
         pending=self.trainer.pending
@@ -1201,6 +1784,7 @@ class MainWindow(finder.SearchWindow):
         current=self.app_combo.currentData()
         if new_ids:
             remapped=self.store.merge_discovered_apps(apps)
+            self.app_order=self.store.app_order()
             self.collapsed={remapped.get(x,x) for x in self.collapsed}
             if self.training_app:
                 self.training_app=remapped.get(self.training_app,self.training_app)
@@ -1983,6 +2567,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             self.theme.apply(original, custom)
     def closeEvent(self,event):
         if not self._closing:
+            self._cancel_group_drag()
             self.cancel_search()
             self.theme.changed.disconnect(self.refresh_theme_icons)
             self.finder.close()
