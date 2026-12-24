@@ -37,7 +37,7 @@ The following are command references, **not checks executed by this documentatio
 
 | Purpose | Command / source | Prerequisites and limits |
 | --- | --- | --- |
-| Source launch | `.\.venv\Scripts\python.exe -m shortcutmaster` from [README](../../README.md) | Windows and installed dependencies; opens persistent app state unless isolated. |
+| Source launch | `.\.venv\Scripts\python.exe -m clickless` from [README](../../README.md) | Windows and installed dependencies; opens persistent app state unless isolated. |
 | Build executable | `powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1` from README | Existing .venv, PyInstaller, bundled assets; replaces root executable. |
 | Focused unittest syntax | `.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_usage_graph.py -k test_daily_points_follow_calendar_order` | Derived from unittest and current test names, not a repository-maintained script or permission to run this existing test. Substitute only the newly written, approved test target for the active change. |
 

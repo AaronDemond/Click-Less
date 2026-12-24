@@ -1,6 +1,6 @@
 # Design system
 
-**Source of truth:** [theme.py](../../shortcutmaster/theme.py) defines SCHEMES, PALETTES, role lookup and palette application. [widgets.py](../../shortcutmaster/widgets.py) defines STYLE_TEMPLATE and shared painted controls. These are canonical implementations; the project does not expose a separate complete spacing/typography token library.
+**Source of truth:** [theme.py](../../clickless/theme.py) defines SCHEMES, PALETTES, role lookup and palette application. [widgets.py](../../clickless/widgets.py) defines STYLE_TEMPLATE and shared painted controls. These are canonical implementations; the project does not expose a separate complete spacing/typography token library.
 
 ## Visual roles
 

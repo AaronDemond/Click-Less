@@ -6,10 +6,10 @@ Begin starts occasional prompts while the user works in eligible applications. E
 
 | Responsibility | Source and symbols |
 | --- | --- |
-| Session scope and settings | [ui.py](../../shortcutmaster/ui.py): `choose_practice_scope`, `choose_practice_apps`, `practice_dialog`, `set_practice_running` |
-| Scheduling and matching | [trainer.py](../../shortcutmaster/trainer.py): `configure`, `tick`, `eligible`, `key_pressed` |
+| Session scope and settings | [ui.py](../../clickless/ui.py): `choose_practice_scope`, `choose_practice_apps`, `practice_dialog`, `set_practice_running` |
+| Scheduling and matching | [trainer.py](../../clickless/trainer.py): `configure`, `tick`, `eligible`, `key_pressed` |
 | Popup | `Reminder`, `MainWindow.tick`, `on_chord` in ui.py |
-| Input reservation | [interception.py](../../shortcutmaster/interception.py): `PracticeInterception`; [windows.py](../../shortcutmaster/windows.py): hook callback |
+| Input reservation | [interception.py](../../clickless/interception.py): `PracticeInterception`; [windows.py](../../clickless/windows.py): hook callback |
 
 ## Eligibility and timing
 
@@ -17,7 +17,7 @@ The running flag starts false on every launch. Begin first chooses all eligible 
 
 Candidates must be enabled, unmuted and nonreference, with favorite required when selected. They must belong to System Wide or match the active executable/alias. Explicit app selection first requires the foreground app to match a selected non-System app; System Wide shortcuts then participate inside that scope.
 
-The UI ticks every 250 ms. Trainer uses monotonic time, a configured interval in minutes, a probability draw and weighted selection. It declines prompts when the foreground process is ShortcutMaster, no executable is known, idle time is at least 60 seconds, or the app has been stable for less than five seconds. Priority 5 has weight 1 and priority 10 weight 3.25.
+The UI ticks every 250 ms. Trainer uses monotonic time, a configured interval in minutes, a probability draw and weighted selection. It declines prompts when the foreground process is Click Less, no executable is known, idle time is at least 60 seconds, or the app has been stable for less than five seconds. Priority 5 has weight 1 and priority 10 weight 3.25.
 
 Settings defaults are chance 0.5, interval 5 minutes, response 30 seconds and visible keys. UI bounds are chance 0–1, interval 0.1–1440 minutes and response 1–3600 seconds. Do not mistake Trainer's standalone initial 15-second check constant for configured application behavior: MainWindow calls `configure`.
 

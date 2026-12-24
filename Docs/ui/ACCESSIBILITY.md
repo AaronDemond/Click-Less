@@ -6,15 +6,15 @@ Current evidence is control-level: accessible names, keyboard handlers, focus po
 
 | Interaction | Observed behavior | Source / evidence |
 | --- | --- | --- |
-| Editor entry | Opens with application picker focus; Ctrl+F focuses picker | [MainWindow.show_editor/focus_app_search](../../shortcutmaster/ui.py) |
-| Save/cancel | Alt+S/Alt+C; explicit Enter handling on focused Save | MainWindow build_ui/eventFilter; [ButtonFocusStyle](../../shortcutmaster/__main__.py) |
+| Editor entry | Opens with application picker focus; Ctrl+F focuses picker | [MainWindow.show_editor/focus_app_search](../../clickless/ui.py) |
+| Save/cancel | Alt+S/Alt+C; explicit Enter handling on focused Save | MainWindow build_ui/eventFilter; [ButtonFocusStyle](../../clickless/__main__.py) |
 | Capture exit | Focus loss/editor close/app switch stops recording | MainWindow eventFilter/editor_closed/tick |
-| Finder | Search focus/retries, Up/Down navigation, Escape dismissal | [ShortcutFinder](../../shortcutmaster/finder.py); [Finder tests](../../tests/test_finder.py) |
-| Reminder | Nonactivating popup avoids taking keyboard focus | [Reminder](../../shortcutmaster/ui.py); [test_popup_cannot_accept_keyboard_focus](../../tests/test_ui.py) |
-| Row controls | Accessible names refreshed with current action/ID | [ShortcutDelegate](../../shortcutmaster/widgets.py) |
+| Finder | Search focus/retries, Up/Down navigation, Escape dismissal | [ShortcutFinder](../../clickless/finder.py); [Finder tests](../../tests/test_finder.py) |
+| Reminder | Nonactivating popup avoids taking keyboard focus | [Reminder](../../clickless/ui.py); [test_popup_cannot_accept_keyboard_focus](../../tests/test_ui.py) |
+| Row controls | Accessible names refreshed with current action/ID | [ShortcutDelegate](../../clickless/widgets.py) |
 | Icon buttons | Tooltip and accessible name supplied | widgets.icon_button |
-| Long content | ElidingLabel retains full text; Finder wraps columns | [widgets.py](../../shortcutmaster/widgets.py), Finder ResultDelegate |
-| Chart | Accessible name “Uses per day”; range buttons and textual footer | [DailyChart / UsageDialog](../../shortcutmaster/usage_dialog.py) |
+| Long content | ElidingLabel retains full text; Finder wraps columns | [widgets.py](../../clickless/widgets.py), Finder ResultDelegate |
+| Chart | Accessible name “Uses per day”; range buttons and textual footer | [DailyChart / UsageDialog](../../clickless/usage_dialog.py) |
 
 ## Limits
 

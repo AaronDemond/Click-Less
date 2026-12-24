@@ -6,13 +6,13 @@ This is an inventory of implemented boundaries, not a security certification. Ke
 
 | Input / asset | Origin and receiver | Implemented handling | Limit |
 | --- | --- | --- | --- |
-| Markdown import | User-selected file → [read_rows/preview](../../shortcutmaster/markdown_import.py) | Parse tables as data; extract text/code; do not render HTML or follow links; validate/deduplicate through Store | Unsupported content can become reference text; file-size/resource limits are not established here. |
-| Backup payload | Selected file → [parse_backup](../../shortcutmaster/backup.py) | Require recognized v1 or v2 structure and typed fields, including v2 daily dates and counts; reject malformed recognized backups without plain-table fallback | Validation is not authentication of the exporter or a guarantee of safe target-app actions. |
+| Markdown import | User-selected file → [read_rows/preview](../../clickless/markdown_import.py) | Parse tables as data; extract text/code; do not render HTML or follow links; validate/deduplicate through Store | Unsupported content can become reference text; file-size/resource limits are not established here. |
+| Backup payload | Selected file → [parse_backup](../../clickless/backup.py) | Require recognized v1 or v2 structure and typed fields, including v2 daily dates and counts; reject malformed recognized backups without plain-table fallback | Validation is not authentication of the exporter or a guarantee of safe target-app actions. |
 | Backup executable paths | JSON → backup._path → app records/icon provider | Reject leading slash/backslash forms and non-.exe suffixes | Not a full absolute-path/existence/trust validator. |
-| App discovery | Windows registry, Start Menu links and file metadata → [windows.py](../../shortcutmaster/windows.py) | Filter executable candidates; read version resources without launching programs; bounded Start Menu subprocess | Local metadata may be stale; discovery is not executable approval. |
+| App discovery | Windows registry, Start Menu links and file metadata → [windows.py](../../clickless/windows.py) | Filter executable candidates; read version resources without launching programs; bounded Start Menu subprocess | Local metadata may be stale; discovery is not executable approval. |
 | Foreground/keyboard input | Windows APIs → WindowsObserver | Ignore injected input; translate using foreground layout; match saved patterns; exclude own process from usage | Privilege and OS hook restrictions apply; matching observes, not confirms target action success. |
-| SQLite metadata | Local file → [Store](../../shortcutmaster/storage.py) | Parameterized SQL; field-specific validation and migrations | Metadata validation varies by setting; local file access is not separately encrypted by the app. |
-| Search model/tokenizer | Bundled assets → [Encoder](../../shortcutmaster/search.py) | Local ONNX CPU execution and tokenizer load | Runtime loader does not repeat build-script hash checks. |
+| SQLite metadata | Local file → [Store](../../clickless/storage.py) | Parameterized SQL; field-specific validation and migrations | Metadata validation varies by setting; local file access is not separately encrypted by the app. |
+| Search model/tokenizer | Bundled assets → [Encoder](../../clickless/search.py) | Local ONNX CPU execution and tokenizer load | Runtime loader does not repeat build-script hash checks. |
 | Packaged assets | Local build inputs → [build.ps1](../../build.ps1) | Verify expected model/tokenizer hashes before packaging | Hash checking here is a build integrity check, not a signature or remote update system. |
 
 ## Data categories and lifetime

@@ -6,17 +6,17 @@ Export saves selected applications' shortcuts into one Markdown file. Import rec
 
 | Responsibility | Source and symbols | State / effects |
 | --- | --- | --- |
-| Entry and file I/O | [ui.py](../../shortcutmaster/ui.py): `export_backup`, `import_markdown`, `import_backup` | Read Store, select file, show errors, refresh after restore. |
-| App selection | [backup_dialog.py](../../shortcutmaster/backup_dialog.py): `BackupDialog` | Dialog-local check states; selected IDs returned on acceptance. |
-| Format and validation | [backup.py](../../shortcutmaster/backup.py): `format_backup`, `parse_backup`, `_shortcut`, `_usage_history`, `_path` | Versioned comment payload and readable tables. |
-| Daily usage read/write | [storage.py](../../shortcutmaster/storage.py): `stored_usage`, `import_backup`, `_import_batch` | Export reads stored dates; restore writes dates only for newly inserted IDs. |
-| Atomic restore | [storage.py](../../shortcutmaster/storage.py): `import_backup` | One transaction across selected apps; separate undo batch per app. |
+| Entry and file I/O | [ui.py](../../clickless/ui.py): `export_backup`, `import_markdown`, `import_backup` | Read Store, select file, show errors, refresh after restore. |
+| App selection | [backup_dialog.py](../../clickless/backup_dialog.py): `BackupDialog` | Dialog-local check states; selected IDs returned on acceptance. |
+| Format and validation | [backup.py](../../clickless/backup.py): `format_backup`, `parse_backup`, `_shortcut`, `_usage_history`, `_path` | Versioned comment payload and readable tables. |
+| Daily usage read/write | [storage.py](../../clickless/storage.py): `stored_usage`, `import_backup`, `_import_batch` | Export reads stored dates; restore writes dates only for newly inserted IDs. |
+| Atomic restore | [storage.py](../../clickless/storage.py): `import_backup` | One transaction across selected apps; separate undo batch per app. |
 
 ## Export contract
 
 All apps with rows start selected, including System Wide. Filtering the app list only hides rows; it does not change check states or selected IDs. No selection disables confirmation.
 
-Export reads all shortcuts including references, plus `Store.stored_usage()` for dated counts. `format_backup` writes escaped human-readable tables and JSON inside the `ShortcutMaster backup v2` Markdown comment. The visible tables show Shortcut, Action, Category, Enabled, Favorite, Priority and Times used. They do not list each usage day. The JSON payload is the restore source and keeps exact key encodings so ambiguous labels do not determine restore behavior. Comment-closing text is escaped in JSON. `QSaveFile` writes bytes and commits atomically; open/write/commit failure produces an Export failed message.
+Export reads all shortcuts including references, plus `Store.stored_usage()` for dated counts. `format_backup` writes escaped human-readable tables and JSON inside the `Click Less backup v2` Markdown comment. The visible tables show Shortcut, Action, Category, Enabled, Favorite, Priority and Times used. They do not list each usage day. The JSON payload is the restore source and keeps exact key encodings so ambiguous labels do not determine restore behavior. Comment-closing text is escaped in JSON. `QSaveFile` writes bytes and commits atomically; open/write/commit failure produces an Export failed message.
 
 ## What is preserved
 
@@ -40,7 +40,7 @@ Settings, custom colors, reminder geometry and prior import history remain outsi
 
 Daily history is serialized from `shortcut_usage`, not inferred from the lifetime total. If a shortcut's total is higher than the sum of its dated rows, both values are kept and the undated remainder stays undated. Restore does not invent missing days. After a v2 restore, `usage_history` can chart the restored dates, filling only the usual zero-count gaps between stored days.
 
-Older `ShortcutMaster backup v1` files remain importable. A v1 payload has no `usage_history`. Those restores keep the lifetime total and leave the daily table empty, so the graph can still show a positive total with no dated points. New exports write v2 only.
+Older `Click Less backup v1` files remain importable. A v1 payload has no `usage_history`. Those restores keep the lifetime total and leave the daily table empty, so the graph can still show a positive total with no dated points. New exports write v2 only.
 
 ## Restore and validation
 

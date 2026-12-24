@@ -2,7 +2,7 @@
 
 ## Offline search
 
-**Reference:** [SearchWindow](../../shortcutmaster/finder.py) and [search.worker](../../shortcutmaster/search.py). Each window owns its debounce/poll timers and future; the module owns one ThreadPoolExecutor and cached encoder. MainWindow and ShortcutFinder are separate consumers.
+**Reference:** [SearchWindow](../../clickless/finder.py) and [search.worker](../../clickless/search.py). Each window owns its debounce/poll timers and future; the module owns one ThreadPoolExecutor and cached encoder. MainWindow and ShortcutFinder are separate consumers.
 
 Immediate keyword ranking runs synchronously. After 140 ms, semantic work is submitted; a 25 ms timer reads a completed future and updates UI. No worker manipulates widgets or Store. Startup queues `load_model` through the same worker.
 
@@ -14,7 +14,7 @@ Model load catches errors, logs and returns None; that result is cached. Search 
 
 ## Application discovery
 
-**Reference:** `MainWindow.discover_apps/on_discovered` in [ui.py](../../shortcutmaster/ui.py), [discover_applications](../../shortcutmaster/windows.py).
+**Reference:** `MainWindow.discover_apps/on_discovered` in [ui.py](../../clickless/ui.py), [discover_applications](../../clickless/windows.py).
 
 A daemon thread scans immediately and every 90 seconds, with a `discovering` guard against overlap. Results cross `Bridge.apps_found`; Store reconciliation and UI updates happen in the receiver. The nested PowerShell Start Menu scan has a 25-second timeout.
 
@@ -22,7 +22,7 @@ Closing stops the scheduling timer and sets `_closing`. The worker checks that f
 
 ## Keyboard observer
 
-**Reference:** `WindowsObserver.start/_listen/stop` in [windows.py](../../shortcutmaster/windows.py).
+**Reference:** `WindowsObserver.start/_listen/stop` in [windows.py](../../clickless/windows.py).
 
 The daemon thread owns the Windows hook and message loop. UI callbacks use Bridge signals. `stop` sets a stopping Event, waits up to one second for readiness, posts WM_QUIT when a thread ID exists and joins with a two-second timeout. The loop's finally block unregisters the hotkey and unhooks the listener. A bounded join is not proof that every shutdown completes within that bound.
 

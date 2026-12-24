@@ -98,8 +98,8 @@ class Shortcut:
 
 
 def data_directory() -> Path:
-    override = os.environ.get("SHORTCUTMASTER_DATA_DIR")
-    return Path(override) if override else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ShortcutMaster"
+    override = os.environ.get("CLICKLESS_DATA_DIR")
+    return Path(override) if override else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Clickless"
 
 
 class Store:

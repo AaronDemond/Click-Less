@@ -32,25 +32,25 @@ class ButtonFocusStyle(QProxyStyle):
 
 
 def main():
-    parser=argparse.ArgumentParser(description="ShortcutMaster desktop shortcut trainer")
+    parser=argparse.ArgumentParser(description="Click Less desktop shortcut trainer")
     parser.add_argument("--data-dir",type=Path,help="Use a separate local data directory")
     parser.add_argument("--screenshot",type=Path,help="Save a UI preview and exit (no monitoring)")
     args=parser.parse_args()
     if args.data_dir:
-        os.environ['SHORTCUTMASTER_DATA_DIR']=str(args.data_dir)
+        os.environ['CLICKLESS_DATA_DIR']=str(args.data_dir)
     app=QApplication(sys.argv)
-    app.setApplicationName("ShortcutMaster")
-    app.setOrganizationName("ShortcutMaster")
+    app.setApplicationName("Click Less")
+    app.setOrganizationName("Click Less")
     app.setStyle(ButtonFocusStyle("Fusion"))
     directory=data_directory(); directory.mkdir(parents=True,exist_ok=True)
     lock=QLockFile(str(directory/"app.lock")); lock.setStaleLockTime(0)
     if not lock.tryLock(100):
-        QMessageBox.information(None,"ShortcutMaster","ShortcutMaster is already running. Open it from the system tray.")
+        QMessageBox.information(None,"Click Less","Click Less is already running. Open it from the system tray.")
         return 0
     try:
         window=MainWindow(monitor=not args.screenshot,discover=not args.screenshot)
     except Exception as error:
-        QMessageBox.critical(None,"ShortcutMaster",f"Could not start ShortcutMaster:\n{error}")
+        QMessageBox.critical(None,"Click Less",f"Could not start Click Less:\n{error}")
         raise
     window.show()
     QTimer.singleShot(0, lambda: worker.submit(load_model))

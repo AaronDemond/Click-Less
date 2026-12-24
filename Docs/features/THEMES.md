@@ -6,11 +6,11 @@ Settings previews Classic, Light, Midnight Forest, Amethyst and GitHub Dark. A s
 
 | Responsibility | Source and symbols | State |
 | --- | --- | --- |
-| Named palettes and tokens | [theme.py](../../shortcutmaster/theme.py): `SCHEMES`, `PALETTES`, `color`, `stylesheet` | Module active palette |
+| Named palettes and tokens | [theme.py](../../clickless/theme.py): `SCHEMES`, `PALETTES`, `color`, `stylesheet` | Module active palette |
 | Apply and notify | `Theme.apply`, `Theme.changed` | QApplication palette and stylesheet |
-| Settings/custom dialogs | [ui.py](../../shortcutmaster/ui.py): `practice_dialog`, `customize` | Dialog preview values and previous scheme |
-| Persist | [storage.py](../../shortcutmaster/storage.py): `save_color_scheme`, `get_colors`, `get_color_scheme` | Metadata |
-| Dynamic artwork | [widgets.py](../../shortcutmaster/widgets.py): `ThemedIcon`, `set_icon`, `KeyCaps` | Re-rendered icons; paint-time color lookup |
+| Settings/custom dialogs | [ui.py](../../clickless/ui.py): `practice_dialog`, `customize` | Dialog preview values and previous scheme |
+| Persist | [storage.py](../../clickless/storage.py): `save_color_scheme`, `get_colors`, `get_color_scheme` | Metadata |
+| Dynamic artwork | [widgets.py](../../clickless/widgets.py): `ThemedIcon`, `set_icon`, `KeyCaps` | Re-rendered icons; paint-time color lookup |
 
 ## Behavior
 

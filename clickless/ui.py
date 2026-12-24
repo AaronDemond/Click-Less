@@ -56,7 +56,7 @@ class TitleBar(QFrame):
         layout = QHBoxLayout(self); layout.setContentsMargins(31,3,13,4); layout.setSpacing(18)
         layout.addStretch()
         for name,tip,fn in (("min","Minimize",window.showMinimized),
-                ("max","Maximize / restore",self.toggle_max), ("close","Close ShortcutMaster",window.close)):
+                ("max","Maximize / restore",self.toggle_max), ("close","Close Click Less",window.close)):
             button=icon_button(name,tip,size=25); button.clicked.connect(fn); layout.addWidget(button)
     def toggle_max(self):
         self.window.showNormal() if self.window.isMaximized() else self.window.showMaximized()
@@ -225,7 +225,7 @@ class MainWindow(finder.SearchWindow):
     def __init__(self,store=None,monitor=True,discover=True):
         super().__init__(None,Qt.Window|Qt.WindowMinMaxButtonsHint|Qt.WindowCloseButtonHint)
         self.setObjectName("window")
-        self.setWindowTitle("ShortcutMaster")
+        self.setWindowTitle("Click Less")
         self.setMinimumSize(480,400)
         self.resize(1672,941)
         self.store=store or Store()
@@ -1203,7 +1203,7 @@ class MainWindow(finder.SearchWindow):
         dialog.deleteLater()
         if not accepted or not selected:
             return
-        path,_=QFileDialog.getSaveFileName(self,"Export backup","ShortcutMaster backup.md","Markdown (*.md)")
+        path,_=QFileDialog.getSaveFileName(self,"Export backup","Click Less backup.md","Markdown (*.md)")
         if not path:
             return
         try:
@@ -1356,10 +1356,10 @@ class MainWindow(finder.SearchWindow):
         self.status.setText(f"Import reverted · {count} {noun} removed")
 
     def show_help(self):
-        dialog=QDialog(self); dialog.setWindowTitle("ShortcutMaster Help"); dialog.resize(720,760)
+        dialog=QDialog(self); dialog.setWindowTitle("Click Less Help"); dialog.resize(720,760)
         layout=QVBoxLayout(dialog)
         content=QTextBrowser(); content.setOpenExternalLinks(False)
-        content.setMarkdown("""# ShortcutMaster
+        content.setMarkdown("""# Click Less
 
 Practice shortcuts for the applications you use.
 
@@ -1427,9 +1427,9 @@ Choose **Train**, select a random application or choose one, and check the categ
 
 ## Keyboard shortcuts
 
-**Ctrl+Alt+Shift+S** opens the shortcut finder from any app while ShortcutMaster is running. Type part of the action or describe what you want to do, use the arrow keys to browse, and press **Esc** to return. Results include the active app and System Wide shortcuts, even if muted or disabled for practice.
+**Ctrl+Alt+Shift+S** opens the shortcut finder from any app while Click Less is running. Type part of the action or describe what you want to do, use the arrow keys to browse, and press **Esc** to return. Results include the active app and System Wide shortcuts, even if muted or disabled for practice.
 
-These apply while the main ShortcutMaster window is active:
+These apply while the main Click Less window is active:
 
 - **Ctrl+A** — Add Shortcut
 - **Ctrl+T** — Train
@@ -1451,7 +1451,7 @@ These apply while the main ShortcutMaster window is active:
 
 ## Keep practicing
 
-After pressing Begin, minimize ShortcutMaster to keep automatic practice running. Use the system tray menu to begin or end reminders or quit. Closing the window exits the application.
+After pressing Begin, minimize Click Less to keep automatic practice running. Use the system tray menu to begin or end reminders or quit. Closing the window exits the application.
 """)
         layout.addWidget(content)
         buttons=QDialogButtonBox(QDialogButtonBox.Close); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
@@ -1856,9 +1856,9 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
 
     def setup_tray(self):
         self.tray=QSystemTrayIcon(self.windowIcon(),self)
-        self.tray.setToolTip("ShortcutMaster · shortcut practice")
+        self.tray.setToolTip("Click Less · shortcut practice")
         menu=QMenu(self)
-        menu.addAction("Open ShortcutMaster",self.restore)
+        menu.addAction("Open Click Less",self.restore)
         self.pause_action=QAction("Begin automatic practice",self)
         self.pause_action.triggered.connect(lambda:self.set_practice_running(not self.practice_running)); menu.addAction(self.pause_action)
         menu.addAction("Hide to tray",self.hide)

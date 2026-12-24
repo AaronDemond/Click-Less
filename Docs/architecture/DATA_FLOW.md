@@ -10,7 +10,7 @@
 | 4 | Store → `_write_shortcut` | Nonempty keys/action, valid priority; practice rows also check app-scoped canonical keys and exact trimmed action | Persist row and category; existing usage totals are not overwritten on edit. Reference rows skip those duplicate checks. |
 | 5 | UI → `reload` | Read authoritative rows, including references | Replace snapshot, reconfigure observer matching and refresh/rebind the table. |
 
-Sources: [ui.py](../../shortcutmaster/ui.py), [storage.py](../../shortcutmaster/storage.py).
+Sources: [ui.py](../../clickless/ui.py), [storage.py](../../clickless/storage.py).
 
 Validation or SQLite errors leave the editor open with a message. Cancel rejects the editor without saving its shortcut draft. Separately confirmed category/application additions have their own persistence calls; editor cancellation is not a transaction around all surrounding actions.
 
@@ -39,7 +39,7 @@ Undo selects a persisted batch, confirms removal, then deletes remaining member 
 5. An open `UsageDialog` subscribed to the same signal refreshes only for its own ID. The main-window connection is installed before dialog connections.
 6. Store increments total and local-calendar-day counts together. The graph reads consecutive days with zero-filled gaps.
 
-Sources: [windows.py](../../shortcutmaster/windows.py), [usage.py](../../shortcutmaster/usage.py), [ui.py](../../shortcutmaster/ui.py), [usage_dialog.py](../../shortcutmaster/usage_dialog.py). Evidence: [UsageGraphTests.test_another_shortcut_cannot_change_the_open_graph](../../tests/test_usage_graph.py).
+Sources: [windows.py](../../clickless/windows.py), [usage.py](../../clickless/usage.py), [ui.py](../../clickless/ui.py), [usage_dialog.py](../../clickless/usage_dialog.py). Evidence: [UsageGraphTests.test_another_shortcut_cannot_change_the_open_graph](../../tests/test_usage_graph.py).
 
 ## Version or related-app conflict → combined usage
 
@@ -55,6 +55,6 @@ The worker only returns indices. The owning window maps them into its own snapsh
 
 Finder detaches/reinserts matching items in rank order and preserves a user-selected result when possible. The main table converts results to an ID set and filters its existing grouped order. A shared ranking implementation therefore does not imply identical presentation order.
 
-Sources: [finder.py](../../shortcutmaster/finder.py), [search.py](../../shortcutmaster/search.py), `MainWindow.filter_table` and `MainWindow.closeEvent` in [ui.py](../../shortcutmaster/ui.py). Evidence: [FinderTests.test_semantic_update_and_scope_change](../../tests/test_finder.py), [UiTests.test_action_search_by_meaning](../../tests/test_ui.py) and [UiTests.test_close_cancels_in_flight_main_table_search](../../tests/test_ui.py).
+Sources: [finder.py](../../clickless/finder.py), [search.py](../../clickless/search.py), `MainWindow.filter_table` and `MainWindow.closeEvent` in [ui.py](../../clickless/ui.py). Evidence: [FinderTests.test_semantic_update_and_scope_change](../../tests/test_finder.py), [UiTests.test_action_search_by_meaning](../../tests/test_ui.py) and [UiTests.test_close_cancels_in_flight_main_table_search](../../tests/test_ui.py).
 
 Model load failures retain keyword lookup. Worker exceptions are logged and leave immediate results visible. See [async lifecycle limitations](../patterns/ASYNC_OPERATIONS.md).

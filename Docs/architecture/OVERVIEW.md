@@ -1,6 +1,6 @@
 # Application architecture
 
-ShortcutMaster is a Windows desktop application written in Python with PySide6. It keeps a user-maintained shortcut library in SQLite, observes keyboard input and the foreground application, presents practice prompts, and provides local keyword and semantic search. The installed command, Python module, and packaged executable converge on [main](../../shortcutmaster/__main__.py). [Project metadata](../../pyproject.toml), [dependencies](../../requirements.txt), and [build.ps1](../../build.ps1) define packaging.
+Click Less is a Windows desktop application written in Python with PySide6. It keeps a user-maintained shortcut library in SQLite, observes keyboard input and the foreground application, presents practice prompts, and provides local keyword and semantic search. The installed command, Python module, and packaged executable converge on [main](../../clickless/__main__.py). [Project metadata](../../pyproject.toml), [dependencies](../../requirements.txt), and [build.ps1](../../build.ps1) define packaging.
 
 This page describes current responsibilities, not a newly approved architecture. Insights, recommendations, mouse/clipboard tracking, and catalog-folder synchronization are not implemented features to extend.
 
@@ -8,9 +8,9 @@ This page describes current responsibilities, not a newly approved architecture.
 
 | Stage | Entry point | Responsibility |
 | --- | --- | --- |
-| Launch | `main` in [__main__.py](../../shortcutmaster/__main__.py) | Parse optional data directory and screenshot arguments; create QApplication and Fusion-based focus style. |
+| Launch | `main` in [__main__.py](../../clickless/__main__.py) | Parse optional data directory and screenshot arguments; create QApplication and Fusion-based focus style. |
 | Single instance | `QLockFile` in `main` | Lock `app.lock` in the selected data directory. A second instance shows an information message and returns. |
-| Initialize | `MainWindow.__init__` in [ui.py](../../shortcutmaster/ui.py) | Open Store, apply theme, reconcile stored applications, load snapshots, create trainer, observer, bridge, editor, reminder, Finder and tray. |
+| Initialize | `MainWindow.__init__` in [ui.py](../../clickless/ui.py) | Open Store, apply theme, reconcile stored applications, load snapshots, create trainer, observer, bridge, editor, reminder, Finder and tray. |
 | Start services | `MainWindow.__init__` | Start keyboard observation and a 250 ms UI timer when monitoring is enabled; start application discovery immediately and every 90 seconds when enabled. Automatic practice starts stopped. |
 | Warm search | `main` → `worker.submit(load_model)` | Queue offline model loading after the event loop starts. Keyword lookup does not depend on model availability. |
 | Hide/minimize | Tray actions and standard window controls | Keep the process and observation alive. Closing the main window exits rather than merely hiding it. |
@@ -25,16 +25,16 @@ Shutdown has limits: discovery is a daemon thread guarded by `_closing`, not exp
 
 | Module | Owns | Main consumers and boundaries |
 | --- | --- | --- |
-| [storage.py](../../shortcutmaster/storage.py) | Immutable Application/Shortcut values; SQLite schema, migrations, validation, imports, settings and usage aggregates | UI owns the Store connection. Some application reconciliation calls Windows version helpers; canonical reference keys lazily call the Markdown parser. Storage is not completely platform-independent. |
-| [ui.py](../../shortcutmaster/ui.py) | Main-window orchestration, dialogs, snapshots, command bindings, timers and tray | Coordinates persistence, observer, trainer and shared controls. Most feature controllers live here rather than in separate controller classes. |
-| [windows.py](../../shortcutmaster/windows.py) | Discovery, foreground/process lookup, keyboard translation, hook and global hotkey | Observer thread emits callbacks through Bridge. Discovery results are applied on the UI side. |
-| [trainer.py](../../shortcutmaster/trainer.py) | Scheduling, eligibility, weighted selection and prompt matching | Injected clock/randomness support isolated tests. The UI also constructs Train prompts directly. |
-| [interception.py](../../shortcutmaster/interception.py) | Lock-protected automatic-practice input reservations | Shared by the observer and UI; separate lifetime from `Trainer.pending`. |
-| [usage.py](../../shortcutmaster/usage.py) | Matching ordinary input against saved chords/sequences | No database writes; returns matching shortcut IDs. |
-| [finder.py](../../shortcutmaster/finder.py), [search.py](../../shortcutmaster/search.py) | Search-window lifecycle, result presentation, ranking and offline encoder | Two windows have separate query state but share one executor/model cache. |
-| [markdown_import.py](../../shortcutmaster/markdown_import.py), [backup.py](../../shortcutmaster/backup.py) | External-text parsing and backup serialization/validation, including v2 daily usage rows | Produce values for Store; dialogs and file selection remain in UI. |
-| [widgets.py](../../shortcutmaster/widgets.py), [theme.py](../../shortcutmaster/theme.py) | Reusable controls, delegate, icons, styles and live palettes | UI and auxiliary windows reuse these; custom painters resolve theme roles. |
-| [usage_dialog.py](../../shortcutmaster/usage_dialog.py), [backup_dialog.py](../../shortcutmaster/backup_dialog.py) | Focused presentation of usage history and backup app selection | Usage dialog reads parent Store; backup dialog returns selected IDs. |
+| [storage.py](../../clickless/storage.py) | Immutable Application/Shortcut values; SQLite schema, migrations, validation, imports, settings and usage aggregates | UI owns the Store connection. Some application reconciliation calls Windows version helpers; canonical reference keys lazily call the Markdown parser. Storage is not completely platform-independent. |
+| [ui.py](../../clickless/ui.py) | Main-window orchestration, dialogs, snapshots, command bindings, timers and tray | Coordinates persistence, observer, trainer and shared controls. Most feature controllers live here rather than in separate controller classes. |
+| [windows.py](../../clickless/windows.py) | Discovery, foreground/process lookup, keyboard translation, hook and global hotkey | Observer thread emits callbacks through Bridge. Discovery results are applied on the UI side. |
+| [trainer.py](../../clickless/trainer.py) | Scheduling, eligibility, weighted selection and prompt matching | Injected clock/randomness support isolated tests. The UI also constructs Train prompts directly. |
+| [interception.py](../../clickless/interception.py) | Lock-protected automatic-practice input reservations | Shared by the observer and UI; separate lifetime from `Trainer.pending`. |
+| [usage.py](../../clickless/usage.py) | Matching ordinary input against saved chords/sequences | No database writes; returns matching shortcut IDs. |
+| [finder.py](../../clickless/finder.py), [search.py](../../clickless/search.py) | Search-window lifecycle, result presentation, ranking and offline encoder | Two windows have separate query state but share one executor/model cache. |
+| [markdown_import.py](../../clickless/markdown_import.py), [backup.py](../../clickless/backup.py) | External-text parsing and backup serialization/validation, including v2 daily usage rows | Produce values for Store; dialogs and file selection remain in UI. |
+| [widgets.py](../../clickless/widgets.py), [theme.py](../../clickless/theme.py) | Reusable controls, delegate, icons, styles and live palettes | UI and auxiliary windows reuse these; custom painters resolve theme roles. |
+| [usage_dialog.py](../../clickless/usage_dialog.py), [backup_dialog.py](../../clickless/backup_dialog.py) | Focused presentation of usage history and backup app selection | Usage dialog reads parent Store; backup dialog returns selected IDs. |
 
 ## Extension points
 

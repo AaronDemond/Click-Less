@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from shortcutmaster.storage import Store,Shortcut,SYSTEM
+from clickless.storage import Store,Shortcut,SYSTEM
 
 class ControlsTests(unittest.TestCase):
     def test_migration_preserves_references(self):

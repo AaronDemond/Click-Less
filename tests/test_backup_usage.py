@@ -6,8 +6,8 @@ import uuid
 from datetime import date
 from pathlib import Path
 
-from shortcutmaster.backup import MARKER, MARKER_V1, format_backup, parse_backup
-from shortcutmaster.storage import Application, Shortcut, Store
+from clickless.backup import MARKER, MARKER_V1, format_backup, parse_backup
+from clickless.storage import Application, Shortcut, Store
 
 
 EDITOR = Application("editor", "Editor", r"C:\Editor\editor.exe")

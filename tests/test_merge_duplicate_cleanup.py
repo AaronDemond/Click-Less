@@ -12,7 +12,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-from shortcutmaster.storage import REFERENCE_PREFIX, Application, Shortcut, Store
+from clickless.storage import REFERENCE_PREFIX, Application, Shortcut, Store
 
 
 class MergeDuplicateCleanupTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class MergeDuplicateCleanupTests(unittest.TestCase):
     def merge_versions(self):
         def identity(app):
             return ("editor-family", (True, (self.versions[app.id],), app.id))
-        with patch("shortcutmaster.windows.product_version", side_effect=identity):
+        with patch("clickless.windows.product_version", side_effect=identity):
             return self.store.merge_discovered_apps([])
 
     def rows(self, app_id=None):

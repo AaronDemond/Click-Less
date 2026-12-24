@@ -6,10 +6,10 @@ os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from shortcutmaster.finder import ShortcutFinder
-from shortcutmaster.storage import Application, Shortcut, SYSTEM
-from shortcutmaster.trainer import Foreground
-from shortcutmaster.ui import MainWindow
+from clickless.finder import ShortcutFinder
+from clickless.storage import Application, Shortcut, SYSTEM
+from clickless.trainer import Foreground
+from clickless.ui import MainWindow
 
 
 class FinderTests(unittest.TestCase):

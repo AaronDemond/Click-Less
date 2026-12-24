@@ -36,4 +36,4 @@ Save, import preview and merge now share the practice-only uniqueness rule. SQLi
 
 ## Evidence
 
-The project owner approved this policy and the implementation plan in the task conversation. Canonical implementation: [Store.merge_discovered_apps, _shortcut_conflicts, _collapse_practice_duplicates, practice_duplicate and _write_shortcut](../../shortcutmaster/storage.py). Focused verification: [MergeDuplicateCleanupTests](../../tests/test_merge_duplicate_cleanup.py). User-visible behavior: [applications](../features/APPLICATIONS.md#merge-and-duplicate-cleanup).
+The project owner approved this policy and the implementation plan in the task conversation. Canonical implementation: [Store.merge_discovered_apps, _shortcut_conflicts, _collapse_practice_duplicates, practice_duplicate and _write_shortcut](../../clickless/storage.py). Focused verification: [MergeDuplicateCleanupTests](../../tests/test_merge_duplicate_cleanup.py). User-visible behavior: [applications](../features/APPLICATIONS.md#merge-and-duplicate-cleanup).

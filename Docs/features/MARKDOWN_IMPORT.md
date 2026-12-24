@@ -6,9 +6,9 @@ Import adds rows from user-selected Markdown tables to a chosen application. Und
 
 | Responsibility | Source and symbols |
 | --- | --- |
-| File selection, destination and preview dialog | [ui.py](../../shortcutmaster/ui.py): `import_markdown` |
-| Table parsing and key interpretation | [markdown_import.py](../../shortcutmaster/markdown_import.py): `read_rows`, `parse_keys`, `preview` |
-| Commit and history | [storage.py](../../shortcutmaster/storage.py): `import_shortcuts`, `_import_batch`, `import_history`, `imported_ids` |
+| File selection, destination and preview dialog | [ui.py](../../clickless/ui.py): `import_markdown` |
+| Table parsing and key interpretation | [markdown_import.py](../../clickless/markdown_import.py): `read_rows`, `parse_keys`, `preview` |
+| Commit and history | [storage.py](../../clickless/storage.py): `import_shortcuts`, `_import_batch`, `import_history`, `imported_ids` |
 | Undo confirmation and cleanup | `MainWindow.undo_import`, `Store.undo_import` |
 
 ## Parsing and preview

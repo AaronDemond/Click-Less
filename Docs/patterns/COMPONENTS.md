@@ -4,7 +4,7 @@ Check the [component catalog](../ui/COMPONENT_CATALOG.md) before adding controls
 
 ## Recycled table controls
 
-**Reference:** [ShortcutDelegate](../../shortcutmaster/widgets.py), consumed by [MainWindow.sync_row_controls](../../shortcutmaster/ui.py).
+**Reference:** [ShortcutDelegate](../../clickless/widgets.py), consumed by [MainWindow.sync_row_controls](../../clickless/ui.py).
 
 The delegate pools persistent editors by column. MainWindow mounts controls for visible rows; scrolling and deletion release them to the pool. `setEditorData` assigns the current shortcut ID, updates accessible labels and sets values with signals blocked. `destroyEditor` uses the widget's stored column because a deleted index may already be invalid.
 
@@ -14,7 +14,7 @@ Evidence: [UiTests.test_scrolling_rebinds_controls_and_keeps_offscreen_changes](
 
 ## Theme-aware controls
 
-**Reference:** `set_icon`, `ThemedIcon`, `icon_button`, `KeyCaps`, `ElidingLabel` in [widgets.py](../../shortcutmaster/widgets.py).
+**Reference:** `set_icon`, `ThemedIcon`, `icon_button`, `KeyCaps`, `ElidingLabel` in [widgets.py](../../clickless/widgets.py).
 
 ThemedIcon is owned by its widget and refreshes cached artwork on Theme.changed. Custom painters call `color(role)` when painting. ElidingLabel preserves full text for resizing and uses plain text. icon_button sets tooltip and accessible name.
 

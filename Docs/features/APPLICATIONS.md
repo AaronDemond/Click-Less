@@ -6,10 +6,10 @@ Application records provide names, executable paths and aliases used to scope pr
 
 | Responsibility | Source and symbols | State / effects |
 | --- | --- | --- |
-| Scan installed apps | [windows.py](../../shortcutmaster/windows.py): `discover_applications` | Reads Windows registry, Start Menu shortcuts and executable metadata; invokes a hidden PowerShell scan. |
+| Scan installed apps | [windows.py](../../clickless/windows.py): `discover_applications` | Reads Windows registry, Start Menu shortcuts and executable metadata; invokes a hidden PowerShell scan. |
 | Identity and versions | `app_from_path`, `product_version`, `executable_version` | Path-derived IDs and version/product identity; does not launch discovered apps. |
-| Schedule and apply | [ui.py](../../shortcutmaster/ui.py): `discover_apps`, `on_discovered`, `browse_app` | Daemon scan, Bridge delivery, UI-side persistence and refresh. |
-| Reconcile | [storage.py](../../shortcutmaster/storage.py): `merge_discovered_apps`, `_related_apps`, `_shortcut_conflicts`, `_collapse_practice_duplicates` | Merges app records, aliases, shortcut ownership and saved practice selections, then repairs leftover practice duplicates. |
+| Schedule and apply | [ui.py](../../clickless/ui.py): `discover_apps`, `on_discovered`, `browse_app` | Daemon scan, Bridge delivery, UI-side persistence and refresh. |
+| Reconcile | [storage.py](../../clickless/storage.py): `merge_discovered_apps`, `_related_apps`, `_shortcut_conflicts`, `_collapse_practice_duplicates` | Merges app records, aliases, shortcut ownership and saved practice selections, then repairs leftover practice duplicates. |
 
 ## Behavior
 

@@ -34,11 +34,11 @@ Summarize the outcome, tests run, checks skipped, documentation changes and any 
 
 ## Source and build workflow
 
-The [README](../../README.md) owns environment setup and end-user launch instructions. [pyproject.toml](../../pyproject.toml) declares Python 3.10+ and package metadata; [requirements.txt](../../requirements.txt) pins runtime dependencies. The console GUI entry and [run.py](../../run.py) both call [shortcutmaster.__main__.main](../../shortcutmaster/__main__.py).
+The [README](../../README.md) owns environment setup and end-user launch instructions. [pyproject.toml](../../pyproject.toml) declares Python 3.10+ and package metadata; [requirements.txt](../../requirements.txt) pins runtime dependencies. The console GUI entry and [run.py](../../run.py) both call [clickless.__main__.main](../../clickless/__main__.py).
 
-The documented source launch is `.\.venv\Scripts\python.exe -m shortcutmaster`. It opens persistent app state unless an explicit disposable data directory is supplied. The `--screenshot` option still constructs a Store and UI; it is not a read-only inspection command.
+The documented source launch is `.\.venv\Scripts\python.exe -m clickless`. It opens persistent app state unless an explicit disposable data directory is supplied. The `--screenshot` option still constructs a Store and UI; it is not a read-only inspection command.
 
-The documented packaging command is `powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1`. It requires the project .venv, PyInstaller and bundled assets. [build.ps1](../../build.ps1) verifies model/tokenizer hashes, packages with one-file/windowed settings, includes search licenses, excludes huggingface_hub and writes ShortcutMaster.exe to the project root. A nonzero packaging exit raises an error. The app-change skill requires successful replacement and verification of the canonical executable; a failed build must be reported as failed.
+The documented packaging command is `powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1`. It requires the project .venv, PyInstaller and bundled assets. [build.ps1](../../build.ps1) verifies model/tokenizer hashes, packages with one-file/windowed settings, includes search licenses, excludes huggingface_hub and writes Clickless.exe to the project root. A nonzero packaging exit raises an error. The app-change skill requires successful replacement and verification of the canonical executable; a failed build must be reported as failed.
 
 These commands are recorded from the checkout, not evidence of execution. Do not install dependencies or run packaging merely to establish documentation coverage.
 

@@ -1,6 +1,6 @@
 # Data access
 
-**Canonical implementation:** [Store](../../shortcutmaster/storage.py), called by [MainWindow](../../shortcutmaster/ui.py). The default database is `%LOCALAPPDATA%\ShortcutMaster\shortcuts.sqlite3`; `SHORTCUTMASTER_DATA_DIR` or the launcher's `--data-dir` changes its directory. Tests pass explicit disposable paths or `:memory:`.
+**Canonical implementation:** [Store](../../clickless/storage.py), called by [MainWindow](../../clickless/ui.py). The default database is `%LOCALAPPDATA%\Clickless\shortcuts.sqlite3`; `CLICKLESS_DATA_DIR` or the launcher's `--data-dir` changes its directory. Tests pass explicit disposable paths or `:memory:`.
 
 ## Reads and writes
 

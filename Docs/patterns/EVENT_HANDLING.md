@@ -2,7 +2,7 @@
 
 ## Observer → UI
 
-[Bridge](../../shortcutmaster/ui.py) is the Qt boundary for applications found, chords, usage IDs, performed-search keys, Finder invocation and errors. MainWindow connects handlers during initialization, before starting the observer. Worker-side callbacks emit these signals; handlers perform UI and Store work on the receiving side.
+[Bridge](../../clickless/ui.py) is the Qt boundary for applications found, chords, usage IDs, performed-search keys, Finder invocation and errors. MainWindow connects handlers during initialization, before starting the observer. Worker-side callbacks emit these signals; handlers perform UI and Store work on the receiving side.
 
 Chord payloads carry keys, Foreground and observed monotonic time. Matching uses the observation time so queued pre-prompt input cannot complete a newer prompt. Usage payloads are shortcut IDs, not arbitrary typed text.
 
@@ -19,7 +19,7 @@ The observer's callback lifetime follows the main window and its Windows message
 | Main-table performed search | Captured foreground search keys consumed | Matching state reset | FocusIn installs search_capture; FocusOut clears it. |
 | Finder hotkey | Registered global hotkey or hook fallback | Hook fallback resets matcher | Finder refocus/presentation; native unregistration at observer exit. |
 
-Canonical code: [WindowsObserver._listen/observe_usage](../../shortcutmaster/windows.py), [PracticeInterception](../../shortcutmaster/interception.py), [MainWindow.on_chord/eventFilter](../../shortcutmaster/ui.py).
+Canonical code: [WindowsObserver._listen/observe_usage](../../clickless/windows.py), [PracticeInterception](../../clickless/interception.py), [MainWindow.on_chord/eventFilter](../../clickless/ui.py).
 
 ## Precedence and edge cases
 

@@ -1,7 +1,7 @@
 .venv/
 build/
 dist/
-ShortcutMaster.exe
+Clickless.exe
 *.spec
 __pycache__/
 *.pyc

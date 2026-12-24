@@ -9,11 +9,11 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QTreeWidget
 
-from shortcutmaster.markdown_import import mode_for, parse_keys, preview, read_rows
-from shortcutmaster.storage import Application, SYSTEM, Shortcut, Store
-from shortcutmaster.trainer import Foreground, Prompt, Trainer
-from shortcutmaster.ui import MainWindow
-from shortcutmaster.windows import SoloModifier, individual_key
+from clickless.markdown_import import mode_for, parse_keys, preview, read_rows
+from clickless.storage import Application, SYSTEM, Shortcut, Store
+from clickless.trainer import Foreground, Prompt, Trainer
+from clickless.ui import MainWindow
+from clickless.windows import SoloModifier, individual_key
 
 
 DOC = r"""
@@ -161,7 +161,7 @@ class ImportTests(unittest.TestCase):
                 self.assertEqual(dialog.findChild(QTreeWidget).topLevelItemCount(),7)
                 return QDialog.Accepted
             try:
-                with patch("shortcutmaster.ui.QFileDialog.getOpenFileName",return_value=(str(path),"")), \
+                with patch("clickless.ui.QFileDialog.getOpenFileName",return_value=(str(path),"")), \
                      patch.object(QDialog,"exec",choose):
                     window.import_markdown()
                 entries = [s for s in store.shortcuts() if s.app_id=="app"]
@@ -178,8 +178,8 @@ class ImportTests(unittest.TestCase):
                 guard.complete(old,now)
                 self.assertTrue(guard.intercept((17,67),"",foreground,now))
                 with patch.object(QDialog,"exec",return_value=QDialog.Accepted), \
-                     patch("shortcutmaster.ui.QMessageBox.information"), \
-                     patch("shortcutmaster.ui.random.choice",return_value=window.apps["app"]):
+                     patch("clickless.ui.QMessageBox.information"), \
+                     patch("clickless.ui.random.choice",return_value=window.apps["app"]):
                     window.choose_training()
                 self.assertFalse(guard.intercept((17,67),"",foreground,time.monotonic()))
                 for entry in entries:

@@ -33,4 +33,4 @@ A donor that matches one preferred row by action and another by keys transfers t
 
 ## Evidence
 
-The project owner requested this recipient order and asked that documentation specify keys and action, then action, then keys. Canonical implementation: [Store._shortcut_conflicts](../../shortcutmaster/storage.py). Focused assertion: [AppVersionMergeTests.test_action_match_wins_over_different_key_match](../../tests/test_app_version_merge.py). User-visible behavior: [applications](../features/APPLICATIONS.md#conflict-handling-during-a-merge).
+The project owner requested this recipient order and asked that documentation specify keys and action, then action, then keys. Canonical implementation: [Store._shortcut_conflicts](../../clickless/storage.py). Focused assertion: [AppVersionMergeTests.test_action_match_wins_over_different_key_match](../../tests/test_app_version_merge.py). User-visible behavior: [applications](../features/APPLICATIONS.md#conflict-handling-during-a-merge).

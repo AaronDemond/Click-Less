@@ -14,11 +14,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QCheckBox
 
-from shortcutmaster.markdown_import import preview
-from shortcutmaster.storage import Application, Shortcut, Store
-from shortcutmaster.trainer import Foreground, Trainer
-from shortcutmaster.ui import MainWindow
-from shortcutmaster.windows import key_labels
+from clickless.markdown_import import preview
+from clickless.storage import Application, Shortcut, Store
+from clickless.trainer import Foreground, Trainer
+from clickless.ui import MainWindow
+from clickless.windows import key_labels
 
 
 class ReferenceShortcuts(unittest.TestCase):

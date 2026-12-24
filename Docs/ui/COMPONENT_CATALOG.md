@@ -2,16 +2,16 @@
 
 | User intent | Canonical component | Consumer | Boundary |
 | --- | --- | --- | --- |
-| Display or record shortcut keys | [KeyCaps](../../shortcutmaster/widgets.py) | Editor, rows, Reminder | Capture delegates keyboard observation; Reference displays as one expression. |
-| Select practice priority | [PriorityPicker](../../shortcutmaster/widgets.py) | ShortcutDelegate | Values 1–10; wheel ignored; caller persists. |
-| Show theme-aware icon action | [icon_button / set_icon](../../shortcutmaster/widgets.py) | Main UI and row actions | Accessible tooltip/name; refresh artwork on theme changes. |
-| Show long title without losing full text | [ElidingLabel](../../shortcutmaster/widgets.py) | Reminder and UsageDialog | Plain text, retained full text, resized elision. |
-| Reuse row controls while scrolling | [ShortcutDelegate](../../shortcutmaster/widgets.py) | Main table | Binds current ID; blocks value signals during refresh. |
-| Draw application rows | [AppDelegate](../../shortcutmaster/widgets.py) | Application picker | App text/icon presentation. |
-| Present practice prompt | [Reminder](../../shortcutmaster/ui.py) | Automatic practice and Train | Shared geometry; does not accept keyboard focus; specialized lifetime. |
-| Browse ranked lookup results | [ResultsTree / ResultDelegate](../../shortcutmaster/finder.py) | ShortcutFinder | Wrapped action/key text, reference keycaps, main input retains focus. |
-| Select backup apps | [BackupDialog](../../shortcutmaster/backup_dialog.py) | Export and restore | Filtering does not alter checked IDs. |
-| Inspect daily history | [UsageDialog / DailyChart](../../shortcutmaster/usage_dialog.py) | Row chart button | Per-shortcut range/hover state; Store owned by parent. |
+| Display or record shortcut keys | [KeyCaps](../../clickless/widgets.py) | Editor, rows, Reminder | Capture delegates keyboard observation; Reference displays as one expression. |
+| Select practice priority | [PriorityPicker](../../clickless/widgets.py) | ShortcutDelegate | Values 1–10; wheel ignored; caller persists. |
+| Show theme-aware icon action | [icon_button / set_icon](../../clickless/widgets.py) | Main UI and row actions | Accessible tooltip/name; refresh artwork on theme changes. |
+| Show long title without losing full text | [ElidingLabel](../../clickless/widgets.py) | Reminder and UsageDialog | Plain text, retained full text, resized elision. |
+| Reuse row controls while scrolling | [ShortcutDelegate](../../clickless/widgets.py) | Main table | Binds current ID; blocks value signals during refresh. |
+| Draw application rows | [AppDelegate](../../clickless/widgets.py) | Application picker | App text/icon presentation. |
+| Present practice prompt | [Reminder](../../clickless/ui.py) | Automatic practice and Train | Shared geometry; does not accept keyboard focus; specialized lifetime. |
+| Browse ranked lookup results | [ResultsTree / ResultDelegate](../../clickless/finder.py) | ShortcutFinder | Wrapped action/key text, reference keycaps, main input retains focus. |
+| Select backup apps | [BackupDialog](../../clickless/backup_dialog.py) | Export and restore | Filtering does not alter checked IDs. |
+| Inspect daily history | [UsageDialog / DailyChart](../../clickless/usage_dialog.py) | Row chart button | Per-shortcut range/hover state; Store owned by parent. |
 
 ## Choosing and extending
 

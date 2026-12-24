@@ -6,10 +6,10 @@ The catalog is the user's saved library, edited through Add Shortcut, row contro
 
 | Responsibility | Source and symbols | Dependencies |
 | --- | --- | --- |
-| Editor and row commands | [ui.py](../../shortcutmaster/ui.py): `add_shortcut`, `open_editor`, `save`, `update_enabled`, `update_priority`, `update_favorite` | Store, capture observer, shared delegate |
-| Values and validation | [storage.py](../../shortcutmaster/storage.py): `Shortcut`, `canonical_keys`, `practice_duplicate`, `_write_shortcut`, `classified` | SQLite transaction and category table |
-| Row controls | [widgets.py](../../shortcutmaster/widgets.py): `ShortcutDelegate`, `PriorityPicker`, `KeyCaps` | MainWindow callbacks; recycled widgets |
-| Reference classification | Storage constants and properties; [markdown_import.py](../../shortcutmaster/markdown_import.py): `mode_for` | Key encoding, sequence override |
+| Editor and row commands | [ui.py](../../clickless/ui.py): `add_shortcut`, `open_editor`, `save`, `update_enabled`, `update_priority`, `update_favorite` | Store, capture observer, shared delegate |
+| Values and validation | [storage.py](../../clickless/storage.py): `Shortcut`, `canonical_keys`, `practice_duplicate`, `_write_shortcut`, `classified` | SQLite transaction and category table |
+| Row controls | [widgets.py](../../clickless/widgets.py): `ShortcutDelegate`, `PriorityPicker`, `KeyCaps` | MainWindow callbacks; recycled widgets |
+| Reference classification | Storage constants and properties; [markdown_import.py](../../clickless/markdown_import.py): `mode_for` | Key encoding, sequence override |
 
 ## Behavior
 
@@ -20,7 +20,7 @@ The catalog is the user's saved library, edited through Add Shortcut, row contro
 | Unsaved shortcut draft | Cancel or close editor | Stop recording and discard draft. Previously confirmed app/category additions are separate writes. |
 | Same app already owns a practice key or practice action | Add/edit/move a conflicting practice shortcut | Show validation error; existing rows remain unchanged. |
 | Reference row repeats keys or an action already used in the app | Save or import that Reference row | The Reference row is accepted. Practice uniqueness does not apply to it. Identical Reference rows may also be saved more than once. |
-| Reference row | Ordinary matching input while ShortcutMaster runs | Times Used is not recorded for that row. |
+| Reference row | Ordinary matching input while Click Less runs | Times Used is not recorded for that row. |
 | Selected rows | Check/uncheck or delete | Apply to selection; multi-row deletion asks confirmation. Reference rows cannot be bulk-enabled for practice. |
 | Priority or favorite changes | Operate inline control | Save immediately; failed save restores prior control value and reports status. |
 | Long typed sequence | Save without override | Classify as Reference. Explicit “Practice as typed sequence” permits literal practice. |

@@ -4,19 +4,19 @@
 
 | State | Authoritative owner | Lifetime / writers | Persistence and refresh |
 | --- | --- | --- | --- |
-| Applications, shortcuts, categories | [Store](../../shortcutmaster/storage.py) | Connection owned by main UI; mutations through Store methods | SQLite; UI caches rebuilt after relevant writes/discovery. |
+| Applications, shortcuts, categories | [Store](../../clickless/storage.py) | Connection owned by main UI; mutations through Store methods | SQLite; UI caches rebuilt after relevant writes/discovery. |
 | Import membership | Store `imports` / `imported_rows` | Persists across launches and later shortcut edits | Cascading row deletion; explicit batch undo. |
 | Usage totals and dates | Store `shortcuts.uses` / `shortcut_usage` | UI handles observer IDs; backup restore writes both for newly inserted shortcuts | `increment` commits both; v2 backup restore writes payload totals and stored dates; graph queries per shortcut. |
 | Practice preferences | Store metadata and `MainWindow.practice_settings` | Confirmed app picker and Settings writes | Trainer receives copies via `configure`; selected apps survive restart. |
 | Automatic-practice running/favorites mode | MainWindow / Trainer | Current process/session | Running starts false; favorites scope is not saved with preferences. |
 | Prompt and sequence progress | `Trainer.pending`, `sequence_buffer` | Shared by automatic practice and Train, UI-controlled | Transient; Train takes precedence in `tick`. |
-| Interception reservations | [PracticeInterception](../../shortcutmaster/interception.py) | UI arms/completes/clears; hook reads under lock | Transient; can outlive pending prompt through grace period. |
-| Usage matching state | [UsageMatcher](../../shortcutmaster/usage.py) | Observer input path; replaced by `configure` | No persistence; resets on app/PID context changes or excluded input. |
+| Interception reservations | [PracticeInterception](../../clickless/interception.py) | UI arms/completes/clears; hook reads under lock | Transient; can outlive pending prompt through grace period. |
+| Usage matching state | [UsageMatcher](../../clickless/usage.py) | Observer input path; replaced by `configure` | No persistence; resets on app/PID context changes or excluded input. |
 | Train score, app, category, last shortcut, hard mode | MainWindow | Current process/training session | Not stored as usage; timer and candidate selection read these fields. |
 | Editor draft | Dialog widgets and `editing_id` | Until save/reject | Saving creates/replaces Shortcut; cancelled draft is discarded. |
 | Table rows, selection, collapse and mounted controls | MainWindow / ShortcutDelegate | Window lifetime | Derived from snapshots; row controls are recycled and rebound. |
 | Query, pending future, cancellation and timers | Each SearchWindow | Per main window or Finder instance; close cancels the owning window's request | Transient; no shared query state. |
-| Encoder/cache | [search.worker](../../shortcutmaster/search.py) and cached `load_model` | Process-wide single executor | Bundled model files; in-memory embeddings only. |
+| Encoder/cache | [search.worker](../../clickless/search.py) and cached `load_model` | Process-wide single executor | Bundled model files; in-memory embeddings only. |
 | Theme | QApplication-owned Theme and module palette | App-wide preview and commit | Scheme/custom colors in metadata; cancel restores prior appearance. |
 | Reminder geometry | Store metadata / Reminder | Drag/resize completion | Revalidated/clamped for available screen geometry when presented. |
 

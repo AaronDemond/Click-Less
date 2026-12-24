@@ -8,9 +8,9 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
-from shortcutmaster.storage import Store, SYSTEM
-from shortcutmaster.ui import MainWindow
-from shortcutmaster.usage_dialog import UsageDialog
+from clickless.storage import Store, SYSTEM
+from clickless.ui import MainWindow
+from clickless.usage_dialog import UsageDialog
 
 
 class UsageGraphTests(unittest.TestCase):

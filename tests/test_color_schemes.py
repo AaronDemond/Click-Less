@@ -9,10 +9,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QDialogButtonBox, QLabel
 
-from shortcutmaster.storage import Store, Shortcut, SYSTEM
-from shortcutmaster.theme import PALETTES, SCHEMES, color, stylesheet
-from shortcutmaster.ui import MainWindow
-from shortcutmaster.widgets import STYLE_TEMPLATE
+from clickless.storage import Store, Shortcut, SYSTEM
+from clickless.theme import PALETTES, SCHEMES, color, stylesheet
+from clickless.ui import MainWindow
+from clickless.widgets import STYLE_TEMPLATE
 
 
 def luminance(value):

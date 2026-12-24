@@ -5,9 +5,9 @@ from pathlib import Path
 import sqlite3
 from unittest.mock import Mock
 
-from shortcutmaster.storage import Application, Shortcut, Store, SYSTEM
-from shortcutmaster.trainer import Foreground, Trainer
-from shortcutmaster.usage import UsageMatcher
+from clickless.storage import Application, Shortcut, Store, SYSTEM
+from clickless.trainer import Foreground, Trainer
+from clickless.usage import UsageMatcher
 
 class FakeRandom:
     def __init__(self,value=0): self.value=value

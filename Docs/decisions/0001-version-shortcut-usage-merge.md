@@ -30,4 +30,4 @@ Undoing the donor import does not subtract usage. Undoing the recipient import d
 
 ## Evidence
 
-The project owner approved this policy and the implementation plan in the task conversation. Canonical implementation: [Store.merge_discovered_apps, _shortcut_conflicts and _merge_shortcut_usage](../../shortcutmaster/storage.py). Focused verification: [AppVersionMergeTests](../../tests/test_app_version_merge.py). User-visible behavior: [applications](../features/APPLICATIONS.md).
+The project owner approved this policy and the implementation plan in the task conversation. Canonical implementation: [Store.merge_discovered_apps, _shortcut_conflicts and _merge_shortcut_usage](../../clickless/storage.py). Focused verification: [AppVersionMergeTests](../../tests/test_app_version_merge.py). User-visible behavior: [applications](../features/APPLICATIONS.md).

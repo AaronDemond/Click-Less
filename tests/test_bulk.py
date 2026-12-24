@@ -8,8 +8,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QInputDialog, QMessageBox, QPushButton
-from shortcutmaster.storage import Shortcut, Store, SYSTEM
-from shortcutmaster.ui import MainWindow
+from clickless.storage import Shortcut, Store, SYSTEM
+from clickless.ui import MainWindow
 
 
 class BulkTests(unittest.TestCase):

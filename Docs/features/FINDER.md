@@ -6,10 +6,10 @@ The global Shortcut Finder looks up saved actions for the application active at 
 
 | Responsibility | Source and symbols |
 | --- | --- |
-| Global invocation | [windows.py](../../shortcutmaster/windows.py): RegisterHotKey/hook fallback; [ui.py](../../shortcutmaster/ui.py): `toggle_finder` |
-| Window, scope and keyboard navigation | [finder.py](../../shortcutmaster/finder.py): `ShortcutFinder`, `present`, `dismiss`, `show_matches` |
+| Global invocation | [windows.py](../../clickless/windows.py): RegisterHotKey/hook fallback; [ui.py](../../clickless/ui.py): `toggle_finder` |
+| Window, scope and keyboard navigation | [finder.py](../../clickless/finder.py): `ShortcutFinder`, `present`, `dismiss`, `show_matches` |
 | Per-window asynchronous state | `SearchWindow.search_actions`, `cancel_search`, `start_search`, `finish_search` |
-| Ranking and offline model | [search.py](../../shortcutmaster/search.py): `rank`, `keyword_score`, `semantic_matches`, `Encoder` |
+| Ranking and offline model | [search.py](../../clickless/search.py): `rank`, `keyword_score`, `semantic_matches`, `Encoder` |
 | Main table modes | `MainWindow.filter_table`, `reset_search`, `search_performed` |
 
 ## Scope and visible behavior

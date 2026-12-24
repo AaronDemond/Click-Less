@@ -1,6 +1,6 @@
-# ShortcutMaster
+# Click Less
 
-Learn keyboard shortcuts while you work. ShortcutMaster is a Windows desktop app that combines occasional practice prompts, focused training sessions, and a searchable shortcut reference.
+Learn keyboard shortcuts while you work. Click Less is a Windows desktop app that combines occasional practice prompts, focused training sessions, and a searchable shortcut reference.
 
 Build your own library or import shortcuts from Markdown. Organize them by application and category, choose what to practice, and look up an action whenever you need it.
 
@@ -8,13 +8,13 @@ Build your own library or import shortcuts from Markdown. Organize them by appli
 
 ### Run the executable
 
-Open `ShortcutMaster.exe` on a 64-bit Windows 10 or Windows 11 computer. The packaged app runs without a separate Python installation.
+Open `Clickless.exe` on a 64-bit Windows 10 or Windows 11 computer. The packaged app runs without a separate Python installation.
 
 1. Choose **Add Shortcut**, select an application, and save a shortcut and its action. Use **Browse** for an unlisted application, or **System Wide** for shortcuts that work across applications.
 2. Add more shortcuts manually or use **Import** to load a Markdown table.
 3. Press **Begin**, choose **All eligible shortcuts** or **Favorites only**, select your applications, and press **Start**.
 
-Automatic practice starts stopped each time you open the app. Keep ShortcutMaster running to receive prompts. Minimize the window to continue working; closing the window exits the app. The system tray menu also lets you begin or end practice and quit.
+Automatic practice starts stopped each time you open the app. Keep Click Less running to receive prompts. Minimize the window to continue working; closing the window exits the app. The system tray menu also lets you begin or end practice and quit.
 
 ### Run from source
 
@@ -25,7 +25,7 @@ From the project directory, run:
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m shortcutmaster
+.\.venv\Scripts\python.exe -m clickless
 ```
 
 If the `py` launcher is unavailable, use `python -m venv .venv` for the first command. After setup, only the last command is needed to start the app.
@@ -58,9 +58,9 @@ For bulk changes, use **Ctrl+click** to select separate rows or **Shift+click** 
 
 Press **Begin** and choose **All eligible shortcuts** or **Favorites only** for this session. Leave **All applications** checked, or select individual applications. Press **Start** to begin and **End** to stop. The application picker remembers your last confirmed choice. System Wide shortcuts follow the same favorites filter within the applications you select.
 
-In **Settings**, configure the prompt chance, interval in minutes, response time, and shortcut display mode. When an eligible application is active, ShortcutMaster may display a small, always-on-top prompt.
+In **Settings**, configure the prompt chance, interval in minutes, response time, and shortcut display mode. When an eligible application is active, Click Less may display a small, always-on-top prompt.
 
-**Times Used** counts each matching shortcut while ShortcutMaster is running and you work in the listed application. System Wide shortcuts count across applications. Unchecked shortcuts still count, even with practice stopped. Training and responses to automatic prompts never count. Automatic practice consumes the prompted shortcut so the active application does not perform its action.
+**Times Used** counts each matching shortcut while Click Less is running and you work in the listed application. System Wide shortcuts count across applications. Unchecked shortcuts still count, even with practice stopped. Training and responses to automatic prompts never count. Automatic practice consumes the prompted shortcut so the active application does not perform its action.
 
 ## Train in a focused session
 
@@ -72,7 +72,7 @@ Each correct response advances to another shortcut. Use **Skip** or **Escape** t
 
 ## Find a shortcut
 
-With ShortcutMaster running, press **Ctrl+Alt+Shift+S** from another application to open **Shortcut Finder**. The search field is focused immediately. Type part of an action, browse results with the arrow keys, and press **Escape** to close the finder.
+With Click Less running, press **Ctrl+Alt+Shift+S** from another application to open **Shortcut Finder**. The search field is focused immediately. Type part of an action, browse results with the arrow keys, and press **Escape** to close the finder.
 
 Results include the active application's shortcuts and System Wide shortcuts, including entries that are disabled or muted for practice.
 
@@ -84,7 +84,7 @@ Choose **Export** (**Ctrl+E**). All applications with shortcuts start checked, i
 
 The file contains a readable table for each selected app and embedded restore data. It preserves key combinations, typed sequences, reference entries, categories, favorites, priority, practice status and usage counts. It also contains local application paths. Keep it private and unedited. Settings and import history are separate from the backup.
 
-Choose **Import** (**Ctrl+I**), open the backup, review the apps and choose **Import**. ShortcutMaster adds missing applications using their saved executable paths. It skips shortcuts whose keys or actions already exist in that application, including the built-in System Wide examples. **Undo import** reverses additions one app at a time.
+Choose **Import** (**Ctrl+I**), open the backup, review the apps and choose **Import**. Click Less adds missing applications using their saved executable paths. It skips shortcuts whose keys or actions already exist in that application, including the built-in System Wide examples. **Undo import** reverses additions one app at a time.
 
 ## Import shortcuts from Markdown
 
@@ -132,7 +132,7 @@ The window supports standard Windows dragging, resizing, and snapping. The short
 
 ## Keyboard reference
 
-Except for the global Finder shortcut, these commands apply within ShortcutMaster.
+Except for the global Finder shortcut, these commands apply within Click Less.
 
 | Shortcut | Action |
 | --- | --- |
@@ -163,10 +163,10 @@ In the editor's application picker, type the beginning of an application's name 
 Shortcut data, categories, settings, import history, and usage counts are stored in:
 
 ```text
-%LOCALAPPDATA%\ShortcutMaster\shortcuts.sqlite3
+%LOCALAPPDATA%\Clickless\shortcuts.sqlite3
 ```
 
-Some elevated or protected applications cannot be monitored unless ShortcutMaster runs with matching privileges. For applications started through a launcher, you may need to select the executable that is actually running. Keyboard monitoring is Windows-specific.
+Some elevated or protected applications cannot be monitored unless Click Less runs with matching privileges. For applications started through a launcher, you may need to select the executable that is actually running. Keyboard monitoring is Windows-specific.
 
 ## Build the executable
 
@@ -177,6 +177,6 @@ After setting up the source environment, install PyInstaller and run the build s
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The script verifies the bundled search model assets and replaces `ShortcutMaster.exe` in the project root. Close the app before rebuilding.
+The script verifies the bundled search model assets and replaces `Clickless.exe` in the project root. Close the app before rebuilding.
 
 Keep a single compiled copy of the app in the project root. `.venv`, `build`, `dist`, and generated executable files are local build outputs and should not be committed.

@@ -11,7 +11,7 @@ Catalog backups already preserved each shortcut's lifetime Times Used total and 
 
 ## Decision
 
-New exports write `ShortcutMaster backup v2`. Each shortcut payload keeps the existing catalog fields and adds `usage_history`: the stored daily rows only, without zero-filled gap days. Import restores those dates for newly inserted shortcuts. Lifetime totals stay independent of the daily sum, so an undated remainder is preserved and missing days are not invented. Existing v1 backups still import and restore totals only. Duplicate practice rows remain skipped and keep the destination's own history.
+New exports write `Click Less backup v2`. Each shortcut payload keeps the existing catalog fields and adds `usage_history`: the stored daily rows only, without zero-filled gap days. Import restores those dates for newly inserted shortcuts. Lifetime totals stay independent of the daily sum, so an undated remainder is preserved and missing days are not invented. Existing v1 backups still import and restore totals only. Duplicate practice rows remain skipped and keep the destination's own history.
 
 ## Alternatives and rationale
 
@@ -28,4 +28,4 @@ Readable backup tables still show the lifetime total, not each day. Daily dates 
 
 ## Evidence
 
-The project owner requested daily-history export and restore, then asked that backup documentation describe shortcut metadata, Times Used and daily dates. Canonical implementation: [format_backup, parse_backup and _usage_history](../../shortcutmaster/backup.py), [Store.stored_usage and import_backup](../../shortcutmaster/storage.py). Focused assertions: [BackupUsageTests](../../tests/test_backup_usage.py). User-visible contract: [backup restore](../features/BACKUP_RESTORE.md).
+The project owner requested daily-history export and restore, then asked that backup documentation describe shortcut metadata, Times Used and daily dates. Canonical implementation: [format_backup, parse_backup and _usage_history](../../clickless/backup.py), [Store.stored_usage and import_backup](../../clickless/storage.py). Focused assertions: [BackupUsageTests](../../tests/test_backup_usage.py). User-visible contract: [backup restore](../features/BACKUP_RESTORE.md).

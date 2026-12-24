@@ -4,15 +4,15 @@ Error handling is boundary-specific. There is no single global error service or 
 
 | Failure | Detection / handling | User feedback | Retained state / recovery |
 | --- | --- | --- | --- |
-| Startup exception | [main](../../shortcutmaster/__main__.py) catches initialization error, then re-raises | Critical dialog | No successful launch claimed. |
+| Startup exception | [main](../../clickless/__main__.py) catches initialization error, then re-raises | Critical dialog | No successful launch claimed. |
 | Duplicate/invalid editor value | Store raises; `MainWindow.save` catches | Inline editor text | Draft remains open; correct fields and save again. |
 | SQLite editor save failure | `MainWindow.save` | Could not save | Transaction rollback; draft retained. |
 | Priority/favorite failure | Inline handlers catch ValueError/SQLite errors | Status message | Prior control restored with signals blocked. |
 | Unreadable/malformed import | `import_markdown` catches file/parse error | Cannot read Markdown | No import commit. |
 | Import/restore commit failure | Store transaction and UI catch | Import failed | Non-duplicate failure rolls back selected operation. |
 | Export open/write/commit failure | QSaveFile path in `export_backup` | Export failed | No successful export reported; atomic commit mechanism used. |
-| Semantic model/search failure | [search.py](../../shortcutmaster/search.py), [SearchWindow.finish_search](../../shortcutmaster/finder.py) | Keyword results remain; exception logged | Loader failure cached; no explicit in-app retry. |
-| Hook installation failure | [WindowsObserver._listen](../../shortcutmaster/windows.py) → Bridge.error | Main status and error text | Monitoring unavailable; app UI can remain open. |
+| Semantic model/search failure | [search.py](../../clickless/search.py), [SearchWindow.finish_search](../../clickless/finder.py) | Keyword results remain; exception logged | Loader failure cached; no explicit in-app retry. |
+| Hook installation failure | [WindowsObserver._listen](../../clickless/windows.py) → Bridge.error | Main status and error text | Monitoring unavailable; app UI can remain open. |
 | Discovery exceptions handled by scanner | Scanner/worker | Often no dialog | Partial or empty discovery; future scheduled scans may retry. |
 
 ## Cancellation versus failure

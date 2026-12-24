@@ -4,18 +4,18 @@ Use consistent terms for concepts that affect behavior or persisted data. Keep i
 
 | Term | Meaning in this app | Important distinction | Source |
 | --- | --- | --- | --- |
-| ShortcutMaster / Learning Shortcuts | This Windows desktop shortcut application | Project/skill names refer to the same checkout | [README](../README.md) |
+| Click Less / Learning Shortcuts | This Windows desktop shortcut application | Project/skill names refer to the same checkout | [README](../README.md) |
 | Catalog / shortcut library | User-saved app/category/shortcut records | User-maintained library records | [Catalog](features/CATALOG.md) |
 | Application | A stored identity with executable and possible aliases | Name alone does not determine runtime scope | [Applications](features/APPLICATIONS.md) |
 | System Wide | Special application ID `system` | Global usage/Finder scope; practice scope still has mode-specific filtering | [Automatic practice](features/AUTOMATIC_PRACTICE.md), [Train](features/TRAIN.md) |
 | Enabled | Eligible for practice subject to other filters | Disabled rows can still accumulate ordinary usage | [Usage](features/USAGE_TRACKING.md) |
-| Muted | Retained Shortcut field/legacy state used by eligibility | Not a current separate mute control; startup normalizes old muted rows | [Store](../shortcutmaster/storage.py), [controls tests](../tests/test_controls.py) |
+| Muted | Retained Shortcut field/legacy state used by eligibility | Not a current separate mute control; startup normalizes old muted rows | [Store](../clickless/storage.py), [controls tests](../tests/test_controls.py) |
 | Favorite | Saved flag used by session filters | Does not enable practice automatically | [Catalog](features/CATALOG.md) |
-| Priority | Integer 1–10 controlling practice weights | Not historical frequency or search relevance | [Trainer](../shortcutmaster/trainer.py) |
+| Priority | Integer 1–10 controlling practice weights | Not historical frequency or search relevance | [Trainer](../clickless/trainer.py) |
 | Reference | Lookup-only expression or unoverridden long sequence | May be duplicated; excluded from practice, Times Used recording and practice duplicate checks; still visible to lookup | [Catalog](features/CATALOG.md) |
 | Practice duplicate | Two practice rows in one app that share canonical keys or exact action text | Reference rows are not practice duplicates | [Applications](features/APPLICATIONS.md#merge-and-duplicate-cleanup) |
 | Improper format | Legacy reserved reference category | Compatibility input normalized toward Reference | [Import](features/MARKDOWN_IMPORT.md) |
-| Typed sequence | Ordered, case-sensitive characters encoded after `-1` | Distinct from simultaneous virtual-key combinations | [Markdown parser](../shortcutmaster/markdown_import.py) |
+| Typed sequence | Ordered, case-sensitive characters encoded after `-1` | Distinct from simultaneous virtual-key combinations | [Markdown parser](../clickless/markdown_import.py) |
 | Sequence override | Saved opt-in to practice a long sequence literally | Does not make every arbitrary reference encoding a valid practice chord | [Reference tests](../tests/test_reference_shortcuts.py) |
 | Automatic practice | Scheduled prompts with input interception | Begins stopped; separate from observation | [Automatic practice](features/AUTOMATIC_PRACTICE.md) |
 | Train | Focused scored session | Target actions pass through; score is transient | [Train](features/TRAIN.md) |
@@ -23,6 +23,6 @@ Use consistent terms for concepts that affect behavior or persisted data. Keep i
 | Import batch | Persisted membership of added shortcut IDs for one app | Undo removes surviving IDs, including edited versions | [Import/undo](features/MARKDOWN_IMPORT.md) |
 | Backup | Versioned Markdown catalog export with embedded payload | v2 includes shortcut metadata, lifetime uses and stored daily dates; omits settings and original import history. v1 files restore totals without daily dates | [Backup](features/BACKUP_RESTORE.md) |
 | Finder | Global lookup popup scoped at presentation | Main table shares search infrastructure but not its scope or ranked presentation | [Finder](features/FINDER.md) |
-| Interception grace | Reservation interval after prompt deadline/completion | Can outlive Trainer.pending; not a scheduling cooldown | [Interception](../shortcutmaster/interception.py) |
+| Interception grace | Reservation interval after prompt deadline/completion | Can outlive Trainer.pending; not a scheduling cooldown | [Interception](../clickless/interception.py) |
 
 These are observed distinctions, not new historical naming decisions. Record a future approved change affecting persisted names with the [decision template](decisions/TEMPLATE.md).

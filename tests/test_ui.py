@@ -7,10 +7,10 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QPoint, QSize
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton
-from shortcutmaster.storage import Store, Application, Shortcut, SYSTEM
-from shortcutmaster.trainer import Foreground, Prompt, Trainer
-from shortcutmaster.ui import MainWindow, Reminder
-from shortcutmaster.widgets import STYLE
+from clickless.storage import Store, Application, Shortcut, SYSTEM
+from clickless.trainer import Foreground, Prompt, Trainer
+from clickless.ui import MainWindow, Reminder
+from clickless.widgets import STYLE
 
 class UiTests(unittest.TestCase):
     @classmethod
@@ -30,7 +30,7 @@ class UiTests(unittest.TestCase):
         combo=self.window.app_combo
         combo.setCurrentIndex(combo.findData('editor'))
         QTest.mouseClick(self.window.capture,Qt.LeftButton)
-        self.window.on_chord((17,83),Foreground('ShortcutMaster.exe',os.getpid()),0)
+        self.window.on_chord((17,83),Foreground('Clickless.exe',os.getpid()),0)
         QTest.keyClicks(self.window.action,'Save document')
         QTest.mouseClick(self.window.save_button,Qt.LeftButton)
         return next(s for s in self.store.shortcuts() if s.app_id=='editor')

@@ -1,7 +1,7 @@
 import unittest
 from threading import Event
 
-from shortcutmaster.search import load_model, rank, semantic_matches
+from clickless.search import load_model, rank, semantic_matches
 
 
 BROWSER = """Restore closed tab|Close tab|Close window|New tab|New window

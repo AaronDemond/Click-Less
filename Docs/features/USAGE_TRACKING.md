@@ -1,21 +1,21 @@
 # Usage tracking and daily graph
 
-Times Used measures matching ordinary keyboard input while ShortcutMaster runs. It is separate from practice success and Train score. The chart button opens daily history for one saved shortcut.
+Times Used measures matching ordinary keyboard input while Click Less runs. It is separate from practice success and Train score. The chart button opens daily history for one saved shortcut.
 
 ## Implementation map
 
 | Responsibility | Source and symbols | State |
 | --- | --- | --- |
-| Observe and exclude modes | [windows.py](../../shortcutmaster/windows.py): `observe_usage` | Observer flags and interception result |
-| Match saved keys | [usage.py](../../shortcutmaster/usage.py): `UsageMatcher` | Chord maps, sequence tries and current prefix nodes |
-| Persist and repaint | [ui.py](../../shortcutmaster/ui.py): `record_usage`; [storage.py](../../shortcutmaster/storage.py): `increment` | Total and daily counts in one transaction |
-| Display history | [usage_dialog.py](../../shortcutmaster/usage_dialog.py): `UsageDialog`, `DailyChart` | Per-dialog shortcut ID and selected range |
+| Observe and exclude modes | [windows.py](../../clickless/windows.py): `observe_usage` | Observer flags and interception result |
+| Match saved keys | [usage.py](../../clickless/usage.py): `UsageMatcher` | Chord maps, sequence tries and current prefix nodes |
+| Persist and repaint | [ui.py](../../clickless/ui.py): `record_usage`; [storage.py](../../clickless/storage.py): `increment` | Total and daily counts in one transaction |
+| Display history | [usage_dialog.py](../../clickless/usage_dialog.py): `UsageDialog`, `DailyChart` | Per-dialog shortcut ID and selected range |
 
 ## Matching boundaries
 
 Disabled or muted practice rows still participate in ordinary usage matching. Reference entries do not: `UsageMatcher` skips `reference_only` rows, so those shortcuts record neither a Times Used total nor daily usage dates from ordinary input. App executable/aliases and System Wide are separate scopes and both can match one event. Returned IDs are a set, preventing duplicate increments for the same row within one matching call.
 
-The matcher rejects missing foreground/executable and ShortcutMaster's own process. Sequence progress resets on executable/PID change. Prefix nodes support overlapping saved sequences without keeping a general text log. Blocked practice input, training and recording reset matching state. Global Finder and performed-search capture also reset ordinary matching in their hook paths.
+The matcher rejects missing foreground/executable and Click Less's own process. Sequence progress resets on executable/PID change. Prefix nodes support overlapping saved sequences without keeping a general text log. Blocked practice input, training and recording reset matching state. Global Finder and performed-search capture also reset ordinary matching in their hook paths.
 
 The hook ignores injected keystrokes. OS hook behavior, keyboard layouts and protected/elevated applications remain platform constraints.
 

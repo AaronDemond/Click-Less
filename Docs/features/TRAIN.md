@@ -6,10 +6,10 @@ Train is a focused sequence of prompts with a score. Correct shortcuts perform r
 
 | Responsibility | Source and symbols |
 | --- | --- |
-| Setup and session ownership | [ui.py](../../shortcutmaster/ui.py): `choose_training`, `training_candidates`, `training_tick`, `finish_training` |
+| Setup and session ownership | [ui.py](../../clickless/ui.py): `choose_training`, `training_candidates`, `training_tick`, `finish_training` |
 | Correct response / skip | `MainWindow.on_chord`, `skip_training`; observer `skip_prompt` |
-| Weighted choice and matching | [trainer.py](../../shortcutmaster/trainer.py): `choose_training_shortcut`, `key_pressed` |
-| Pass-through and usage exclusion | [windows.py](../../shortcutmaster/windows.py): `training`, `observe_usage`, hook callback |
+| Weighted choice and matching | [trainer.py](../../clickless/trainer.py): `choose_training_shortcut`, `key_pressed` |
+| Pass-through and usage exclusion | [windows.py](../../clickless/windows.py): `training`, `observe_usage`, hook callback |
 
 ## Setup and selection
 

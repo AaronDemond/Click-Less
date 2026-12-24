@@ -10,9 +10,9 @@ from .storage import Application, Shortcut, SYSTEM, REFERENCE_PREFIX, long_seque
 from .windows import key_labels
 
 
-TITLE = "# ShortcutMaster backup"
-MARKER_V1 = "<!-- ShortcutMaster backup v1\n"
-MARKER = "<!-- ShortcutMaster backup v2\n"
+TITLE = "# Click Less backup"
+MARKER_V1 = "<!-- Click Less backup v1\n"
+MARKER = "<!-- Click Less backup v2\n"
 END = "\n-->"
 
 
@@ -27,7 +27,7 @@ def format_backup(apps, shortcuts, usage=None):
     grouped = defaultdict(list)
     for row in shortcuts:
         grouped[row.app_id].append(row)
-    lines = [TITLE, "", "Use **Import** in ShortcutMaster to restore this file.", ""]
+    lines = [TITLE, "", "Use **Import** in Click Less to restore this file.", ""]
     records = []
     for app in apps:
         if not grouped[app.id]:
@@ -149,11 +149,11 @@ def parse_backup(document):
     Validate all entries before the user can confirm an import.
     """
     document = document.strip()
-    if document.partition("\n")[0] != TITLE and "<!-- ShortcutMaster backup" not in document:
+    if document.partition("\n")[0] != TITLE and "<!-- Click Less backup" not in document:
         return None
     marker, version = _marker(document)
     if not document.startswith(TITLE + "\n") or marker is None or not document.endswith(END):
-        raise ValueError("Incomplete or unsupported ShortcutMaster backup.")
+        raise ValueError("Incomplete or unsupported Click Less backup.")
     try:
         records = json.loads(document.split(marker, 1)[1][:-len(END)])
         if not isinstance(records, list) or not records:
@@ -175,4 +175,4 @@ def parse_backup(document):
             result[app_id] = (app, [_shortcut(app_id, row, version) for row in rows])
         return result
     except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as error:
-        raise ValueError("Invalid ShortcutMaster backup data. Choose an intact export.") from error
+        raise ValueError("Invalid Click Less backup data. Choose an intact export.") from error

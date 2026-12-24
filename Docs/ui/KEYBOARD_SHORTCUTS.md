@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Bindings live in [MainWindow.__init__/build_ui](../../shortcutmaster/ui.py), [ShortcutFinder](../../shortcutmaster/finder.py), and the native [WindowsObserver](../../shortcutmaster/windows.py). There is no centralized remapping registry.
+Bindings live in [MainWindow.__init__/build_ui](../../clickless/ui.py), [ShortcutFinder](../../clickless/finder.py), and the native [WindowsObserver](../../clickless/windows.py). There is no centralized remapping registry.
 
 ## Binding inventory
 
