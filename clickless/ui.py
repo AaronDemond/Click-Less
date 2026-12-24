@@ -11,14 +11,14 @@ import time
 import uuid
 
 from PySide6.QtCore import Qt, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent, QSaveFile, QIODevice
-from PySide6.QtGui import QAction, QCursor, QIcon, QShortcut, QKeySequence
+from PySide6.QtGui import QAction, QColor, QCursor, QFont, QIcon, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QLineEdit, QListWidget, QListWidgetItem, QTreeWidget,
     QTreeWidgetItem, QHeaderView, QComboBox, QDoubleSpinBox, QCheckBox, QFileIconProvider,
     QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QSizeGrip, QAbstractItemView,
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
     QGridLayout, QScrollArea, QColorDialog)
-from .theme import Theme, DEFAULTS, SCHEMES, custom_colors, editable_colors, selected_scheme
+from .theme import Theme, DEFAULTS, SCHEMES, color, custom_colors, editable_colors, selected_scheme
 from .storage import (DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATEGORY,
                       REFERENCE_PREFIX, MAX_AUTO_SEQUENCE)
 from . import finder
@@ -29,6 +29,51 @@ from .markdown_import import TYPES, mode_for, preview, read_rows, resolve_destin
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
 from .widgets import STYLE_TEMPLATE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate
+
+
+# Logical columns whose header click reorders shortcut rows. Action columns stay put.
+SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
+HEADER_TITLES = {1: "Shortcut", 2: "Action", 3: "Category", 4: "Times Used", 5: "Priority", 6: "Favorite"}
+
+
+def _mix(base, accent, amount):
+    amount = min(1, max(0, amount))
+    return QColor(
+        round(base.red() * (1 - amount) + accent.red() * amount),
+        round(base.green() * (1 - amount) + accent.green() * amount),
+        round(base.blue() * (1 - amount) + accent.blue() * amount),
+    )
+
+
+class CatalogHeader(QHeaderView):
+    """Paints the active sort column in the accent color."""
+
+    def __init__(self):
+        super().__init__(Qt.Horizontal)
+        self.sorted_column = 2
+
+    def paintSection(self, painter, rect, logicalIndex):
+        if logicalIndex != self.sorted_column:
+            super().paintSection(painter, rect, logicalIndex)
+            return
+        painter.save()
+        accent = color("accent")
+        painter.fillRect(rect, _mix(color("surface"), accent, 0.22))
+        painter.fillRect(QRect(rect.left(), rect.bottom() - 2, rect.width(), 3), accent)
+        tree = self.parent()
+        text = ""
+        alignment = Qt.AlignLeft | Qt.AlignVCenter
+        if isinstance(tree, QTreeWidget) and tree.headerItem() is not None:
+            text = tree.headerItem().text(logicalIndex)
+            stored = tree.headerItem().textAlignment(logicalIndex)
+            if stored:
+                alignment = Qt.Alignment(stored) | Qt.AlignVCenter
+        font = QFont(self.font())
+        font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(font)
+        painter.setPen(accent)
+        painter.drawText(rect.adjusted(8, 0, -8, -2), alignment, text)
+        painter.restore()
 
 
 class Bridge(QObject):
@@ -383,12 +428,25 @@ class MainWindow(finder.SearchWindow):
         self.table=QTreeWidget(); self.table.setColumnCount(10)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setItemDelegate(ShortcutDelegate(self))
-        self.table.setHeaderLabels(["", "Shortcut  ↑", "Action", "Category", "Times Used", "Priority", "Favorite", "", "", ""])
+        # Action A–Z is the opening order. Groups stay in their existing app order.
+        self.sort_column=2
+        self.sort_order=Qt.AscendingOrder
+        self._sort_pending=False
+        header=CatalogHeader()
+        self.table.setHeader(header)
+        header.sorted_column=self.sort_column
+        self.table.setSortingEnabled(False)
+        self.table.setHeaderLabels(["", "Shortcut", "Action", "Category", "Times Used", "Priority", "Favorite", "", "", ""])
+        header.setSectionsClickable(True)
+        header.setSortIndicatorShown(False)
+        header.sectionClicked.connect(self.sort_by_header)
+        header.setMouseTracking(True)
+        header.installEventFilter(self)
         # Keep the edit and delete columns at their existing logical indices.
-        self.table.header().moveSection(9,7)
+        header.moveSection(9,7)
         self.table.headerItem().setTextAlignment(5,Qt.AlignCenter)
         self.table.headerItem().setTextAlignment(6,Qt.AlignCenter)
-        self.table.headerItem().setToolTip(6,"Mark shortcuts for favorites-only practice and training")
+        self.refresh_header_labels()
         self.table.setRootIsDecorated(False); self.table.setIndentation(0)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -583,11 +641,17 @@ class MainWindow(finder.SearchWindow):
         if hasattr(self,"table") and watched is self.table.viewport() and event.type()==QEvent.Resize:
             QTimer.singleShot(0,self.resize_columns)
             self.control_timer.start()
+        if hasattr(self,"table") and watched is self.table.header():
+            if event.type()==QEvent.MouseMove:
+                column=self.table.header().logicalIndexAt(event.position().toPoint())
+                watched.setCursor(Qt.PointingHandCursor if column in SORTABLE_COLUMNS else Qt.ArrowCursor)
+            elif event.type()==QEvent.Leave:
+                watched.unsetCursor()
         return super().eventFilter(watched,event)
 
     def resize_columns(self):
         width=max(320,self.table.viewport().width())
-        self.table.headerItem().setText(4,"Used" if width<960 else "Times Used")
+        self.refresh_header_labels()
         self.table.setColumnHidden(3,width<800)
         self.table.setColumnHidden(4,width<610)
         keys=min(280,max(110,round(width*.23)))
@@ -603,9 +667,116 @@ class MainWindow(finder.SearchWindow):
             self.table.setColumnWidth(col,size)
         self.empty.setGeometry(15,100,width-30,80)
 
+    def header_text(self,column):
+        width=max(320,self.table.viewport().width())
+        if column==4:
+            label="Used" if width<960 else "Times Used"
+        else:
+            label=HEADER_TITLES.get(column,"")
+        if column==self.sort_column and label:
+            label=f"{label}  {'↑' if self.sort_order==Qt.AscendingOrder else '↓'}"
+        return label
+
+    def refresh_header_labels(self):
+        item=self.table.headerItem()
+        direction="ascending" if self.sort_order==Qt.AscendingOrder else "descending"
+        for column,title in HEADER_TITLES.items():
+            item.setText(column,self.header_text(column))
+            tip=(f"Sorted {direction}. Click to reverse." if column==self.sort_column
+                 else f"Sort by {title}")
+            if column==6:
+                tip="Mark shortcuts for favorites-only practice and training. "+tip
+            item.setToolTip(column,tip)
+        header=self.table.header()
+        if isinstance(header,CatalogHeader):
+            header.sorted_column=self.sort_column
+            header.viewport().update()
+
+    def sort_value(self,shortcut):
+        column=self.sort_column
+        if column==1:
+            primary=finder.key_text(shortcut.display_keys).casefold()
+        elif column==2:
+            primary=shortcut.action.casefold()
+        elif column==3:
+            primary=shortcut.category.casefold()
+        elif column==4:
+            primary=shortcut.uses
+        elif column==5:
+            primary=shortcut.priority
+        else:
+            primary=bool(shortcut.favorite)
+        return (primary, shortcut.action.casefold(), shortcut.id)
+
+    def sort_by_header(self,column):
+        if column not in SORTABLE_COLUMNS:
+            return
+        if column==self.sort_column:
+            self.sort_order=Qt.DescendingOrder if self.sort_order==Qt.AscendingOrder else Qt.AscendingOrder
+        else:
+            self.sort_column=column
+            self.sort_order=Qt.AscendingOrder
+        self.apply_column_sort()
+
+    def _row_sort_key(self,row,by_id):
+        shortcut=by_id.get(row.data(0,Qt.UserRole))
+        if shortcut is None:
+            return ("", "", "")
+        return self.sort_value(shortcut)
+
+    def apply_column_sort(self, sync=True):
+        """Reorder existing shortcut rows inside each application group."""
+        by_id={s.id:s for s in self.shortcuts}
+        reverse=self.sort_order==Qt.DescendingOrder
+        table=self.table
+        selected={item.data(0,Qt.UserRole) for item in table.selectedItems() if item.data(0,Qt.UserRole)}
+        scroll=table.verticalScrollBar().value()
+        table.setUpdatesEnabled(False)
+        table.blockSignals(True)
+        try:
+            # Release visible editors before rows leave the tree, then mount them again.
+            for sid in list(self.mounted):
+                row=self.rows.get(sid)
+                if row is None:
+                    continue
+                for column in ShortcutDelegate.columns:
+                    table.closePersistentEditor(row,column)
+            self.mounted.clear()
+            for group,_arrow in self.table_groups.values():
+                if group.childCount()<2:
+                    continue
+                rows=group.takeChildren()
+                rows.sort(key=lambda row:self._row_sort_key(row,by_id),reverse=reverse)
+                group.addChildren(rows)
+            table.verticalScrollBar().setValue(scroll)
+            for sid in selected:
+                row=self.rows.get(sid)
+                if row is not None and not row.isHidden():
+                    row.setSelected(True)
+        finally:
+            table.blockSignals(False)
+            table.setUpdatesEnabled(True)
+        self.selection_changed()
+        self.refresh_header_labels()
+        if sync:
+            self.sync_row_controls()
+
+    def resort_sorted_column(self,column):
+        # The edited control is still inside its change signal. Reorder on the next turn.
+        if self.sort_column!=column or self._sort_pending:
+            return
+        self._sort_pending=True
+        QTimer.singleShot(0,self._finish_pending_sort)
+
+    def _finish_pending_sort(self):
+        self._sort_pending=False
+        self.apply_column_sort()
+
     def refresh_theme_icons(self):
         self.setWindowIcon(icon("bolt", "accent", 64))
         self.tray.setIcon(self.windowIcon())
+        if hasattr(self,"table"):
+            self.table.header().viewport().update()
         self.icons.pop(SYSTEM, None)
         index = self.app_combo.findData(SYSTEM)
         if index >= 0:
@@ -779,7 +950,9 @@ class MainWindow(finder.SearchWindow):
             if additions:
                 group.addChildren(additions)
         self.filter_table()
+        self.apply_column_sort(sync=False)
         self.resize_columns()
+        self.sync_row_controls()
 
     def add_group(self,app_id,position):
         group=QTreeWidgetItem()
@@ -971,6 +1144,7 @@ class MainWindow(finder.SearchWindow):
                 self.shortcuts[index] = updated
                 if sid in self.rows:
                     self.rows[sid].setText(4,f"{updated.uses:,}")
+                self.resort_sorted_column(4)
                 break
 
     def on_chord(self,keys,foreground,observed_at):
@@ -1085,6 +1259,7 @@ class MainWindow(finder.SearchWindow):
             self.status.setText(f"Could not save priority: {error}")
             return
         self.shortcuts[index]=updated
+        self.resort_sorted_column(5)
         self.status.setText(f"Saved priority {priority} for {updated.action}")
 
     def update_favorite(self,shortcut_id,checked):
@@ -1101,6 +1276,7 @@ class MainWindow(finder.SearchWindow):
             self.status.setText(f"Could not save favorite: {error}")
             return
         self.shortcuts[index]=updated
+        self.resort_sorted_column(6)
         self.status.setText(f"{'Added to' if checked else 'Removed from'} favorites · {updated.action}")
         favorites_only=self.training_favorites_only if self.training_app else self.trainer.favorites_only
         pending=self.trainer.pending
