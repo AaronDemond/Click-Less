@@ -122,7 +122,11 @@ Import history is available for imports made since the history feature was added
 
 ## Customize the appearance
 
-Press **Ctrl+Shift+C** to preview and save background, text, accent, and border colors. **Cancel** restores the previous colors; **Reset colors** restores the defaults. Saved colors persist between launches.
+Open **Settings → Color scheme** to preview Classic (the default), Light, Midnight Forest, Amethyst, or GitHub Dark. **Save** remembers your choice. **Cancel** or closing Settings restores the previous appearance.
+
+Press **Ctrl+Shift+C** to customize background, text, accent, and border colors. Save to make **Custom** available in Settings. Switching to a preset keeps your saved custom colors. **Reset colors** previews Classic.
+
+For new UI work, follow the [color scheme guide](Docs/ColorSchemes.md).
 
 The window supports standard Windows dragging, resizing, and snapping. The shortcut editor opens in a separate dialog.
 

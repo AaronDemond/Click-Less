@@ -5,13 +5,13 @@ from threading import Event
 from ctypes import wintypes as W
 
 from PySide6.QtCore import Qt, QEvent, QSize, QTimer
-from PySide6.QtGui import QColor, QCursor, QKeySequence, QShortcut, QPalette, QPainter
+from PySide6.QtGui import QCursor, QKeySequence, QShortcut, QPalette, QPainter
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QStyledItemDelegate,
     QStyle, QStyleOptionViewItem)
 
 from .storage import SYSTEM
-from .theme import mapped
+from .theme import color
 from .search import rank, semantic_matches, worker
 from .trainer import matches_application
 from .windows import key_labels
@@ -58,13 +58,14 @@ class ResultDelegate(QStyledItemDelegate):
             cap = style.rect.adjusted(5, 4, -5, -4)
             cap.setLeft(max(cap.left(), cap.right() - style.fontMetrics.horizontalAdvance(text) - 18))
             painter.setRenderHint(QPainter.Antialiasing)
-            painter.setPen(mapped(QColor("#777f85")))
-            painter.setBrush(mapped(QColor("#1c2125")))
+            painter.setPen(color("key_border"))
+            painter.setBrush(color("key"))
             painter.drawRoundedRect(cap, 6, 6)
             style.rect = cap.adjusted(4, 0, -4, 0)
             style.displayAlignment = Qt.AlignCenter
             role = QPalette.Text
-        painter.setPen(style.palette.color(role))
+        is_shortcut = index.column() == 1 and not index.data(Qt.UserRole)
+        painter.setPen(color("emphasis") if is_shortcut else style.palette.color(role))
         wrap, _ = self.text_layout(style.fontMetrics, style.rect.width(), text)
         painter.drawText(style.rect.adjusted(5, 0, -5, 0),
                          wrap | int(style.displayAlignment) | int(Qt.AlignVCenter), text)
@@ -213,7 +214,6 @@ class ShortcutFinder(SearchWindow):
             item.setToolTip(0, label.replace("<", "&lt;"))
             item.setToolTip(1, text.replace("<", "&lt;"))
             item.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
-            item.setForeground(1, QColor("#ffb454"))
             self.rows.append((search_label(s), item))
             self.actions.append(s.action)
         self.search.setPlaceholderText(

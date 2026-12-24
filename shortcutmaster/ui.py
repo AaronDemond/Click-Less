@@ -1,7 +1,6 @@
 from __future__ import annotations
 from collections import Counter
 from dataclasses import replace
-from html import escape
 import os
 import random
 import math
@@ -19,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBox
     QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QSizeGrip, QAbstractItemView,
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
     QGridLayout, QScrollArea, QColorDialog)
-from .theme import Theme, DEFAULTS
+from .theme import Theme, DEFAULTS, SCHEMES, custom_colors, editable_colors, selected_scheme
 from .storage import (DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATEGORY,
                       REFERENCE_PREFIX, MAX_AUTO_SEQUENCE)
 from . import finder
@@ -29,7 +28,7 @@ from .usage_dialog import UsageDialog
 from .markdown_import import TYPES, mode_for, preview, read_rows
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
-from .widgets import STYLE, ORANGE, icon, icon_button, ElidingLabel, KeyCaps, ShortcutDelegate
+from .widgets import STYLE_TEMPLATE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate
 
 
 class Bridge(QObject):
@@ -44,7 +43,7 @@ class Bridge(QObject):
 def line():
     widget = QFrame()
     widget.setFixedHeight(1)
-    widget.setStyleSheet("background:#535a60;border:none;")
+    widget.setObjectName("separator")
     return widget
 
 
@@ -85,12 +84,11 @@ class Reminder(QWidget):
         self.setCursor(Qt.SizeAllCursor)
         outer=QVBoxLayout(self); outer.setContentsMargins(0,0,0,0)
         panel=QFrame(); panel.setObjectName("reminderPanel")
-        panel.setStyleSheet("QFrame#reminderPanel {background:#11181d;border:1px solid #9c5b13;border-radius:12px;}")
         outer.addWidget(panel)
         layout=QVBoxLayout(panel); layout.setContentsMargins(19,13,13,13); layout.setSpacing(6)
         top=QHBoxLayout(); layout.addLayout(top)
-        logo=QLabel(); logo.setPixmap(icon("bolt",size=23).pixmap(23,23)); top.addWidget(logo)
-        self.heading=ElidingLabel(); self.heading.setStyleSheet("font-size:12px;color:#ffac38;font-weight:600;")
+        logo=QLabel(); set_icon(logo, "bolt", "accent", 23); top.addWidget(logo)
+        self.heading=ElidingLabel(); self.heading.setObjectName("reminderHeading")
         top.addWidget(self.heading,1)
         self.skip_button=QPushButton("Skip · Esc")
         self.skip_button.setFocusPolicy(Qt.NoFocus)
@@ -104,14 +102,14 @@ class Reminder(QWidget):
         self.caps=KeyCaps(); layout.addWidget(self.caps)
         self.caps.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.hidden_hint=QLabel("Recall the shortcut from memory")
-        self.hidden_hint.setStyleSheet("font-size:11px;color:#aab5c4;")
+        self.hidden_hint.setObjectName("mutedText"); self.hidden_hint.setStyleSheet("font-size:11px;")
         self.hidden_hint.setMinimumHeight(38); self.hidden_hint.hide(); layout.addWidget(self.hidden_hint)
         self.reveal_button=QPushButton("Reveal shortcut")
         self.reveal_button.setCursor(Qt.PointingHandCursor)
         self.reveal_button.setFocusPolicy(Qt.NoFocus); self.reveal_button.setStyleSheet("font-size:10px;padding:3px;")
         self.reveal_button.clicked.connect(self.reveal); self.reveal_button.hide(); layout.addWidget(self.reveal_button)
         self.revealed=False; self.hidden_keys=()
-        self.footer=ElidingLabel(Qt.ElideMiddle); self.footer.setStyleSheet("font-size:10px;color:#aab5c4;"); layout.addWidget(self.footer)
+        self.footer=ElidingLabel(Qt.ElideMiddle); self.footer.setObjectName("mutedText"); self.footer.setStyleSheet("font-size:10px;"); layout.addWidget(self.footer)
         self.deadline=0
         self.grips={}
         for left in (True,False):
@@ -121,7 +119,7 @@ class Reminder(QWidget):
                 grip.setCursor(Qt.SizeFDiagCursor if left==top else Qt.SizeBDiagCursor)
                 if not left and not top:
                     grip.setAlignment(Qt.AlignCenter)
-                    grip.setPixmap(icon("resize","#aab5c4",15).pixmap(15,15))
+                    set_icon(grip, "resize", "muted", 15)
                 self.grips[left,top]=grip
 
     def resizeEvent(self,event):
@@ -228,10 +226,16 @@ class MainWindow(finder.SearchWindow):
         super().__init__(None,Qt.Window|Qt.WindowMinMaxButtonsHint|Qt.WindowCloseButtonHint)
         self.setObjectName("window")
         self.setWindowTitle("ShortcutMaster")
-        self.setWindowIcon(icon("bolt",size=64))
         self.setMinimumSize(480,400)
         self.resize(1672,941)
         self.store=store or Store()
+        app = QApplication.instance()
+        if not hasattr(app, "shortcut_theme"):
+            app.shortcut_theme = Theme(app, STYLE_TEMPLATE)
+        self.theme = app.shortcut_theme
+        custom = custom_colors(self.store.get_colors())
+        self.theme.apply(selected_scheme(self.store.get_color_scheme(), custom), custom)
+        self.setWindowIcon(icon("bolt", "accent", 64))
         merged=self.store.merge_discovered_apps([])
         self.apps={a.id:a for a in self.store.applications()}
         self.shortcuts=self.store.shortcuts(include_references=True)
@@ -270,15 +274,10 @@ class MainWindow(finder.SearchWindow):
         self.reminder.skip_button.clicked.connect(self.skip_training)
         self._closing=False
         self.build_ui()
-        app=QApplication.instance()
-        self.theme=getattr(app,"shortcut_theme",None)
-        if self.theme is None:
-            self.theme=Theme(app,STYLE)
-            app.shortcut_theme=self.theme
-        self.theme.apply(self.store.get_colors())
         self.refresh_apps()
         self.refresh_table()
         self.setup_tray()
+        self.theme.changed.connect(self.refresh_theme_icons)
         self.add_hotkey=QShortcut(QKeySequence("Ctrl+A"),self)
         self.add_hotkey.setContext(Qt.WindowShortcut)
         self.add_hotkey.activated.connect(self.add_shortcut)
@@ -336,7 +335,7 @@ class MainWindow(finder.SearchWindow):
         self.center_widget=QWidget()
         center=QVBoxLayout(self.center_widget); center.setSpacing(10); center.setContentsMargins(0,0,0,7); body.addWidget(self.center_widget,1)
         self.add_button=QPushButton("Add Shortcut"); self.add_button.setObjectName("add")
-        self.add_button.setIcon(icon("plus",ORANGE)); self.add_button.setIconSize(QSize(18,18))
+        set_icon(self.add_button, "plus", "accent"); self.add_button.setIconSize(QSize(18,18))
         self.add_button.clicked.connect(self.add_shortcut)
         self.import_button=QPushButton("Import")
         self.import_button.clicked.connect(self.import_markdown)
@@ -423,7 +422,7 @@ class MainWindow(finder.SearchWindow):
         center.addWidget(self.bulk_bar)
         self.table.itemSelectionChanged.connect(self.selection_changed)
         self.empty=QLabel("Click Add Shortcut to create your first shortcut.",self.table)
-        self.empty.setAlignment(Qt.AlignCenter); self.empty.setStyleSheet("color:#aab5c4;font-size:13px;")
+        self.empty.setAlignment(Qt.AlignCenter); self.empty.setObjectName("mutedText"); self.empty.setStyleSheet("font-size:13px;")
 
         self.editor=QDialog(self)
         self.editor.setMinimumWidth(400)
@@ -491,13 +490,11 @@ class MainWindow(finder.SearchWindow):
         right.addSpacing(34)
         buttons=QHBoxLayout(); buttons.setSpacing(16)
         self.save_button=QPushButton("Save"); self.save_button.setObjectName("editorSave"); self.save_button.setFixedHeight(51)
-        self.save_button.setStyleSheet("QPushButton#editorSave { background:#ff9100; color:#070a0c; border:1px solid #ffaa20; font-weight:600; } QPushButton#editorSave:focus { background:#ff9100; border:3px solid #006bff; }")
         self.save_button.clicked.connect(self.save)
         self.save_button.setShortcut(QKeySequence("Alt+S"))
         self.save_button.setToolTip("Save (Alt+S)")
         self.save_button.installEventFilter(self)
         self.cancel_button=QPushButton("Cancel"); self.cancel_button.setObjectName("editorCancel"); self.cancel_button.setFixedHeight(51)
-        self.cancel_button.setStyleSheet("QPushButton#editorCancel:focus { border:3px solid #006bff; background:#1b2024; }")
         self.cancel_button.clicked.connect(self.editor.reject)
         self.cancel_button.setShortcut(QKeySequence("Alt+C"))
         self.cancel_button.setToolTip("Cancel (Alt+C)")
@@ -511,7 +508,7 @@ class MainWindow(finder.SearchWindow):
         footer=QHBoxLayout(); footer.setContentsMargins(20,0,5,0)
         self.status=QLabel("Press Begin to start automatic practice.")
         self.status.setWordWrap(True)
-        self.status.setStyleSheet("font-size:11px;color:#aab5c4;"); footer.addWidget(self.status,1)
+        self.status.setObjectName("mutedText"); self.status.setStyleSheet("font-size:11px;"); footer.addWidget(self.status,1)
         footer.addWidget(QSizeGrip(self))
         footer_widget=QWidget(); footer_widget.setMinimumHeight(27); footer_widget.setLayout(footer); root.addWidget(footer_widget)
 
@@ -606,10 +603,18 @@ class MainWindow(finder.SearchWindow):
             self.table.setColumnWidth(col,size)
         self.empty.setGeometry(15,100,width-30,80)
 
+    def refresh_theme_icons(self):
+        self.setWindowIcon(icon("bolt", "accent", 64))
+        self.tray.setIcon(self.windowIcon())
+        self.icons.pop(SYSTEM, None)
+        index = self.app_combo.findData(SYSTEM)
+        if index >= 0:
+            self.app_combo.setItemIcon(index, self.app_icon(SYSTEM))
+
     def app_icon(self,app_id):
         if app_id not in self.icons:
             app=self.apps[app_id]
-            self.icons[app_id]=icon("monitor",ORANGE,34) if app_id==SYSTEM else self.provider.icon(QFileInfo(app.executable or app.icon_path))
+            self.icons[app_id]=icon("monitor","accent",34) if app_id==SYSTEM else self.provider.icon(QFileInfo(app.executable or app.icon_path))
         return self.icons[app_id]
 
     def refresh_apps(self,combo_id=None):
@@ -691,9 +696,10 @@ class MainWindow(finder.SearchWindow):
             expanded=searching or app_id not in self.collapsed
             if expanded!=group.isExpanded():
                 group.setExpanded(expanded)
-                arrow.setIcon(icon("down" if expanded else "right",size=22))
-            self.group_names[app_id].setText(
-                f'{escape(self.apps[app_id].name)} <span style="color:#aab5c4;font-weight:400;">({count})</span>')
+                set_icon(arrow, "down" if expanded else "right", size=22)
+            name, counter = self.group_names[app_id]
+            name.setText(self.apps[app_id].name)
+            counter.setText(f" ({count})")
         self.empty.setText("No matching shortcuts." if searching else "Click Add Shortcut to create your first shortcut.")
         self.empty.setVisible(not any(counts.values()))
         self.control_timer.start()
@@ -780,17 +786,30 @@ class MainWindow(finder.SearchWindow):
         self.table.insertTopLevelItem(position,group)
         group.setFirstColumnSpanned(True); group.setFlags(Qt.ItemIsEnabled)
         group.setSizeHint(0,QSize(100,45))
-        header=QFrame(); header.setObjectName("groupHeader"); header.setStyleSheet("QFrame#groupHeader {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1b2125,stop:1 #12171b);border-top:1px solid #41494f;border-radius:7px;}")
+        header=QFrame(); header.setObjectName("groupHeader")
         layout=QHBoxLayout(header); layout.setContentsMargins(12,0,10,0); layout.setSpacing(0)
         arrow=icon_button("right" if app_id in self.collapsed else "down","Collapse or expand application",size=22)
         arrow.clicked.connect(lambda checked=False,a=app_id:self.toggle_group(a)); layout.addWidget(arrow)
         self.table_groups[app_id]=(group,arrow)
         layout.addSpacing(8)
-        picture=QLabel(); picture.setPixmap(self.app_icon(app_id).pixmap(34,34)); picture.setFixedWidth(34); layout.addWidget(picture)
+        picture = QLabel()
+        if app_id == SYSTEM:
+            set_icon(picture, "monitor", "accent", 34)
+        else:
+            picture.setPixmap(self.app_icon(app_id).pixmap(34,34))
+        picture.setFixedWidth(34)
+        layout.addWidget(picture)
         layout.addSpacing(15)
-        name=QLabel()
-        self.group_names[app_id]=name
-        name.setStyleSheet("font-size:17px;font-weight:600;"); layout.addWidget(name); layout.addStretch()
+        name = QLabel()
+        name.setTextFormat(Qt.PlainText)
+        name.setStyleSheet("font-size:17px;font-weight:600;")
+        counter = QLabel()
+        counter.setObjectName("mutedText")
+        counter.setStyleSheet("font-size:17px;")
+        self.group_names[app_id] = name, counter
+        layout.addWidget(name)
+        layout.addWidget(counter)
+        layout.addStretch()
         self.table.setItemWidget(group,0,header)
 
     def toggle_group(self,app_id):
@@ -810,7 +829,7 @@ class MainWindow(finder.SearchWindow):
             self.table.blockSignals(False)
         group.setExpanded(expanded)
         if arrow:
-            arrow.setIcon(icon("down" if expanded else "right",size=22))
+            set_icon(arrow, "down" if expanded else "right", size=22)
         self.selection_changed()
 
     def selected_ids(self):
@@ -1340,7 +1359,6 @@ class MainWindow(finder.SearchWindow):
         dialog=QDialog(self); dialog.setWindowTitle("ShortcutMaster Help"); dialog.resize(720,760)
         layout=QVBoxLayout(dialog)
         content=QTextBrowser(); content.setOpenExternalLinks(False)
-        content.setStyleSheet("QTextBrowser { background:#11171b; border:1px solid #41494e; border-radius:8px; padding:12px; }")
         content.setMarkdown("""# ShortcutMaster
 
 Practice shortcuts for the applications you use.
@@ -1399,7 +1417,9 @@ Select the chart icon next to the pencil to see daily uses. Choose **7 days**, *
 
 Press **Begin**, choose **All eligible shortcuts** or **Favorites only**, then select your applications. Press **Start** to begin automatic practice and **End** to stop it. Practice starts stopped each time you open the app. Training and Shortcut Finder remain available. Use **Settings** to configure prompts.
 
-Press **Ctrl+Shift+C** to preview and save background, text, accent and border colors, or reset to the original colors.
+## Appearance
+
+Choose a **Color scheme** in **Settings** to preview it immediately. **Save** keeps it and **Cancel** restores the previous scheme. Press **Ctrl+Shift+C** to edit custom colors. Saved colors remain available as **Custom** when you switch schemes.
 
 ## Training
 
@@ -1484,7 +1504,6 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         search.setClearButtonEnabled(True)
         layout.addWidget(search)
         app_list=QListWidget(); app_list.setMinimumHeight(180)
-        app_list.setStyleSheet("QListWidget {border:1px solid #697078; border-radius:8px; background:#15191c;} QListWidget::item {padding:6px;}")
         layout.addWidget(app_list,1)
         selected=self.practice_settings.get("apps")
         for app in sorted((a for a in self.apps.values() if a.id != SYSTEM),key=lambda a:a.name.casefold()):
@@ -1558,6 +1577,24 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         screen=(self.screen() or QApplication.primaryScreen()).availableGeometry()
         dialog.resize(min(650,screen.width()-40),min(650,screen.height()-40))
         layout=QVBoxLayout(dialog)
+        original = self.theme.scheme
+        custom = custom_colors(self.store.get_colors())
+        appearance = QHBoxLayout()
+        label = QLabel("Color scheme")
+        scheme = QComboBox()
+        scheme.setObjectName("colorScheme")
+        scheme.setAccessibleName(label.text())
+        label.setBuddy(scheme)
+        for key, name in SCHEMES.items():
+            scheme.addItem(name, key)
+        if custom:
+            scheme.addItem("Custom", "custom")
+        scheme.setCurrentIndex(scheme.findData(original))
+        scheme.currentIndexChanged.connect(lambda: self.theme.apply(scheme.currentData(), custom))
+        appearance.addWidget(label)
+        appearance.addWidget(scheme, 1)
+        layout.addLayout(appearance)
+        layout.addWidget(line())
         heading=QLabel("Automatic practice"); heading.setObjectName("heading"); layout.addWidget(heading)
         layout.addWidget(QLabel("Chance per interval (0 = never, 1 = always)"))
         chance=QDoubleSpinBox(); chance.setRange(0,1); chance.setDecimals(2); chance.setSingleStep(.05)
@@ -1574,18 +1611,26 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
             visibility.addItem(label,value)
         visibility.setCurrentIndex(max(0,visibility.findData(self.practice_settings["visibility"]))); layout.addWidget(visibility)
         note=QLabel("System Wide shortcuts apply within the selected applications. Priority determines how often each eligible shortcut appears.")
-        note.setWordWrap(True); note.setStyleSheet("font-size:10px;color:#aab5c4;"); layout.addWidget(note)
+        note.setWordWrap(True); note.setObjectName("mutedText"); note.setStyleSheet("font-size:10px;"); layout.addWidget(note)
         buttons=QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
         dialog.adjustSize()
-        if dialog.exec()!=QDialog.Accepted: return
-        self.practice_settings={"chance":chance.value(),"interval":interval.value(),"apps":self.practice_settings["apps"],
+        if dialog.exec() != QDialog.Accepted:
+            if self.theme.scheme != original:
+                self.theme.apply(original, custom)
+            return
+        self.store.save_color_scheme(scheme.currentData())
+        settings={"chance":chance.value(),"interval":interval.value(),"apps":self.practice_settings["apps"],
                                 "seconds":int(seconds.value()),"visibility":visibility.currentData()}
+        if settings == self.practice_settings:
+            self.status.setText("Settings saved")
+            return
+        self.practice_settings = settings
         self.store.save_settings(self.practice_settings)
         if not self.training_app:
             self.trainer.cancel(); self.reminder.hide(); self.observer.sequence_listening=False
         self.trainer.configure(self.practice_settings)
-        self.status.setText("Automatic practice settings saved")
+        self.status.setText("Settings saved")
 
     def training_candidates(self, app_id, category=None, favorites_only=False):
         return [s for s in self.shortcuts if (app_id == SYSTEM or s.app_id == app_id)
@@ -1617,7 +1662,6 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         mode_group=QButtonGroup(dialog); mode_group.setExclusive(True)
         for button in (random_button,choose_button):
             button.setCheckable(True)
-            button.setStyleSheet("QPushButton:checked { background:#ff9100; color:#101418; border:1px solid #ffb13a; font-weight:600; }")
             mode_group.addButton(button); mode_buttons.addWidget(button)
         random_button.setChecked(True); layout.addLayout(mode_buttons)
         applications=QComboBox()
@@ -1625,7 +1669,6 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         layout.addWidget(QLabel("Shortcut categories"))
         categories=QListWidget(); categories.setAccessibleName("Training categories")
         categories.setMaximumHeight(150)
-        categories.setStyleSheet("QListWidget {border:1px solid #697078; border-radius:8px; background:#15191c;} QListWidget::item {padding:5px;}")
         layout.addWidget(categories)
         all_categories=QCheckBox("Select all categories"); all_categories.setChecked(True)
         layout.addWidget(all_categories)
@@ -1847,8 +1890,12 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         dialog=QDialog(self)
         dialog.setWindowTitle("Customize colors")
         layout=QVBoxLayout(dialog)
-        original=self.store.get_colors()
-        values={**DEFAULTS,**original}
+        original = self.theme.scheme
+        custom = custom_colors(self.store.get_colors())
+        base = custom.get("base", "classic") if original == "custom" else original
+        values = {"base": base, **editable_colors(base)}
+        if original == "custom":
+            values.update(custom)
         buttons={}
         def choose(role):
             from PySide6.QtGui import QColor
@@ -1856,7 +1903,7 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
             if color.isValid():
                 values[role]=color.name()
                 buttons[role].setText(f"{role} · {color.name()}")
-                self.theme.apply(values)
+                self.theme.apply("custom", values)
         for role in DEFAULTS:
             button=QPushButton(f"{role} · {values[role]}")
             button.clicked.connect(lambda checked=False,r=role:choose(r))
@@ -1866,8 +1913,8 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         reset.setShortcut(QKeySequence("Alt+R"))
         reset.setToolTip("Reset colors (Alt+R)")
         def reset_colors():
-            values.update(DEFAULTS)
-            self.theme.apply(values)
+            values.update(base="classic", **DEFAULTS)
+            self.theme.apply("classic")
             for role,button in buttons.items():
                 button.setText(f"{role} · {values[role]}")
         reset.clicked.connect(reset_colors)
@@ -1876,12 +1923,16 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         actions.accepted.connect(dialog.accept); actions.rejected.connect(dialog.reject)
         layout.addWidget(actions)
         if dialog.exec()==QDialog.Accepted:
-            self.store.save_colors(values)
-            self.theme.apply(values)
+            scheme = values["base"]
+            if any(values[k] != v for k, v in editable_colors(scheme).items()):
+                scheme = "custom"
+            self.store.save_color_scheme(scheme, values if scheme == "custom" else None)
+            self.theme.apply(scheme, values)
         else:
-            self.theme.apply(original)
+            self.theme.apply(original, custom)
     def closeEvent(self,event):
         if not self._closing:
+            self.theme.changed.disconnect(self.refresh_theme_icons)
             self.finder.close()
             self.editor.reject()
             self._closing=True

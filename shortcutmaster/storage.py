@@ -463,7 +463,22 @@ class Store:
 
     def get_colors(self):
         row=self.db.execute("SELECT value FROM metadata WHERE key='colors'").fetchone()
-        return json.loads(row[0]) if row else {}
+        try:
+            colors = json.loads(row[0]) if row else {}
+        except ValueError:
+            return {}
+        return colors if isinstance(colors, dict) else {}
+
+    def get_color_scheme(self):
+        row = self.db.execute("SELECT value FROM metadata WHERE key='color_scheme'").fetchone()
+        return row[0] if row else None
+
+    def save_color_scheme(self, scheme, colors=None):
+        # A preset switch must leave the user's custom palette intact.
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO metadata VALUES('color_scheme',?)", (scheme,))
+            if colors is not None:
+                self.db.execute("INSERT OR REPLACE INTO metadata VALUES('colors',?)", (json.dumps(colors),))
 
     def save_colors(self, colors):
         with self.db:
