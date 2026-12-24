@@ -15,6 +15,7 @@ The current suite uses Python unittest in [tests](../../tests). There is no dedi
 | Area | Existing files | What assertions establish |
 | --- | --- | --- |
 | Trainer/Store | [test_core.py](../../tests/test_core.py) | Scheduling, matching, weights, selected migrations and validation |
+| Prompt interception | [test_prompt_interception.py](../../tests/test_prompt_interception.py) | Captures the production hook callback with mocked Windows APIs. Simulated key events check forwarding, suppression and score changes without installing a system hook. |
 | Main UI | [test_ui.py](../../tests/test_ui.py) | Editor, row reuse, filtering, counts, popup layout and main-window close cancelling table search |
 | Import/undo | [test_import.py](../../tests/test_import.py), [test_bulk.py](../../tests/test_bulk.py) | Parsing, conflicts, atomic save and persistent batch undo. Several ImportTests still assume a destination checklist that ordinary Markdown import no longer shows; see [markdown import](../features/MARKDOWN_IMPORT.md) and [known issues](../KNOWN_ISSUES.md). |
 | References | [test_reference_shortcuts.py](../../tests/test_reference_shortcuts.py) | Classification, override, lookup and practice exclusion |

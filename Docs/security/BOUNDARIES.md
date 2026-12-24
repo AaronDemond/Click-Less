@@ -29,7 +29,7 @@ This is an inventory of implemented boundaries, not a security certification. Ke
 
 Current source does not implement Insights mouse/focus/clipboard tracking or predicted recommendations. Reading the active process for keyboard scope is still part of foreground observation. Legacy tracking tables can be touched by migration cleanup; see [wording disagreement](../KNOWN_ISSUES.md).
 
-Train performs real keyboard actions in the target app; an action description does not authorize or validate what that target shortcut will do. Automatic practice consumes matching input under its reservation rules. Preserve this distinction when adding modes.
+Both practice modes intercept the requested answer in the target application. An extra modifier, another executable or an expired reservation can let input reach the foreground application. A saved action description cannot validate what the target app will do. See [event handling](../patterns/EVENT_HANDLING.md) and [native input limits](../KNOWN_ISSUES.md#training-shortcut-consumption).
 
 ## Network and subprocess boundaries
 

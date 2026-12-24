@@ -25,9 +25,9 @@ Settings defaults are chance 0.5, interval 5 minutes, response 30 seconds and vi
 
 A Prompt contains the selected Shortcut, executable, start time and deadline. Pending prompts cancel on expiry, missing/ineligible row or foreground mismatch. Matching rejects pre-prompt or expired input, wrong app/own process and extra modifiers. Sequences maintain exact character progress.
 
-Automatic practice arms a separate interception reservation. Matching chord input or matching sequence-prefix characters are consumed by the hook so the target app does not perform them. A reservation remains through a three-second grace period after its deadline; successful completion shortens the deadline to completion time. Cancelling Trainer alone does not necessarily remove that reservation.
+The hook consumes the requested chord or matching sequence characters in the prompt app. Only automatic practice keeps blocking repeats for three seconds after success or timeout. This grace period starts at the observed answer time on success or at the deadline on timeout. During grace, the answer can no longer earn credit.
 
-Successful responses hide the reminder and update status. They do not increment Times Used. Ending automatic practice explicitly clears interception when Train is not active. Starting Train also clears reservations, including grace periods, before allowing real actions.
+A successful response hides the reminder and updates status without increasing Times Used. Early cancellation, including a foreground mismatch detected before expiry, clears the reservation immediately. Ending automatic practice outside Train or starting Train also clears any remaining grace. A new prompt replaces the old reservation.
 
 ## Shared state and invariants
 
@@ -38,5 +38,7 @@ See [mode routing](../patterns/EVENT_HANDLING.md) for input precedence and [stat
 ## Evidence and repeatable check
 
 [TrainerTests](../../tests/test_core.py) asserts eligibility, priority weights, timeout, app changes, idle/stability thresholds and pre-prompt rejection. [UiTests.test_usage_is_saved_and_refreshed](../../tests/test_ui.py) checks that practice/grace/training input does not add ordinary uses. [ImportTests.test_dialog_and_editor](../../tests/test_import.py) checks that starting Train clears old interception.
+
+[PromptInterceptionTests](../../tests/test_prompt_interception.py) checks immediate repeat suppression after success and release after switching away and back across a practice tick.
 
 A controlled check should use a disposable store and a harmless shortcut in a scratch target app: confirm no prompt before Begin, prompt eligibility under selected app scope, consumed response, unchanged usage count and End behavior. Real hook behavior needs Windows; pure Trainer assertions alone do not establish OS-level suppression.

@@ -10,7 +10,7 @@
 | Practice preferences | Store metadata and `MainWindow.practice_settings` | Confirmed app picker and Settings writes | Trainer receives copies via `configure`; selected apps survive restart. |
 | Automatic-practice running/favorites mode | MainWindow / Trainer | Current process/session | Running starts false; favorites scope is not saved with preferences. |
 | Prompt and sequence progress | `Trainer.pending`, `sequence_buffer` | Shared by automatic practice and Train, UI-controlled | Transient; Train takes precedence in `tick`. |
-| Interception reservations | [PracticeInterception](../../clickless/interception.py) | UI arms/completes/clears; hook reads under lock | Transient; can outlive pending prompt through grace period. |
+| Answer reservation | [PracticeInterception](../../clickless/interception.py) | UI arms, completes or clears it. The hook checks it under lock. | Only automatic practice can retain it beyond the prompt for repeat suppression. |
 | Usage matching state | [UsageMatcher](../../clickless/usage.py) | Observer input path; replaced by `configure` | No persistence; resets on app/PID context changes or excluded input. |
 | Train score, app, category, last shortcut, hard mode | MainWindow | Current process/training session | Not stored as usage; timer and candidate selection read these fields. |
 | Editor draft | Dialog widgets, `editing_id` and `practice_category` | Until save/reject | Saving creates/replaces Shortcut; cancelled draft is discarded. `practice_category` remembers the practice name while the row is classified as Reference in the editor. |
@@ -24,7 +24,7 @@
 
 ## Automatic practice → Train → ordinary observation
 
-Starting Train cancels the pending prompt, hides the reminder, stops capture, sets `observer.training`, and clears automatic interception reservations. Training prompts then use the same Trainer and Reminder, but their matching actions pass through to the foreground app.
+Starting Train calls `MainWindow.cancel_prompt` to drop any automatic prompt and grace period, stops capture and sets `observer.training`. Both modes use `arm_prompt` to replace the reservation, reset sequence progress in the interceptor and enable sequence listening when needed. Only Train sets `observer.skip_prompt`.
 
 Ending Train clears the training flags, pending prompt and skip state, restores trainer configuration from practice settings, and hides the reminder. Automatic practice's running flag remains a separate state; the main timer returns to that mode if enabled. Training score never becomes usage count.
 
@@ -44,4 +44,4 @@ Application-version and related-app practice conflicts transfer usage permanentl
 
 Practice enable/disable, priority, and favorite handlers restore their controls after a failed save, with signals blocked so the restore does not write again. `update_enabled` does that from the current snapshot and returns before a showing reminder can be dismissed. The status text and retained observer state are specified in [error handling](../patterns/ERROR_HANDLING.md). Editor validation keeps the draft available. Import transactions roll back on non-duplicate failure. Theme preview is transient until accepted, but settings/color persistence is not one encompassing transaction for all UI actions.
 
-Do not infer that `Trainer.cancel` clears interception: it only clears pending matching state. Calls that must release reservations explicitly call `interception.clear`. See [data access](../patterns/DATA_ACCESS.md) and [documented gaps](../KNOWN_ISSUES.md).
+Use `MainWindow.cancel_prompt` for immediate cleanup. It clears interception, skip state and sequence listening, calls `Trainer.cancel` and hides the reminder. Calling `Trainer.cancel` alone leaves the reservation intact. On success, `on_chord` calls `interception.complete` with the attempted prompt and observation time. Completion only changes the deadline if that same prompt still owns the reservation. See [data access](../patterns/DATA_ACCESS.md) and [documented gaps](../KNOWN_ISSUES.md#training-shortcut-consumption).

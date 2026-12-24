@@ -66,9 +66,9 @@ In **Settings**, configure the prompt chance, interval in minutes, response time
 
 Choose **Train** and optionally check **Favorites only** to limit the session to enabled favorites. Select **Random app** or **Choose app**, choose one or more categories, set the response time, and optionally enable **Hard mode** to hide the shortcut keys. Switch to the selected application to begin.
 
-Each correct response advances to another shortcut. Use **Skip** or **Escape** to skip the current prompt without adding to your score. Training does not change **Times Used**.
+Each correct response earns a point and advances to the next prompt. Use **Skip** or **Escape** to skip without scoring. If Escape is the answer, use **Skip**. Training does not change **Times Used**.
 
-**Training performs real actions in the active application**, including actions such as closing tabs or files.
+**Click Less blocks the requested shortcut in the target app while the prompt is active.** Other shortcuts can still change or close your work. For example, when asked for **Ctrl+S**, pressing **Ctrl+Shift+S** can still open Save As.
 
 ## Find a shortcut
 

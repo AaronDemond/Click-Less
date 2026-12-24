@@ -26,6 +26,14 @@ This records migration cleanup of leftover tables. It does not invent a policy f
 
 Native discovery still needs separate Windows validation. See [applications](features/APPLICATIONS.md).
 
+## Training shortcut consumption
+
+**Fixed in source, native verification pending.** Before `81246ae`, answering a Train prompt could also run the command in the target app. For example, Ctrl+S could save the document while earning a point. [MainWindow.arm_prompt](../clickless/ui.py) now reserves the current answer through [PracticeInterception](../clickless/interception.py) in both modes. See the [Train check](features/TRAIN.md#evidence-and-repeatable-check) for a harmless reproduction.
+
+**Regression coverage.** [PromptInterceptionTests](../tests/test_prompt_interception.py) simulates the hook callback for held keys, automatic repeats, extra modifiers, app switches, prompt changes, skip, stop, expiry, overlapping sequences and Escape. [ImportTests.test_dialog_and_editor](../tests/test_import.py) correctly expects the old automatic reservation to clear on entering Train, but its later loop still expects active training answers to pass through. That assertion conflicts with the fix.
+
+**Standalone modifiers.** [WindowsObserver._listen](../clickless/windows.py) detects a solo modifier on release. The hook uses the interception result for usage tracking, but only suppresses release for keys already in `suppressed`. A score alone cannot establish that the target never received the modifier. Native delivery of standalone modifiers remains unverified.
+
 ## Accessibility and native input verification
 
 Existing tests establish selected focus, naming, layout, wrapping and palette behavior. They do not establish a completed screen-reader, all-DPI, OS high-contrast or global-hotkey-conflict audit. Chart per-point detail is mouse-hover-driven; keyboard-equivalent point exploration is not established. Catalog group drag and header-click column sort have no current test assertions; reorder is mouse-only besides Escape-to-cancel.

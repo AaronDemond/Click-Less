@@ -1,6 +1,6 @@
 # Train
 
-Train is a focused sequence of prompts with a score. Correct shortcuts perform real actions in the foreground application. It shares matching and reminder components with automatic practice but does not share its input-suppression behavior.
+Train gives you a series of timed prompts and a session score. Click Less consumes the requested chord or matching sequence characters in the target app. Other shortcuts can still act on your work.
 
 ## Implementation map
 
@@ -9,7 +9,8 @@ Train is a focused sequence of prompts with a score. Correct shortcuts perform r
 | Setup and session ownership | [ui.py](../../clickless/ui.py): `choose_training`, `training_candidates`, `training_tick`, `finish_training` |
 | Correct response / skip | `MainWindow.on_chord`, `skip_training`; observer `skip_prompt` |
 | Weighted choice and matching | [trainer.py](../../clickless/trainer.py): `choose_training_shortcut`, `key_pressed` |
-| Pass-through and usage exclusion | [windows.py](../../clickless/windows.py): `training`, `observe_usage`, hook callback |
+| Prompt routing | `MainWindow.arm_prompt`, `cancel_prompt` and [PracticeInterception](../../clickless/interception.py) |
+| Hook and usage exclusion | [windows.py](../../clickless/windows.py) uses `skip_prompt` for Escape and checks `training` in `observe_usage` |
 
 ## Setup and selection
 
@@ -37,12 +38,14 @@ Repeat weighting subtracts the minimum candidate weight from the previous row. S
 
 ## Side effects and lifetime
 
-Ordinary target shortcuts pass through and may modify or close target content. The special Escape skip is consumed when applicable. Observer training mode excludes all ordinary usage matching during training, not just successful answers. The score is transient and never added to stored usage.
+Train has no grace period. Once a prompt is answered, skipped, stopped or expired, a fresh press of its shortcut can reach the app unless the next prompt requests it again. Holding the answer key through a prompt change still scores only once. See [event handling](../patterns/EVENT_HANDLING.md) for repeat and release handling.
+
+While `observer.training` is set, even shortcuts that reach the app are excluded from Times Used. The score lasts only for the session.
 
 Finishing restores trainer configuration from practice settings, clears training/pending/skip state and hides the reminder. The separate automatic-practice running flag determines whether automatic practice resumes on subsequent ticks.
 
 ## Evidence and repeatable check
 
-[TrainerTests.test_training_weights_repeats_and_skip](../../tests/test_core.py) asserts weight changes and the single-candidate case. [ImportTests.test_dialog_and_editor](../../tests/test_import.py) drives the training setup and response path, asserts cleared interception and zero uses. This is not complete native-hook or modal-dialog coverage.
+[TrainerTests.test_training_weights_repeats_and_skip](../../tests/test_core.py) covers selection weights. [PromptInterceptionTests](../../tests/test_prompt_interception.py) exercises the hook callback with simulated input. See [known gaps](../KNOWN_ISSUES.md#training-shortcut-consumption) for a conflicting older assertion and native verification limits.
 
-For an approved manual check, use a scratch document and harmless shortcuts: complete one prompt, skip one, switch away during a deadline, and end the session. Verify score and unchanged usage separately. See [testing conventions](../testing/CONVENTIONS.md) and [automatic practice](AUTOMATIC_PRACTICE.md).
+In a scratch editor, enable Ctrl+A and another harmless shortcut for the editor, start Train, select part of a line and wait for a Ctrl+A prompt. Press Ctrl+A and hold A briefly. Expect one point and an unchanged selection. Once a different prompt appears, release and press Ctrl+A again. Expect Select All to work and Times Used to remain unchanged. See [testing conventions](../testing/CONVENTIONS.md).

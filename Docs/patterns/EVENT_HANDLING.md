@@ -14,7 +14,7 @@ The observer's callback lifetime follows the main window and its Windows message
 | --- | --- | --- | --- |
 | Normal work, practice stopped | Passes through | Matches saved app and System Wide rows, including disabled practice rows | UsageMatcher context resets on app/PID change. |
 | Automatic prompt/grace | Matching chord or sequence-prefix input consumed | Blocked input excluded | PracticeInterception reservation, completion/deadline and explicit clear. |
-| Train | Actions pass through; special Escape skip is consumed | All input excluded while observer.training | Training setup/finish and skip_prompt. |
+| Train | Consume the current answer and eligible Escape skip | All input excluded while `observer.training` | No grace after completion or expiry. Skip and stop clear the reservation. |
 | Editor recording | Captured own-app keys consumed | Recording excluded | stop_capture, focus loss, editor close or app switch. |
 | Main-table performed search | Captured foreground search keys consumed | Matching state reset | FocusIn installs search_capture; FocusOut clears it. |
 | Finder hotkey | Registered global hotkey or hook fallback | Hook fallback resets matcher | Finder refocus/presentation; native unregistration at observer exit. |
@@ -23,9 +23,11 @@ Canonical code: [WindowsObserver._listen/observe_usage](../../clickless/windows.
 
 ## Precedence and edge cases
 
-The hook ignores injected input. On nonmodifier key-down, Finder handling precedes performed-search capture; training Escape skip precedes ordinary matching/capture. It computes interception before ordinary usage. Recording, sequence-listening and target-chord delivery then determine emitted chord events. Suppressed keys remain suppressed on repeat/release.
+The hook ignores injected input. On nonmodifier key-down, Finder handling precedes performed-search capture; training Escape skip precedes ordinary matching/capture. It computes interception before ordinary usage. Recording, sequence-listening and target-chord delivery then determine emitted chord events.
 
-Standalone modifiers are detected on release by `SoloModifier`. Their handling is distinct from nonmodifier key-down; do not infer identical suppression for every key type without native verification. Character translation uses the foreground keyboard layout, while chord comparison uses normalized virtual modifiers.
+For a chord, `PracticeInterception.intercept` requires the exact key set, including modifiers, and the same executable path as the prompt. For a sequence it keeps the longest suffix that can start the answer. For example, typing `aaab` for `aab` consumes all four characters and completes once. A character that cannot continue or restart the sequence passes through. The hook uses the same foreground and observation time for interception and sequence delivery.
+
+A suppressed nonmodifier key stays suppressed through repeat and release even when scoring advances the prompt. Standalone modifiers follow a [different release path](../KNOWN_ISSUES.md#training-shortcut-consumption). Character translation uses the foreground keyboard layout. Chord comparisons use normalized virtual modifiers.
 
 Finder can be refocused without replacing its query. Escape is context-specific: canceling an in-progress catalog group drag (application event filter, consumed), main-window focus clearing, recording cancellation or individual-key input, performed-search query, Finder dismissal, or Train skip/answer. See [keyboard inventory](../ui/KEYBOARD_SHORTCUTS.md).
 

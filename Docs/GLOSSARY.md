@@ -20,11 +20,11 @@ Use consistent terms for concepts that affect behavior or persisted data. Keep i
 | Typed sequence | Ordered, case-sensitive characters encoded after `-1` | Distinct from simultaneous virtual-key combinations | [Markdown parser](../clickless/markdown_import.py) |
 | Sequence override | Saved opt-in to practice a long sequence literally | Does not make every arbitrary reference encoding a valid practice chord | [Reference tests](../tests/test_reference_shortcuts.py) |
 | Automatic practice | Scheduled prompts with input interception | Begins stopped; separate from observation | [Automatic practice](features/AUTOMATIC_PRACTICE.md) |
-| Train | Focused scored session | Target actions pass through; score is transient | [Train](features/TRAIN.md) |
+| Train | Focused scored session | Consumes the current answer without grace. Score is transient. | [Train](features/TRAIN.md) |
 | Times Used | Stored count of matched ordinary input | Not recorded for Reference rows; not practice success, Train score or proof target action succeeded | [Usage](features/USAGE_TRACKING.md) |
 | Import batch | Persisted membership of added shortcut IDs for one app | Undo removes surviving IDs, including edited versions | [Import/undo](features/MARKDOWN_IMPORT.md) |
 | Backup | Versioned Markdown catalog export with embedded payload | v2 includes shortcut metadata, lifetime uses and stored daily dates; omits settings and original import history. v1 files restore totals without daily dates | [Backup](features/BACKUP_RESTORE.md) |
 | Finder | Global lookup popup scoped at presentation | Main table shares search infrastructure but not its scope or ranked presentation | [Finder](features/FINDER.md) |
-| Interception grace | Reservation interval after prompt deadline/completion | Can outlive Trainer.pending; not a scheduling cooldown | [Interception](../clickless/interception.py) |
+| Interception grace | Three seconds of repeat suppression after automatic practice success or timeout | Independent of scheduling cooldown. Ends early on replacement or clear. | [Automatic practice](features/AUTOMATIC_PRACTICE.md) |
 
 These are observed distinctions, not new historical naming decisions. Record a future approved change affecting persisted names with the [decision template](decisions/TEMPLATE.md).
