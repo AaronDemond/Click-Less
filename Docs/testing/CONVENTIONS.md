@@ -24,6 +24,7 @@ The current suite uses Python unittest in [tests](../../tests). There is no dedi
 | Backup usage restore | [test_backup_usage.py](../../tests/test_backup_usage.py) | v2 daily-history round-trip, v1 totals-only import, malformed history rejection, duplicate skip, undated remainder and undo cascade |
 | Version merging | [test_app_version_merge.py](../../tests/test_app_version_merge.py) | Combined history, metadata preservation, rollback, retries, undo ownership and action-before-keys recipient selection. |
 | Merge duplicate cleanup | [test_merge_duplicate_cleanup.py](../../tests/test_merge_duplicate_cleanup.py) | Practice chord/action collapse, Reference exemption, related-app merges, already-merged cleanup and usage transfer |
+| Discovery refresh | [test_discovery_refresh.py](../../tests/test_discovery_refresh.py) | Same-ID name, icon and path-spelling updates, new-ID merge, and empty or partial scans that keep stored apps |
 
 Tests create temporary directories or in-memory Stores. UI fixtures create/reuse QApplication, commonly set QT_QPA_PLATFORM to offscreen and construct MainWindow with monitor=False and discover=False. This avoids live keyboard hooks and discovery, but still exercises store/UI initialization.
 
@@ -51,6 +52,6 @@ The project's minimum five tests does not mean five copies of implementation det
 
 ## Gaps and manual checks
 
-[BackupUsageTests](../../tests/test_backup_usage.py) covers daily-history restore and related usage edge cases. Those assertions do not by themselves establish every catalog field, cross-app rollback, path rejection or backup app-selection filtering. Version-merge tests mock version identities, so they do not establish native discovery or executable-version parsing. Native hook installation, privilege behavior, global registration conflict and complete shutdown are not established by offscreen fixtures. Accessibility tests do not equal a screen-reader audit. See [KNOWN_ISSUES](../KNOWN_ISSUES.md) for evidence and consequences.
+[BackupUsageTests](../../tests/test_backup_usage.py) covers daily-history restore and related usage edge cases. Those assertions do not by themselves establish every catalog field, cross-app rollback, path rejection or backup app-selection filtering. Version-merge tests mock version identities, so they do not establish native discovery or executable-version parsing. Discovery-refresh tests drive `on_discovered` with explicit application records and likewise do not run a live Windows scan. Native hook installation, privilege behavior, global registration conflict and complete shutdown are not established by offscreen fixtures. Accessibility tests do not equal a screen-reader audit. See [KNOWN_ISSUES](../KNOWN_ISSUES.md) for evidence and consequences.
 
 Feature pages provide repeatable manual recipes. They are unexecuted until a task explicitly performs them. Report exact selected checks, results and limitations; never describe an inspection as a passing run.

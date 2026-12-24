@@ -1155,17 +1155,27 @@ class MainWindow(finder.SearchWindow):
         if self._closing:
             return
         snapshot=frozenset(a.id for a in apps)
-        if snapshot==getattr(self,"discovered_ids",None) or not snapshot.difference(self.apps):
-            self.discovered_ids=snapshot
-            return
         self.discovered_ids=snapshot
-        remapped=self.store.merge_discovered_apps(apps)
+        new_ids=snapshot.difference(self.apps)
+        metadata_changed=any(
+            app.id in self.apps and (
+                self.apps[app.id].name, self.apps[app.id].executable, self.apps[app.id].icon_path
+            ) != (app.name, app.executable, app.icon_path)
+            for app in apps
+        )
+        if not new_ids and not metadata_changed:
+            return {}
+        remapped={}
         current=self.app_combo.currentData()
-        self.collapsed={remapped.get(x,x) for x in self.collapsed}
-        if self.training_app:
-            self.training_app=remapped.get(self.training_app,self.training_app)
-        self.practice_settings=self.store.get_settings()
-        self.trainer.settings=self.practice_settings.copy()
+        if new_ids:
+            remapped=self.store.merge_discovered_apps(apps)
+            self.collapsed={remapped.get(x,x) for x in self.collapsed}
+            if self.training_app:
+                self.training_app=remapped.get(self.training_app,self.training_app)
+            self.practice_settings=self.store.get_settings()
+            self.trainer.settings=self.practice_settings.copy()
+        else:
+            self.store.upsert_apps(apps)
         self.apps={a.id:a for a in self.store.applications()}
         self.shortcuts=self.store.shortcuts(include_references=True); self.observer.configure(self.shortcuts,self.apps)
         self.icons.clear(); self.refresh_table()
