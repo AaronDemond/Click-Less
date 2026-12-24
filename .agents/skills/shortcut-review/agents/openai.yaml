@@ -1,0 +1,7 @@
+interface:
+  display_name: "Shortcut review"
+  short_description: "Trace key routing, conflicts and focus handling"
+  default_prompt: "Use $shortcut-review to trace key routing, conflicts and focus handling and report findings without editing files."
+
+policy:
+  allow_implicit_invocation: false

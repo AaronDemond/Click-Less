@@ -7,7 +7,8 @@ from PySide6.QtWidgets import (
     QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 
-from .widgets import QColor, ElidingLabel, ORANGE
+from .theme import color
+from .widgets import ElidingLabel
 
 
 def usage_text(count):
@@ -65,12 +66,12 @@ class DailyChart(QWidget):
         top = step * ticks
         margin = max(32, painter.fontMetrics().horizontalAdvance(f"{top:,}") + 12)
         self.plot = plot = QRectF(self.rect()).adjusted(margin, 12, -32, -34)
-        muted = QColor("#aab5c4")
-        border = QColor("#41494e")
-        accent = QColor(ORANGE)
+        muted = color("muted")
+        divider = color("divider")
+        accent = color("accent")
         for i in range(ticks + 1):
             y = plot.bottom() - i * plot.height() / ticks
-            painter.setPen(border)
+            painter.setPen(divider)
             painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
             painter.setPen(muted)
             painter.drawText(QRectF(0, y-10, margin-10, 20),
@@ -99,7 +100,7 @@ class DailyChart(QWidget):
         fill.lineTo(points[-1].x(), plot.bottom())
         fill.lineTo(points[0].x(), plot.bottom())
         gradient = QLinearGradient(plot.topLeft(), plot.bottomLeft())
-        tint = QColor(ORANGE)
+        tint = color("accent")
         tint.setAlpha(64)
         gradient.setColorAt(0, tint)
         tint.setAlpha(0)
@@ -107,7 +108,7 @@ class DailyChart(QWidget):
         painter.fillPath(fill, gradient)
         painter.setPen(QPen(accent, 2.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.drawPath(line)
-        painter.setBrush(QColor("#101619"))
+        painter.setBrush(color("surface"))
         if last * 14 < plot.width():
             for point in points:
                 painter.drawEllipse(point, 3, 3)
@@ -149,10 +150,7 @@ class UsageDialog(QDialog):
             button = QPushButton(name)
             button.setAutoDefault(False)
             button.setCheckable(True)
-            button.setStyleSheet("""
-                QPushButton { padding: 5px 12px; }
-                QPushButton:checked { border-color: #ff9100; color: #ff9100; background: #1b2024; }
-            """)
+            button.setStyleSheet("QPushButton { padding: 5px 12px; }")
             self.ranges.addButton(button, days)
             controls.addWidget(button)
         self.ranges.button(7).setChecked(True)

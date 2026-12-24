@@ -5,6 +5,33 @@ For every change to the Learning Shortcuts (ShortcutMaster) app, use the `learni
 # IMPORTANT
 DO NOT RUN THE ENTIRE TEST SUIT UNLESS EXPLICITLY ASKED. I only want you to run the tests you wrote for this specific change.
 
-## UI design
 
-For new or changed UI, follow [Docs/ColorSchemes.md](Docs/ColorSchemes.md). Use shared color roles for styles, painters, and icons. Preserve live preview and check both light and dark appearances.
+# Documentation
+
+- Before Making Changes
+- Read Docs/INDEX.md.
+- Identify documentation relevant to the current task.
+- Inspect existing implementations before introducing new patterns.
+- Prefer existing abstractions, utilities, and components.
+- Identify affected architectural boundaries.
+
+## Documentation Rules
+
+- Update relevant documentation when implementation changes invalidate it.
+- Document new reusable patterns.
+- Record significant architectural decisions in docs/decisions/.
+- Reference actual source files and canonical implementations.
+- Do not document speculative functionality as implemented.
+- Do not duplicate information across documentation files.
+- Do not modify architectural rules merely to justify a conflicting implementation.
+
+
+# Implementation Rules
+
+- Do not introduce competing architectural patterns without justification.
+- Do not duplicate existing functionality.
+- Follow established naming and file organization conventions.
+- Use existing design tokens and reusable UI components.
+- Preserve backward compatibility unless explicitly instructed otherwise.
+- Never silently weaken security or validation requirements.
+

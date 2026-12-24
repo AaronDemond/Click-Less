@@ -1,0 +1,7 @@
+interface:
+  display_name: "Search review"
+  short_description: "Inspect search ranking, model assets and latency"
+  default_prompt: "Use $search-review to inspect search ranking, model assets and latency and report findings without editing files."
+
+policy:
+  allow_implicit_invocation: false

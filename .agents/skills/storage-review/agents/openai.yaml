@@ -1,0 +1,7 @@
+interface:
+  display_name: "Storage review"
+  short_description: "Check persistence, migrations, backup and recovery"
+  default_prompt: "Use $storage-review to check persistence, migrations, backup and recovery and report findings without editing files."
+
+policy:
+  allow_implicit_invocation: false

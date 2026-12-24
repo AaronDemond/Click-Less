@@ -1,0 +1,7 @@
+interface:
+  display_name: "Release check"
+  short_description: "Review Windows packaging and release evidence"
+  default_prompt: "Use $release-check to review windows packaging and release evidence and report findings without editing files."
+
+policy:
+  allow_implicit_invocation: false

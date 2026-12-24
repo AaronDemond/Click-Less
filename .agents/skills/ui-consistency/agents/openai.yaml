@@ -1,0 +1,7 @@
+interface:
+  display_name: "UI consistency"
+  short_description: "Check desktop controls, focus, themes and layout"
+  default_prompt: "Use $ui-consistency to check desktop controls, focus, themes and layout and report findings without editing files."
+
+policy:
+  allow_implicit_invocation: false
