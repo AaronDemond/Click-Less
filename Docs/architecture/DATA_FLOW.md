@@ -18,9 +18,9 @@ Evidence: [UiTests.test_duplicate_validation_preserves_data](../../tests/test_ui
 
 ## Import and undo
 
-`MainWindow.import_markdown` reads UTF-8 text with optional BOM, attempts backup detection, and otherwise parses Markdown tables. The preview reads current shortcuts and categories for the selected destination. Changing destination rebuilds the preview.
+`MainWindow.import_markdown` reads UTF-8 text with optional BOM, attempts backup detection, and otherwise parses Markdown tables. `read_rows` binds a table to a `## appname` heading only when that heading is followed by exactly one blank line and then the table. `resolve_destination` sends that table to the matching application, or creates an application named by the heading; tables without that heading layout import into System Wide. There is no destination picker. Preview lists each row's resolved application and compares it with Store rows for that app only.
 
-Acceptance passes candidate values to `Store.import_shortcuts`. Store rechecks conflicts under the transaction, records only accepted IDs in `imported_rows`, and records created categories in `imports`. Preview counts are not a guarantee of commit counts. UI reloads from Store after success.
+Acceptance upserts any heading-created apps that have ready rows, then passes candidates to `Store.import_shortcuts`. Store groups by `app_id`, rechecks conflicts under one transaction, records only accepted IDs in `imported_rows`, and records created categories in `imports` with one undo batch per application. Preview counts are not a guarantee of commit counts. UI reloads from Store after success.
 
 Undo selects a persisted batch, confirms removal, then deletes remaining member shortcuts and cleans up unused categories. Edits do not sever membership; undo removes edited imported rows too. Shared category cleanup can be transferred to a later import. See [Markdown import](../features/MARKDOWN_IMPORT.md) and [backup restore](../features/BACKUP_RESTORE.md).
 

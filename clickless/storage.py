@@ -5,7 +5,7 @@ import os
 import re
 import sqlite3
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -444,10 +444,29 @@ class Store:
                 self._write_shortcut(shortcut.classified())
 
     def import_shortcuts(self, shortcuts, filename):
+        """Commit shortcuts in one transaction, with one undo batch per application."""
         if not shortcuts:
             return None
+        grouped = defaultdict(list)
+        for shortcut in shortcuts:
+            grouped[shortcut.app_id].append(shortcut)
+        batches = []
         with self._shortcut_transaction():
-            return self._import_batch(shortcuts[0].app_id, shortcuts, filename)
+            for app_id, group in grouped.items():
+                batch = self._import_batch(app_id, group, filename)
+                if batch is not None:
+                    batches.append(batch)
+        if not batches:
+            return None
+        return batches[0] if len(batches) == 1 else batches
+
+    def imported_ids(self, batch):
+        if isinstance(batch, (list, tuple)):
+            ids = set()
+            for item in batch:
+                ids |= self.imported_ids(item)
+            return ids
+        return {r[0] for r in self.db.execute("SELECT shortcut_id FROM imported_rows WHERE batch=?", (batch,))}
 
     def import_backup(self, groups, filename):
         """Commit all selected apps together, keeping one undo entry per app."""
@@ -503,9 +522,6 @@ class Store:
             (app_id, filename, json.dumps(sorted(created)))).lastrowid
         self.db.executemany("INSERT INTO imported_rows VALUES(?,?)", ((sid,batch) for sid in added))
         return batch
-
-    def imported_ids(self, batch):
-        return {r[0] for r in self.db.execute("SELECT shortcut_id FROM imported_rows WHERE batch=?", (batch,))}
 
     def import_history(self):
         return self.db.execute("""SELECT i.*, a.name, count(r.shortcut_id) AS remaining

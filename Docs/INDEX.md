@@ -27,7 +27,7 @@ Choose the row closest to your task. Follow related links only as needed. For a 
 | Edit, enable, favorite, prioritize or classify shortcuts | [Catalog](features/CATALOG.md) | [Store access](patterns/DATA_ACCESS.md), [row controls](patterns/COMPONENTS.md) |
 | Discover apps or reconcile executable versions/aliases | [Applications](features/APPLICATIONS.md) | [Background work](patterns/ASYNC_OPERATIONS.md) |
 | Find shortcut storage, duplicate rules, or merge/cleanup behavior | [Applications: merge and cleanup](features/APPLICATIONS.md#merge-and-duplicate-cleanup) | [Catalog uniqueness](features/CATALOG.md#keys-identity-and-invariants), [shortcut storage](patterns/DATA_ACCESS.md#shortcut-and-metadata-storage) |
-| Import Markdown, skip conflicts or undo a batch | [Markdown import and undo](features/MARKDOWN_IMPORT.md) | [Data flow](architecture/DATA_FLOW.md) |
+| Import Markdown by `##` heading, skip conflicts or undo a batch | [Markdown import and undo](features/MARKDOWN_IMPORT.md) | [Data flow](architecture/DATA_FLOW.md) |
 | Export or restore selected apps, including shortcut metadata and daily usage | [Backup and restore](features/BACKUP_RESTORE.md) | [Trust boundaries](security/BOUNDARIES.md), [usage tracking](features/USAGE_TRACKING.md) |
 | Schedule prompts while working | [Automatic practice](features/AUTOMATIC_PRACTICE.md) | [Input routing](patterns/EVENT_HANDLING.md) |
 | Run focused scored practice | [Train](features/TRAIN.md) | [Shared state](architecture/STATE_MANAGEMENT.md) |

@@ -38,6 +38,12 @@ Editor save and import paths catch selected errors, and priority/favorite restor
 
 This is a boundary description, not evidence of observed data loss. Future changes should test their actual error path rather than borrow guarantees from another handler. See [error handling](patterns/ERROR_HANDLING.md).
 
+## Markdown import destination tests lag the heading-only UI
+
+Ordinary Markdown import no longer shows a destination application list. Each table goes to the application named by a `## appname` heading followed by one blank line, or to System Wide when that layout is missing. A reported defect of the previous picker was that selecting more than one application copied the same rows into every selected app.
+
+**Evidence:** [import_markdown](../clickless/ui.py) and [resolve_destination](../clickless/markdown_import.py) implement heading-only routing. [ImportTests](../tests/test_import.py) still includes destination-checklist helpers and cases such as `test_unheaded_table_imports_into_every_checked_app` and `test_unchecking_skips_a_headed_table_and_multi_app_commit_keeps_batches`. Those tests describe the removed picker. Heading-only dialog tests for the current UI were not rewritten after the picker was removed, so this page does not treat the routing change as a passing run.
+
 ## README color-guide navigation
 
 README refers to Docs/ColorSchemes.md. The engineering layout places palette/control guidance in [DESIGN_SYSTEM](ui/DESIGN_SYSTEM.md) and behavior in [THEMES](features/THEMES.md). [ColorSchemes.md](ColorSchemes.md) now serves as a compatibility entry point, preserving the existing root link without duplicating guidance.

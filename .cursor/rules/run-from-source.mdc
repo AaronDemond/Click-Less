@@ -1,0 +1,14 @@
+---
+description: Never build the Click Less executable; always run from source
+alwaysApply: true
+---
+
+# Run from source
+
+Never build or replace `Clickless.exe`. Do not run `build.ps1` or PyInstaller unless the user explicitly asks to package.
+
+After app changes, run and verify from source:
+
+```powershell
+.\.venv\Scripts\python.exe -m clickless
+```

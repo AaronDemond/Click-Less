@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Read catalog | `applications`, `shortcuts`, `categories` | New immutable values; references excluded from shortcuts unless requested. |
 | Save row(s) | `save`, `save_many` | Classification, validation and duplicate checks within `_shortcut_transaction`. |
-| Import | `import_shortcuts`, `import_backup` | Conflicts skipped, accepted IDs recorded; backup restore also writes validated daily rows for inserted IDs; non-duplicate failures roll back transaction. |
+| Import | `upsert_apps`, `import_shortcuts`, `import_backup` | Markdown import may create heading-named apps, then `import_shortcuts` groups by `app_id` with one undo batch per app in one transaction; conflicts skipped, accepted IDs recorded; backup restore also writes validated daily rows for inserted IDs; non-duplicate failures roll back transaction. |
 | Delete / bulk enable | `delete_many`, `set_enabled` | Transactional batches; reference category protected from bulk enable. |
 | Usage | `increment`, `stored_usage`, `usage_history` | Total/day increment together; `stored_usage` returns saved dates without gap filling; graph reads fill date gaps. |
 | Preferences | `save_settings`, `save_color_scheme`, geometry/color helpers | JSON or scalar metadata; separate calls do not form a global UI transaction. |

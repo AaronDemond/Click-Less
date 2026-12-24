@@ -25,7 +25,7 @@ from . import finder
 from .backup import format_backup, parse_backup
 from .backup_dialog import BackupDialog
 from .usage_dialog import UsageDialog
-from .markdown_import import TYPES, mode_for, preview, read_rows
+from .markdown_import import TYPES, mode_for, preview, read_rows, resolve_destination
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
 from .widgets import STYLE_TEMPLATE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate
@@ -1264,17 +1264,15 @@ class MainWindow(finder.SearchWindow):
         dialog.setWindowTitle("Import shortcuts")
         dialog.resize(940,560)
         layout=QVBoxLayout(dialog)
-        layout.addWidget(QLabel("Destination application"))
-        destination=QComboBox()
-        for i in range(self.app_combo.count()):
-            destination.addItem(self.app_combo.itemIcon(i),self.app_combo.itemText(i),self.app_combo.itemData(i))
-        destination.setCurrentIndex(max(0,destination.findData(self.app_combo.currentData())))
-        layout.addWidget(destination)
+        note=QLabel("Each table imports into the application named by the ## heading above it. Tables without that heading import into System Wide.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
         table=QTreeWidget()
+        table.setObjectName("importPreview")
         table.setRootIsDecorated(False)
-        table.setHeaderLabels(["Line","Shortcut","Type","Action","Category","Status"])
-        table.header().setSectionResizeMode(3,QHeaderView.Stretch)
-        for i,width in enumerate((52,140,148,200,144,200)):
+        table.setHeaderLabels(["Line","Application","Shortcut","Type","Action","Category","Status"])
+        table.header().setSectionResizeMode(4,QHeaderView.Stretch)
+        for i,width in enumerate((52,140,140,148,200,144,200)):
             table.setColumnWidth(i,width)
         layout.addWidget(table,1)
         summary=QLabel()
@@ -1285,49 +1283,60 @@ class MainWindow(finder.SearchWindow):
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+        known=list(self.apps.values())
+        destinations={}
+        grouped={}
+        for parsed in rows:
+            heading=parsed[4] if len(parsed)>4 else None
+            app=resolve_destination(heading,known)
+            if app.id not in {item.id for item in known}:
+                known.append(app)
+            destinations[app.id]=app
+            grouped.setdefault(app.id,[]).append(parsed[:4])
         ready=[]
-
-        def refresh():
-            app_id=destination.currentData()
-            table.clear()
-            ready.clear()
-            duplicates=0
-            for row in preview(rows,app_id,self.store.shortcuts(include_references=True),self.store.categories(app_id)):
+        duplicates=0
+        existing=self.store.shortcuts(include_references=True)
+        for app_id, app_rows in grouped.items():
+            app_name=destinations[app_id].name
+            for row in preview(app_rows,app_id,existing,self.store.categories(app_id)):
                 kind=""
                 if row.shortcut:
                     ready.append(row.shortcut)
                     kind="Reference only" if row.shortcut.reference_only else TYPES[mode_for(row.shortcut.keys)]
                 elif row.status=="Duplicate":
                     duplicates+=1
-                item=QTreeWidgetItem(table,[str(row.line),row.text,kind,row.action,row.category,row.status])
-                for col in range(1,6):
+                item=QTreeWidgetItem(table,[str(row.line),app_name,row.text,kind,row.action,row.category,row.status])
+                for col in range(1,7):
                     item.setToolTip(col,item.text(col).replace("<","&lt;"))
-            references=sum(s.reference_only for s in ready)
-            summary.setText(f"{len(ready)} ready · {references} reference only · {duplicates} duplicates")
-            confirm.setEnabled(bool(ready))
-
-        destination.currentIndexChanged.connect(refresh)
-        refresh()
+        references=sum(s.reference_only for s in ready)
+        summary.setText(f"{len(ready)} ready · {references} reference only · {duplicates} duplicates")
+        confirm.setEnabled(bool(ready))
         result=dialog.exec()
         dialog.deleteLater()
         if not result or not ready:
             return
+        created=[app for app in destinations.values()
+                 if app.id not in self.apps and any(s.app_id==app.id for s in ready)]
         try:
+            if created:
+                self.store.upsert_apps(created)
             batch=self.store.import_shortcuts(ready,Path(path).name)
-            imported=self.store.imported_ids(batch)
+            imported=self.store.imported_ids(batch) if batch is not None else set()
         except (sqlite3.Error, ValueError) as error:
             QMessageBox.warning(self,"Import failed",f"No shortcuts imported. {error}")
             return
+        if created:
+            self.apps={a.id:a for a in self.store.applications()}
+            self.refresh_apps()
         if batch is not None:
             self.undo_button.show()
-        app_id=ready[0].app_id
-        self.collapsed.discard(app_id)
+        self.collapsed.difference_update(s.app_id for s in ready if s.id in imported)
         self.reload()
         saved=[s for s in ready if s.id in imported]
         if saved:
             self.table.setCurrentItem(self.rows[saved[0].id])
         references=sum(s.reference_only for s in saved)
-        self.status.setText(f"{len(saved)} imported · {references} reference only · {len(rows)-len(saved)} duplicates")
+        self.status.setText(f"{len(saved)} imported · {references} reference only · {len(ready)-len(saved)} duplicates")
 
     def undo_import(self):
         self.stop_capture()
@@ -1389,7 +1398,7 @@ Use **Undo import** to choose a recorded import and remove its shortcuts and unu
 
 For bulk changes, **Ctrl+click** individual rows or **Shift+click** a range. Choose **Check**, **Uncheck** or **Delete** below the table.
 
-Choose **Import**, open a UTF-8 Markdown file, select the destination app and review the preview. Only ready rows are added. Existing entries are preserved.
+Choose **Import**, open a UTF-8 Markdown file, and review the preview. Name the application with a `## ApplicationName` heading and a blank line above each table. Tables without that heading import into **System Wide**. Only ready rows are added. Existing entries are preserved.
 
 | Shortcut | Action | Category |
 | --- | --- | --- |

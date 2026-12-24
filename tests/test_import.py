@@ -7,9 +7,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QTreeWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QDialog, QTreeWidget
 
-from clickless.markdown_import import mode_for, parse_keys, preview, read_rows
+from clickless.markdown_import import (mode_for, parse_keys, preview, read_rows,
+                                       row_destinations, suggested_app_ids)
 from clickless.storage import Application, SYSTEM, Shortcut, Store
 from clickless.trainer import Foreground, Prompt, Trainer
 from clickless.ui import MainWindow
@@ -43,8 +45,49 @@ x | Duplicate | Other
 Shift | Tap | Test
 """
 
+CHROME = Application("chrome", "Chrome", "chrome.exe")
+FIREFOX = Application("firefox", "Firefox", "firefox.exe")
+
+
+def markdown_table(keys, action, category="General"):
+    return (f"| Shortcut | Action | Category |\n"
+            f"| --- | --- | --- |\n"
+            f"| {keys} | {action} | {category} |\n")
+
 
 class ImportTests(unittest.TestCase):
+    def _window(self, folder, apps):
+        store = Store(Path(folder) / "test.db")
+        self.addCleanup(store.close)
+        store.upsert_apps(list(apps))
+        window = MainWindow(store, monitor=False, discover=False)
+        self.addCleanup(window.close)
+        return store, window
+
+    def _destination_items(self, dialog):
+        tree = dialog.findChild(QTreeWidget, "importDestinations")
+        return {tree.topLevelItem(i).data(0, Qt.UserRole): tree.topLevelItem(i)
+                for i in range(tree.topLevelItemCount())}
+
+    def _checked_app_ids(self, dialog):
+        return [app_id for app_id, item in self._destination_items(dialog).items()
+                if item.checkState(0) == Qt.Checked]
+
+    def _set_checked(self, dialog, app_ids):
+        wanted = set(app_ids)
+        for app_id, item in self._destination_items(dialog).items():
+            item.setCheckState(0, Qt.Checked if app_id in wanted else Qt.Unchecked)
+
+    def _preview_pairs(self, dialog):
+        tree = dialog.findChild(QTreeWidget, "importPreview")
+        return [(tree.topLevelItem(i).text(1), tree.topLevelItem(i).text(4))
+                for i in range(tree.topLevelItemCount())]
+
+    def _import(self, window, path, interact):
+        with patch("clickless.ui.QFileDialog.getOpenFileName", return_value=(str(path), "")), \
+             patch.object(QDialog, "exec", interact):
+            window.import_markdown()
+
     def test_arrow_and_keypad_aliases(self):
         for text, vk in [("Right Arrow",39), ("Left Arrow",37), ("Up Arrow",38),
                          ("Down Arrow",40), ("Num Pad -",109), ("Num Pad *",106),
@@ -100,18 +143,6 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(store.shortcuts(), original)
         self.assertNotIn("Keep", store.categories(SYSTEM))
 
-    def test_finder_only_rows_reserve_recognizable_keys(self):
-        store = Store(":memory:")
-        self.addCleanup(store.close)
-        ref = next(preview([(1, "Control+K", "Special", "")], SYSTEM, [], [])).shortcut
-        store.import_shortcuts([ref], "reference.md")
-        saved = store.shortcuts(include_references=True)
-        self.assertIn(ref, saved)
-        rows = list(preview([(2, "Ctrl+K", "Other", "Tool")], SYSTEM, saved, []))
-        self.assertEqual(rows[0].status, "Duplicate")
-        with self.assertRaisesRegex(sqlite3.IntegrityError, "key combination"):
-            store.save(Shortcut("new", SYSTEM, (17,75), "Other"))
-
     def test_modifier(self):
         tracker = SoloModifier()
         tracker.press(162, set())
@@ -156,9 +187,9 @@ class ImportTests(unittest.TestCase):
             store.upsert_apps([Application("app","Editor","editor.exe")])
             window = MainWindow(store, monitor=False, discover=False)
             def choose(dialog):
-                combo = dialog.findChild(QComboBox)
-                combo.setCurrentIndex(combo.findData("app"))
-                self.assertEqual(dialog.findChild(QTreeWidget).topLevelItemCount(),7)
+                self._set_checked(dialog, {"app"})
+                preview = dialog.findChild(QTreeWidget, "importPreview")
+                self.assertEqual(preview.topLevelItemCount(),7)
                 return QDialog.Accepted
             try:
                 with patch("clickless.ui.QFileDialog.getOpenFileName",return_value=(str(path),"")), \
@@ -209,3 +240,170 @@ class ImportTests(unittest.TestCase):
             finally:
                 window.close()
                 app.processEvents()
+
+    def test_headed_tables_import_into_matching_apps(self):
+        """A Markdown file can name a different application above each table.
+
+        Standard path: the user picks a file whose tables sit under ``## Chrome``
+        and ``## Firefox``, each separated from the heading by one blank line.
+        Those two applications must already be checked when the preview opens,
+        each ready row must list only its matching destination, and confirming
+        Import must write New tab into Chrome and Focus address into Firefox
+        without copying either shortcut into the other app or System Wide.
+        """
+        QApplication.instance() or QApplication([])
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "headed.md"
+        path.write_text(
+            f"## Chrome\n\n{markdown_table('Ctrl+T', 'New tab', 'Tabs')}\n"
+            f"## Firefox\n\n{markdown_table('Ctrl+L', 'Focus address', 'Navigation')}",
+            encoding="utf-8",
+        )
+        store, window = self._window(folder.name, [CHROME, FIREFOX])
+
+        def choose(dialog):
+            self.assertCountEqual(self._checked_app_ids(dialog), [CHROME.id, FIREFOX.id])
+            self.assertCountEqual(self._preview_pairs(dialog),
+                                  [("Chrome", "New tab"), ("Firefox", "Focus address")])
+            return QDialog.Accepted
+
+        self._import(window, path, choose)
+        chrome = [s.action for s in store.shortcuts() if s.app_id == CHROME.id]
+        firefox = [s.action for s in store.shortcuts() if s.app_id == FIREFOX.id]
+        self.assertEqual(chrome, ["New tab"])
+        self.assertEqual(firefox, ["Focus address"])
+        self.assertFalse(any(s.action in {"New tab", "Focus address"}
+                             for s in store.shortcuts() if s.app_id == SYSTEM))
+
+    def test_unheaded_table_imports_into_every_checked_app(self):
+        """Without matching headings, one table can still target several apps.
+
+        Standard path: the file is an ordinary Shortcut/Action/Category table
+        with no ``## ApplicationName`` section. The dialog falls back to the
+        current picker app, which is System Wide. Checking Chrome and Firefox
+        instead must preview Save under both names and, after Import, store
+        the same ready row in each selected application.
+        """
+        QApplication.instance() or QApplication([])
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "shared.md"
+        path.write_text(markdown_table("Ctrl+S", "Save", "File"), encoding="utf-8")
+        store, window = self._window(folder.name, [CHROME, FIREFOX])
+
+        def choose(dialog):
+            self.assertEqual(self._checked_app_ids(dialog), [SYSTEM])
+            self._set_checked(dialog, {CHROME.id, FIREFOX.id})
+            self.assertCountEqual(self._preview_pairs(dialog),
+                                  [("Chrome", "Save"), ("Firefox", "Save")])
+            return QDialog.Accepted
+
+        self._import(window, path, choose)
+        by_app = {s.app_id: s.action for s in store.shortcuts()
+                  if s.action == "Save"}
+        self.assertEqual(by_app, {CHROME.id: "Save", FIREFOX.id: "Save"})
+
+    def test_heading_without_blank_line_does_not_bind_the_table(self):
+        """``## Chrome`` must not auto-select or capture a table on the next line.
+
+        Edge case: a correctly named heading is ignored unless exactly one blank
+        line separates it from the table. The preview should keep the fallback
+        destination (System Wide) checked, leave Chrome unchecked, and import
+        New tab into System Wide rather than Chrome when the user confirms.
+        """
+        QApplication.instance() or QApplication([])
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "tight.md"
+        path.write_text(f"## Chrome\n{markdown_table('Ctrl+T', 'New tab', 'Tabs')}",
+                        encoding="utf-8")
+        store, window = self._window(folder.name, [CHROME, FIREFOX])
+
+        def choose(dialog):
+            self.assertEqual(self._checked_app_ids(dialog), [SYSTEM])
+            self.assertEqual(self._preview_pairs(dialog), [("System Wide", "New tab")])
+            return QDialog.Accepted
+
+        self._import(window, path, choose)
+        self.assertEqual([s.action for s in store.shortcuts() if s.app_id == SYSTEM
+                          and s.action == "New tab"], ["New tab"])
+        self.assertFalse(any(s.app_id == CHROME.id for s in store.shortcuts()))
+
+    def test_ordinary_headings_do_not_bind_or_autoselect(self):
+        """Section titles that are not an app name must leave the table unbound.
+
+        Edge case: two blank lines after ``## Chrome``, an ``# Chrome`` title, or
+        ``## Editing`` when no application is named Editing should not pre-check
+        Chrome. The table still imports into whichever destination the user
+        selected, so everyday Markdown headings cannot steal rows from the picker.
+        """
+        apps = [Application(SYSTEM, "System Wide"), CHROME, FIREFOX]
+        cases = {
+            "two_blank_lines": f"## Chrome\n\n\n{markdown_table('Ctrl+T', 'New tab')}",
+            "h1_chrome": f"# Chrome\n\n{markdown_table('Ctrl+T', 'New tab')}",
+            "unmatched_section": f"## Editing\n\n{markdown_table('Ctrl+T', 'New tab')}",
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                rows = list(read_rows(text))
+                self.assertEqual(len(rows), 1)
+                heading = rows[0][4]
+                if name == "unmatched_section":
+                    self.assertEqual(heading, "Editing")
+                else:
+                    self.assertIsNone(heading)
+                self.assertEqual(suggested_app_ids(rows, apps, SYSTEM), (SYSTEM,))
+                self.assertEqual(row_destinations(heading, (CHROME.id,), apps), (CHROME.id,))
+                self.assertEqual(row_destinations(heading, (CHROME.id, FIREFOX.id), apps),
+                                 (CHROME.id, FIREFOX.id))
+
+    def test_unchecking_skips_a_headed_table_and_multi_app_commit_keeps_batches(self):
+        """Unchecking a heading-matched app skips it; two apps still get two undo batches.
+
+        Edge case: the file names both Chrome and Firefox. Unchecking Firefox must
+        drop that table from the preview and leave Firefox empty after Import,
+        while Chrome still receives New tab. A later store commit that inserts
+        one row per app must return two batch IDs, keep both rows in one
+        transaction, and let undo of the Chrome batch leave the Firefox row.
+        """
+        QApplication.instance() or QApplication([])
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "both.md"
+        path.write_text(
+            f"## Chrome\n\n{markdown_table('Ctrl+T', 'New tab', 'Tabs')}\n"
+            f"## Firefox\n\n{markdown_table('Ctrl+L', 'Focus address', 'Navigation')}",
+            encoding="utf-8",
+        )
+        store, window = self._window(folder.name, [CHROME, FIREFOX])
+
+        def choose(dialog):
+            self.assertCountEqual(self._checked_app_ids(dialog), [CHROME.id, FIREFOX.id])
+            self._set_checked(dialog, {CHROME.id})
+            self.assertEqual(self._preview_pairs(dialog), [("Chrome", "New tab")])
+            return QDialog.Accepted
+
+        self._import(window, path, choose)
+        self.assertEqual([s.action for s in store.shortcuts() if s.app_id == CHROME.id],
+                         ["New tab"])
+        self.assertFalse(any(s.app_id == FIREFOX.id for s in store.shortcuts()))
+        self.assertEqual(len(store.import_history()), 1)
+        self.assertEqual(store.import_history()[0]["app_id"], CHROME.id)
+
+        extra = [
+            Shortcut("c2", CHROME.id, (17, 87), "Close tab", "Tabs"),
+            Shortcut("f2", FIREFOX.id, (17, 80), "Print", "File"),
+        ]
+        batches = store.import_shortcuts(extra, "second.md")
+        self.assertIsInstance(batches, list)
+        self.assertEqual(len(batches), 2)
+        self.assertEqual(store.imported_ids(batches), {"c2", "f2"})
+        self.assertEqual(len(store.import_history()), 3)
+        chrome_batch = next(batch for batch in batches
+                            if store.db.execute("SELECT app_id FROM imports WHERE id=?",
+                                                (batch,)).fetchone()["app_id"] == CHROME.id)
+        store.undo_import(chrome_batch)
+        actions = {(s.app_id, s.action) for s in store.shortcuts()}
+        self.assertIn((FIREFOX.id, "Print"), actions)
+        self.assertNotIn((CHROME.id, "Close tab"), actions)

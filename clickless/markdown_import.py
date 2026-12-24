@@ -1,12 +1,13 @@
 """Read Markdown tables as data. Never render HTML or follow links."""
 from dataclasses import dataclass
+import hashlib
 import re
 import uuid
 
 from markdown_it import MarkdownIt
 
-from .storage import (REFERENCE_CATEGORY, REFERENCE_PREFIX, Shortcut, canonical_keys,
-                      is_reference_category, long_sequence)
+from .storage import (Application, REFERENCE_CATEGORY, REFERENCE_PREFIX, SYSTEM, Shortcut,
+                      canonical_keys, is_reference_category, long_sequence)
 from .windows import KEY_NAMES, MODIFIERS
 
 
@@ -62,27 +63,82 @@ def parse_keys(text):
     return (-1, *map(ord, text))
 
 
+def _plain(token):
+    return "".join(child.content for child in token.children
+                   if child.type in ("text", "code_inline")).strip()
+
+
+def matched_app_ids(heading, applications):
+    if not heading:
+        return ()
+    name = heading.casefold()
+    return tuple(app.id for app in applications if app.name.casefold() == name)
+
+
+def app_from_heading(name):
+    digest = hashlib.sha256(("heading:" + name.casefold()).encode()).hexdigest()[:24]
+    return Application(digest, name)
+
+
+def resolve_destination(heading, applications):
+    """One table goes to one app: a ## heading names it, otherwise System Wide."""
+    apps = list(applications)
+    if heading:
+        matched = matched_app_ids(heading, apps)
+        if matched:
+            return next(app for app in apps if app.id == matched[0])
+        return app_from_heading(heading)
+    return next(app for app in apps if app.id == SYSTEM)
+
+
 def read_rows(markdown):
     in_table = False
+    collecting_heading = False
+    pending_heading = None
+    table_heading = None
+    heading_parts = []
+    heading_end = None
     for token in MarkdownIt("commonmark").enable("table").parse(markdown):
-        if token.type == "table_open":
+        if token.type == "heading_open":
+            collecting_heading = token.tag == "h2"
+            heading_parts = []
+            heading_end = token.map[1] if token.map else None
+            if not collecting_heading:
+                pending_heading = None
+        elif collecting_heading and token.type == "inline":
+            heading_parts.append(_plain(token))
+        elif token.type == "heading_close":
+            if collecting_heading:
+                pending_heading = (" ".join(part for part in heading_parts if part), heading_end)
+            collecting_heading = False
+        elif token.type == "table_open":
+            start = token.map[0] if token.map else None
+            if (pending_heading and start is not None and pending_heading[1] is not None
+                    and start == pending_heading[1] + 1):
+                table_heading = pending_heading[0] or None
+            else:
+                table_heading = None
+            pending_heading = None
             in_table = True
             columns = None
         elif token.type == "tr_open":
             cells = []
             line = token.map[0] + 1
         elif token.type == "inline" and in_table:
-            cells.append("".join(child.content for child in token.children
-                                 if child.type in ("text", "code_inline")).strip())
+            cells.append(_plain(token))
         elif token.type == "tr_close":
             if columns is None:
                 names = [cell.casefold() for cell in cells]
                 columns = ([names.index(h) for h in HEADERS]
                            if all(names.count(h) == 1 for h in HEADERS) else [])
             elif columns:
-                yield (line, *(cells[i] for i in columns))
+                yield (line, *(cells[i] for i in columns), table_heading)
         elif token.type == "table_close":
             in_table = False
+            table_heading = None
+        elif token.nesting == 1 and token.type.endswith("_open") and not in_table:
+            pending_heading = None
+            collecting_heading = False
 
 
 @dataclass
@@ -103,7 +159,8 @@ def preview(rows, app_id, existing, categories):
             seen_keys.add(canonical_keys(s.keys))
             seen_actions.add(s.action.strip())
     names = {c.casefold(): c for c in categories}
-    for line, text, action, category in rows:
+    for parsed in rows:
+        line, text, action, category = parsed[:4]
         action = action.strip()
         row = PreviewRow(line, text, action, category, "")
         try:

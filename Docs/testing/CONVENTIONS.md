@@ -16,7 +16,7 @@ The current suite uses Python unittest in [tests](../../tests). There is no dedi
 | --- | --- | --- |
 | Trainer/Store | [test_core.py](../../tests/test_core.py) | Scheduling, matching, weights, selected migrations and validation |
 | Main UI | [test_ui.py](../../tests/test_ui.py) | Editor, row reuse, filtering, counts, popup layout and main-window close cancelling table search |
-| Import/undo | [test_import.py](../../tests/test_import.py), [test_bulk.py](../../tests/test_bulk.py) | Parsing, conflicts, atomic save, selection and persistent batch undo |
+| Import/undo | [test_import.py](../../tests/test_import.py), [test_bulk.py](../../tests/test_bulk.py) | Parsing, conflicts, atomic save and persistent batch undo. Several ImportTests still assume a destination checklist that ordinary Markdown import no longer shows; see [markdown import](../features/MARKDOWN_IMPORT.md) and [known issues](../KNOWN_ISSUES.md). |
 | References | [test_reference_shortcuts.py](../../tests/test_reference_shortcuts.py) | Classification, override, lookup and practice exclusion |
 | Finder/ranking | [test_finder.py](../../tests/test_finder.py), [test_search.py](../../tests/test_search.py) | Scope changes, cancellation, keyboard lookup, keyword and actual model matches |
 | Controls/themes | [test_controls.py](../../tests/test_controls.py), [test_color_schemes.py](../../tests/test_color_schemes.py) | Layout/control state and preview/persistence/contrast cases |

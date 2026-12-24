@@ -3,6 +3,8 @@
 For every non mino modification you must write at least 5 tests. At minimum two tests for standard behaviour, and three tests for edge cases. Each test should have ample documentation. Before you write the tests, you should present to me, in your own words, what each of the tests you will write will verify. Only once I give the confirmation should you write the tests and run them.
 
 # IMPORTANT
+NEVER BUILD THE EXECUTABLE. Do not run `build.ps1`, PyInstaller, or replace `Clickless.exe`. Always run and verify from source: `.\.venv\Scripts\python.exe -m clickless`
+
 DO NOT RUN THE ENTIRE TEST SUIT UNLESS EXPLICITLY ASKED. I only want you to run the tests you wrote for this specific change.
 
 

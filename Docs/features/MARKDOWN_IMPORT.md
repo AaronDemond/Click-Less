@@ -1,15 +1,40 @@
 # Markdown import and undo
 
-Import adds rows from user-selected Markdown tables to a chosen application. Undo removes the remaining rows belonging to a recorded import, including their later edits. Backup detection shares the Import entry point but follows the separate [backup restore](BACKUP_RESTORE.md) path, which restores catalog metadata and, for v2 files, stored daily usage dates. Ordinary Markdown table import still starts accepted practice rows at zero uses.
+Import adds rows from user-selected Markdown tables. The destination application is taken from the import file, not from a picker in the dialog. Name the application with this exact layout immediately above each table:
+
+```markdown
+## appname
+
+| Shortcut | Action | Category |
+| --- | --- | --- |
+| Ctrl+C | Copy | Editing |
+```
+
+That is a level-2 heading (`## appname`), then one blank line, then a recognized Shortcut/Action/Category table. Apps must be specified that way in the input file or the table is treated as **System Wide**. A heading with no blank line, two or more blank lines, or a different heading level is not a proper application heading.
+
+Each table imports into one application only. Rows are not copied into every app in the catalog. A heading that matches an existing application name (case-insensitive) uses that app. A proper heading that does not match creates an application record named by the heading. Undo removes the remaining rows belonging to a recorded import, including their later edits. Backup detection shares the Import entry point but follows the separate [backup restore](BACKUP_RESTORE.md) path, which restores catalog metadata and, for v2 files, stored daily usage dates. Ordinary Markdown table import still starts accepted practice rows at zero uses.
 
 ## Implementation map
 
 | Responsibility | Source and symbols |
 | --- | --- |
-| File selection, destination and preview dialog | [ui.py](../../clickless/ui.py): `import_markdown` |
-| Table parsing and key interpretation | [markdown_import.py](../../clickless/markdown_import.py): `read_rows`, `parse_keys`, `preview` |
-| Commit and history | [storage.py](../../clickless/storage.py): `import_shortcuts`, `_import_batch`, `import_history`, `imported_ids` |
+| File selection and preview dialog | [ui.py](../../clickless/ui.py): `import_markdown` |
+| Table parsing, heading binding and destination | [markdown_import.py](../../clickless/markdown_import.py): `read_rows`, `resolve_destination`, `app_from_heading`, `parse_keys`, `preview` |
+| Commit and history | [storage.py](../../clickless/storage.py): `upsert_apps`, `import_shortcuts`, `_import_batch`, `import_history`, `imported_ids` |
 | Undo confirmation and cleanup | `MainWindow.undo_import`, `Store.undo_import` |
+
+## Destination
+
+`read_rows` yields an optional heading with each data row. `resolve_destination` maps that heading:
+
+| Given | Then |
+| --- | --- |
+| `## appname`, one blank line, then a recognized table | Import that table into the application named `appname`. |
+| Heading text matches an existing application name | Use that existing app (case-insensitive). |
+| Proper heading, no matching application | Create an application named by the heading, then import into it. |
+| No heading, `#` heading, extra blank lines, or heading jammed against the table | Treat the table as **System Wide**. |
+
+There is no destination application list in the preview dialog. The preview Application column reports the resolved name. New heading-created apps are written with `upsert_apps` only after the user confirms Import, and only for destinations that have ready rows.
 
 ## Parsing and preview
 
@@ -17,27 +42,28 @@ The file is read as UTF-8 with optional BOM. Every table with exactly one each o
 
 Named keys and aliases map to virtual keys. A single printable character is case-sensitive character input. Multiple adjacent printable characters become a sequence. Combinations require distinct modifiers separated by plus signs and a final recognized key. Unsupported expressions, missing fields, reserved categories and long sequences can become Reference entries rather than being discarded as ordinary validation failures.
 
-Preview compares each accepted practice candidate with existing practice rows in the destination app and with earlier accepted practice rows. Reference candidates skip that duplicate check and do not reserve keys or actions. An identical Reference expression or action can therefore be imported even when the destination already has that Reference row or a practice row with the same recognizable keys. Skipped practice duplicates do not reserve additional keys/actions. Category names are matched case-insensitively against known names. Changing destination recomputes the preview from Store.
+Preview compares each accepted practice candidate with existing practice rows in that table's destination app and with earlier accepted practice rows for the same app. Reference candidates skip that duplicate check and do not reserve keys or actions. An identical Reference expression or action can therefore be imported even when the destination already has that Reference row or a practice row with the same recognizable keys. Skipped practice duplicates do not reserve additional keys/actions. Category names are matched case-insensitively against known names.
 
 ## Commit, history and undo
 
 | Given | When | Then |
 | --- | --- | --- |
-| Preview has accepted rows | Confirm Import | Store rechecks conflicts in a transaction and records only newly inserted IDs. |
+| Preview has accepted rows | Confirm Import | Missing heading apps are upserted, then Store rechecks conflicts in a transaction and records only newly inserted IDs. |
+| Rows resolve to more than one application | Commit | One transaction; one undo batch per application. |
 | Conflicts arise after preview | Commit | Conflicting rows are skipped; accepted rows still form the batch. |
 | All rows conflict | Commit | No new batch is created. |
 | Non-duplicate database/validation failure | Commit | Transaction rolls back; UI reports no shortcuts imported. |
-| User cancels file/preview dialog | Cancel | No batch is written. |
+| User cancels file/preview dialog | Cancel | No batch is written and heading-created apps are not upserted. |
 | Imported rows were edited or used | Undo their batch | Remaining member IDs are deleted with their current contents and usage. |
 | Imported rows already deleted | Undo | Only remaining members count toward removed rows. |
 | Created category is still in use | Undo | Keep it; if appropriate, transfer cleanup responsibility to another import. |
 
-Ordinary accepted practice rows begin enabled, unmuted, priority 5 and zero uses. Reference classification overrides practice eligibility. Imported Reference rows also start at zero uses and do not record Times Used afterward. History includes filename, timestamp, app and new categories; it survives restart. Ordinary Markdown import skips practice duplicates instead of overwriting them; Reference rows are not treated as those duplicates.
+Ordinary accepted practice rows begin enabled, unmuted, priority 5 and zero uses. Reference classification overrides practice eligibility. Imported Reference rows also start at zero uses and do not record Times Used afterward. History includes filename, timestamp, app and new categories; it survives restart. Ordinary Markdown import skips practice duplicates instead of overwriting them; Reference rows are not treated as those duplicates. Undo removes imported shortcuts and unused created categories; it does not remove application records created from headings.
 
 ## Invariants and evidence
 
-Store revalidation is authoritative; never treat the preview as permission to bypass `_write_shortcut`. Undo membership is based on IDs, not current text or keys.
+Store revalidation is authoritative; never treat the preview as permission to bypass `_write_shortcut`. Undo membership is based on IDs, not current text or keys. One Markdown table never imports into more than one application.
 
-[ImportTests](../../tests/test_import.py) asserts table detection, key aliases, commit-time conflicts and atomic save behavior. Current preview and `_write_shortcut` exempt Reference rows from practice duplicate checks. [ImportTests.test_finder_only_rows_reserve_recognizable_keys](../../tests/test_import.py) still expects the earlier rule that a saved Reference row reserves recognizable practice keys. [BulkTests.test_undo_after_restart](../../tests/test_bulk.py) checks persistence of undo. [UiTests.test_import_and_undo_preserve_other_groups](../../tests/test_ui.py) covers unaffected table groups.
+[ImportTests](../../tests/test_import.py) asserts table detection, key aliases, commit-time conflicts and atomic save behavior. Current preview and `_write_shortcut` exempt Reference rows from practice duplicate checks. [ImportTests.test_finder_only_rows_reserve_recognizable_keys](../../tests/test_import.py) still expects the earlier rule that a saved Reference row reserves recognizable practice keys. Several ImportTests still drive a destination checklist that `import_markdown` no longer shows; heading-only routing for the current dialog is not established by those tests. [BulkTests.test_undo_after_restart](../../tests/test_bulk.py) checks persistence of undo. [UiTests.test_import_and_undo_preserve_other_groups](../../tests/test_ui.py) covers unaffected table groups.
 
-A repeatable isolated check is to import a synthetic table containing an accepted row, a duplicate and a reference; edit the accepted row; reopen the store; undo the batch; confirm unrelated rows and shared categories survive. Follow [testing conventions](../testing/CONVENTIONS.md); no execution is implied by these descriptions.
+A repeatable isolated check is to import a file with `## Chrome`, a blank line and a table, plus a second table with no heading; confirm Chrome rows land only in Chrome and unheaded rows only in System Wide. Follow [testing conventions](../testing/CONVENTIONS.md); no execution is implied by these descriptions.
