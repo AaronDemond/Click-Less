@@ -12,7 +12,7 @@ import uuid
 
 from PySide6.QtCore import (Qt, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
                             QSaveFile, QIODevice, QEasingCurve, QVariantAnimation)
-from PySide6.QtGui import (QAction, QColor, QCursor, QFont, QIcon, QPainter, QPen, QPixmap,
+from PySide6.QtGui import (QAction, QColor, QCursor, QFont, QIcon, QPainter, QPixmap,
                            QShortcut, QKeySequence)
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QLineEdit, QListWidget, QListWidgetItem, QTreeWidget,
@@ -92,22 +92,11 @@ class GroupDragOverlay(QWidget):
     def paintEvent(self, event):
         painter=QPainter(self)
         painter.fillRect(self.rect(), color("surface"))
-        accent=color("accent")
-        if not self.gap_rect.isNull():
-            painter.fillRect(self.gap_rect, _mix(color("surface"), accent, 0.2))
-            painter.fillRect(QRect(self.gap_rect.left(), self.gap_rect.top(), 4, self.gap_rect.height()), accent)
         for pixmap, rect in self.rows:
             if pixmap is not None and not pixmap.isNull():
                 painter.drawPixmap(rect.topLeft(), pixmap)
         if self.ghost is not None and not self.ghost.isNull() and not self.ghost_rect.isNull():
-            shadow=self.ghost_rect.translated(0, 4)
-            painter.fillRect(shadow, QColor(0, 0, 0, 48))
             painter.drawPixmap(self.ghost_rect.topLeft(), self.ghost)
-            tint=QColor(accent)
-            tint.setAlpha(48)
-            painter.fillRect(self.ghost_rect, tint)
-            painter.setPen(QPen(accent, 3))
-            painter.drawRect(self.ghost_rect.adjusted(1, 1, -2, -2))
         painter.end()
 
 
@@ -1140,8 +1129,18 @@ class MainWindow(finder.SearchWindow):
             return
         viewport=self.table.viewport()
         self._drag_pixmaps={}
+        dragged_header=self.table.itemWidget(self.table_groups[self._group_dragging][0], 0)
+        saved_style=dragged_header.styleSheet() if dragged_header is not None else ""
+        if dragged_header is not None:
+            # The lifted row keeps its icon and name, on the empty table color, with no border.
+            dragged_header.setStyleSheet(
+                f"QFrame#groupHeader {{background:{color('surface').name()}; border:none; border-radius:0;}}")
+            dragged_header.repaint()
         for app_id,_index,top,height in blocks:
             self._drag_pixmaps[app_id]=viewport.grab(QRect(0, top, viewport.width(), height))
+        if dragged_header is not None:
+            dragged_header.setStyleSheet(saved_style)
+            dragged_header.repaint()
         self._drag_app_id=self._group_dragging
         self._drag_grab_y=viewport.mapFromGlobal(global_pos).y()-dragged[2]
         self._drag_base_top=blocks[0][2]
