@@ -1,5 +1,6 @@
 import os
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import CancelledError
@@ -368,5 +369,208 @@ class UiTests(unittest.TestCase):
             self.app.processEvents()
             self.assertFalse(table.isColumnHidden(5))
             self.assertLess(abs(sum(table.columnWidth(i) for i in range(table.columnCount()))-table.viewport().width()),8)
+
+    def _checkbox(self, sid):
+        widget = self.window.table.itemWidget(self.window.rows[sid], 0)
+        self.assertIsNotNone(widget)
+        return widget.findChild(QCheckBox)
+
+    def _stored(self, sid):
+        return next(s for s in self.store.shortcuts() if s.id == sid)
+
+    def _replace_set_enabled(self, fn):
+        self.addCleanup(setattr, self.store, "set_enabled", self.store.set_enabled)
+        self.store.set_enabled = fn
+
+    def _show_rows(self):
+        """Let the viewport timer mount checkboxes for expanded groups."""
+        self.window.reload()
+        self.app.processEvents()
+        self.app.processEvents()
+
+    def test_practice_persistence_failure_restores_checkbox(self):
+        """Checking practice must put the box back when the database write fails.
+
+        Standard path: System Wide is open and one practice shortcut is still
+        disabled, which is how the examples start. The user checks that box.
+        set_enabled raises sqlite3.OperationalError before any commit. The box
+        returns to unchecked, the saved row and the in-memory shortcut stay
+        disabled, and the status bar reports the failure.
+        """
+        window = self.window
+        window.toggle_group(SYSTEM)
+        self.app.processEvents()
+        shortcut = next(s for s in window.shortcuts if s.app_id == SYSTEM)
+        self.assertFalse(shortcut.enabled)
+        box = self._checkbox(shortcut.id)
+        self.assertFalse(box.isChecked())
+        calls = []
+
+        def fail(ids, enabled):
+            calls.append((set(ids), enabled))
+            raise sqlite3.OperationalError("disk I/O error")
+
+        self._replace_set_enabled(fail)
+        QTest.mouseClick(box, Qt.LeftButton)
+        self.assertEqual(calls, [({shortcut.id}, True)])
+        self.assertFalse(box.isChecked())
+        self.assertFalse(self._stored(shortcut.id).enabled)
+        self.assertFalse(window.shortcuts[window.shortcut_index[shortcut.id]].enabled)
+        self.assertEqual(window.status.text(), "Could not save practice: disk I/O error")
+
+    def test_practice_persistence_success_updates_targets(self):
+        """Unchecking practice still saves when the database accepts the write.
+
+        Standard path: one enabled editor shortcut is already a practice target.
+        The user unchecks it. The row is stored disabled, the in-memory shortcut
+        matches, those keys leave the observer's practice targets, and the status
+        bar reports that one shortcut was disabled.
+        """
+        window = self.window
+        sid = "save-doc"
+        self.store.save(Shortcut(sid, "editor", (17, 83), "Save document", enabled=True))
+        self._show_rows()
+        box = self._checkbox(sid)
+        self.assertTrue(box.isChecked())
+        self.assertIn(frozenset((17, 83)), window.observer.targets)
+        QTest.mouseClick(box, Qt.LeftButton)
+        self.assertFalse(box.isChecked())
+        self.assertFalse(self._stored(sid).enabled)
+        self.assertFalse(window.shortcuts[window.shortcut_index[sid]].enabled)
+        self.assertNotIn(frozenset((17, 83)), window.observer.targets)
+        self.assertEqual(window.status.text(), "Practice disabled for 1 shortcut")
+
+    def test_practice_persistence_failure_restores_mixed_selection(self):
+        """A failed bulk enable must restore each selected box to its own saved value.
+
+        Edge case: three selected shortcuts are enabled, disabled, and enabled.
+        The user checks the disabled one, so the handler tries to enable the whole
+        selection. The database write fails. Each visible box returns to its own
+        previous value, no row is rewritten, and set_enabled runs only once.
+        """
+        window = self.window
+        self.store.save_many([
+            Shortcut("alpha", "editor", (17, 65), "Alpha", enabled=True),
+            Shortcut("beta", "editor", (17, 66), "Beta", enabled=False),
+            Shortcut("gamma", "editor", (17, 68), "Gamma", enabled=True),
+        ])
+        self._show_rows()
+        ids = {"alpha", "beta", "gamma"}
+        for sid in ids:
+            window.rows[sid].setSelected(True)
+        self.assertEqual(window.selected_ids(), ids)
+        beta = self._checkbox("beta")
+        self.assertFalse(beta.isChecked())
+        self.assertTrue(self._checkbox("alpha").isChecked())
+        self.assertTrue(self._checkbox("gamma").isChecked())
+        calls = []
+
+        def fail(ids_to_save, enabled):
+            calls.append((set(ids_to_save), enabled))
+            raise sqlite3.OperationalError("disk I/O error")
+
+        self._replace_set_enabled(fail)
+        QTest.mouseClick(beta, Qt.LeftButton)
+        self.assertEqual(calls, [(ids, True)])
+        self.assertTrue(self._checkbox("alpha").isChecked())
+        self.assertFalse(self._checkbox("beta").isChecked())
+        self.assertTrue(self._checkbox("gamma").isChecked())
+        for sid, enabled in (("alpha", True), ("beta", False), ("gamma", True)):
+            self.assertEqual(self._stored(sid).enabled, enabled)
+            self.assertEqual(window.shortcuts[window.shortcut_index[sid]].enabled, enabled)
+        self.assertEqual(window.status.text(), "Could not save practice: disk I/O error")
+
+    def test_practice_persistence_failure_keeps_prompt(self):
+        """A failed disable must leave the showing practice prompt and observer alone.
+
+        Edge case: a reminder is already showing for an enabled shortcut. The user
+        unchecks that shortcut and the database write fails. The checkbox returns
+        to checked. The same prompt stays pending, the reminder stays visible, the
+        in-memory catalog is not replaced, and the observer is not reconfigured.
+        """
+        window = self.window
+        sid = "save-doc"
+        self.store.save(Shortcut(sid, "editor", (17, 83), "Save document", enabled=True))
+        self._show_rows()
+        current = window.shortcuts[window.shortcut_index[sid]]
+        prompt = Prompt(current, r"C:\Test\editor.exe", 0, 10000)
+        window.trainer.pending = prompt
+        window.reminder.present(prompt, "Test Editor")
+        self.app.processEvents()
+        self.assertTrue(window.reminder.isVisible())
+        targets = window.observer.targets
+        catalog = window.shortcuts
+        configured = []
+        real_configure = window.observer.configure
+
+        def spy(shortcuts, applications):
+            configured.append(shortcuts)
+            return real_configure(shortcuts, applications)
+
+        self.addCleanup(setattr, window.observer, "configure", real_configure)
+        window.observer.configure = spy
+
+        def fail(ids, enabled):
+            raise sqlite3.OperationalError("disk I/O error")
+
+        self._replace_set_enabled(fail)
+        box = self._checkbox(sid)
+        QTest.mouseClick(box, Qt.LeftButton)
+        self.assertTrue(box.isChecked())
+        self.assertTrue(self._stored(sid).enabled)
+        self.assertIs(window.trainer.pending, prompt)
+        self.assertTrue(window.reminder.isVisible())
+        self.assertIs(window.shortcuts, catalog)
+        self.assertEqual(window.observer.targets, targets)
+        self.assertEqual(configured, [])
+        self.assertEqual(window.status.text(), "Could not save practice: disk I/O error")
+
+    def test_practice_persistence_failure_then_retry(self):
+        """Restoring a checkbox must not write again, and the next check must persist.
+
+        Edge case: the first save includes a visible shortcut and a shortcut whose
+        group is still collapsed, so that row has no checkbox. The first write
+        raises. The visible box returns to unchecked without a second write, and
+        the collapsed shortcut stays disabled. Opening its group shows it unchecked.
+        Checking the visible shortcut again saves only that shortcut.
+        """
+        window = self.window
+        visible = "save-doc"
+        self.store.save(Shortcut(visible, "editor", (17, 83), "Save document", enabled=False))
+        hidden = next(s for s in window.shortcuts if s.app_id == SYSTEM)
+        self.assertTrue(hidden.enabled is False)
+        self._show_rows()
+        self.assertIsNone(window.table.itemWidget(window.rows[hidden.id], 0))
+        box = self._checkbox(visible)
+        box.blockSignals(True)
+        box.setChecked(True)
+        box.blockSignals(False)
+        calls = []
+        real = self.store.set_enabled
+
+        def wrapped(ids, enabled):
+            calls.append((set(ids), enabled))
+            if len(calls) == 1:
+                raise sqlite3.OperationalError("disk I/O error")
+            return real(ids, enabled)
+
+        self._replace_set_enabled(wrapped)
+        window.update_enabled({visible, hidden.id}, True)
+        self.assertEqual(calls, [({visible, hidden.id}, True)])
+        self.assertFalse(box.isChecked())
+        self.assertFalse(self._stored(visible).enabled)
+        self.assertFalse(self._stored(hidden.id).enabled)
+        window.toggle_group(SYSTEM)
+        self.app.processEvents()
+        self.assertFalse(self._checkbox(hidden.id).isChecked())
+        window.table.clearSelection()
+        QTest.mouseClick(self._checkbox(visible), Qt.LeftButton)
+        self.assertEqual(calls, [({visible, hidden.id}, True), ({visible}, True)])
+        self.assertTrue(self._checkbox(visible).isChecked())
+        self.assertTrue(self._stored(visible).enabled)
+        self.assertTrue(window.shortcuts[window.shortcut_index[visible]].enabled)
+        self.assertFalse(self._stored(hidden.id).enabled)
+        self.assertFalse(window.shortcuts[window.shortcut_index[hidden.id]].enabled)
+        self.assertEqual(window.status.text(), "Practice enabled for 1 shortcut")
 
 if __name__=='__main__': unittest.main()

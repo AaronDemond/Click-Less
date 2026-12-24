@@ -32,7 +32,7 @@ See [Train](../features/TRAIN.md) and [event routing](../patterns/EVENT_HANDLING
 
 Shortcut and Application dataclasses are frozen. UI updates commonly use `dataclasses.replace`; editing a value in memory does not persist it. Store is authoritative across reloads and restarts.
 
-The observer has its own derived matcher/target sets. Catalog changes that affect matching must refresh them through `observer.configure`; merely repainting a row is insufficient. Priority and favorite changes update selection inputs in the main snapshot; they do not change the set of ordinary usage key patterns.
+The observer has its own derived matcher/target sets. Catalog changes that affect matching must refresh them through `observer.configure`; merely repainting a row is insufficient. A successful practice enable or disable reloads the shortcut snapshot and calls `observer.configure`, so practice targets follow the saved enabled flags. Priority and favorite changes update selection inputs in the main snapshot; they do not change the set of ordinary usage key patterns. A failed practice write does not reload that snapshot or reconfigure the observer.
 
 SQLite's default connection thread ownership is retained. Worker callbacks cross to the UI through Bridge signals; search workers return indices and do not touch Store or widgets. Interception is the explicit lock-protected shared object. Observer flags and matcher replacement are shared directly; there is no general immutable snapshot protocol or lock around every flag.
 
@@ -40,6 +40,6 @@ Application-version and related-app practice conflicts transfer usage permanentl
 
 ## Failure and cancellation
 
-Priority/favorite handlers restore their controls after a failed save, with signals blocked to prevent repeat writes. Editor validation keeps the draft available. Import transactions roll back on non-duplicate failure. Theme preview is transient until accepted, but settings/color persistence is not one encompassing transaction for all UI actions.
+Practice enable/disable, priority, and favorite handlers restore their controls after a failed save, with signals blocked so the restore does not write again. `update_enabled` does that from the current snapshot and returns before a showing reminder can be dismissed. The status text and retained observer state are specified in [error handling](../patterns/ERROR_HANDLING.md). Editor validation keeps the draft available. Import transactions roll back on non-duplicate failure. Theme preview is transient until accepted, but settings/color persistence is not one encompassing transaction for all UI actions.
 
 Do not infer that `Trainer.cancel` clears interception: it only clears pending matching state. Calls that must release reservations explicitly call `interception.clear`. See [data access](../patterns/DATA_ACCESS.md) and [documented gaps](../KNOWN_ISSUES.md).

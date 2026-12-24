@@ -15,8 +15,8 @@ Bindings live in [MainWindow.__init__/build_ui](../../clickless/ui.py), [Shortcu
 | Ctrl+S | Settings / practice_dialog | Main window |
 | Ctrl+Shift+C | Custom colors / customize | Main window |
 | F1 | Help / show_help | Main window |
-| Ctrl+Shift+E | Enable selected / set_selected_enabled | Main window; selected nonreference rows |
-| Ctrl+Shift+D | Disable selected / set_selected_enabled | Main window |
+| Ctrl+Shift+E | Enable selected / set_selected_enabled | Main window; selected nonreference rows. A failed write restores visible boxes; see [error handling](../patterns/ERROR_HANDLING.md). |
+| Ctrl+Shift+D | Disable selected / set_selected_enabled | Main window. Same failure recovery as Ctrl+Shift+E. |
 | Ctrl+Shift+Delete | Delete selected / delete_selected | Main window; multi-delete confirmation |
 | Ctrl+F | Focus app picker / focus_app_search | Editor window |
 | Ctrl+O | Browse executable / browse_app | Editor QShortcut |

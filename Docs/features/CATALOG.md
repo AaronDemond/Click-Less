@@ -21,7 +21,8 @@ The catalog is the user's saved library, edited through Add Shortcut, row contro
 | Same app already owns a practice key or practice action | Add/edit/move a conflicting practice shortcut | Show validation error; existing rows remain unchanged. |
 | Reference row repeats keys or an action already used in the app | Save or import that Reference row | The Reference row is accepted. Practice uniqueness does not apply to it. Identical Reference rows may also be saved more than once. |
 | Reference row | Ordinary matching input while Click Less runs | Times Used is not recorded for that row. |
-| Selected rows | Check/uncheck or delete | Apply to selection; multi-row deletion asks confirmation. Reference rows cannot be bulk-enabled for practice. |
+| Selected rows | Check/uncheck, or Ctrl+Shift+E / Ctrl+Shift+D | `update_enabled` writes the expanded selection and skips reference-only rows. A failed database write puts each visible practice checkbox back to that row's saved value and leaves the catalog snapshot, observer, and any showing reminder unchanged. |
+| Selected rows | Delete | Apply to the selection. Deleting more than one row asks for confirmation. |
 | Priority or favorite changes | Operate inline control | Save immediately; failed save restores prior control value and reports status. |
 | Long typed sequence | Save without override | Classify as Reference. Explicit “Practice as typed sequence” permits literal practice. |
 
@@ -35,9 +36,11 @@ Reference classification sets category to Reference, disables practice and clear
 
 Enable controls practice eligibility, not ordinary usage recording. Favorite does not imply enabled. Priority is an integer 1–10 and influences practice selection, not search rank. Existing counts are preserved by the update SQL rather than copied back from an old editor snapshot.
 
+A practice checkbox can flip before `Store.set_enabled` returns. When that write raises `ValueError` or `sqlite3.Error`, visible boxes are set back from the in-memory snapshot with signals blocked, and the observer is not reconfigured. Rows with no mounted checkbox keep the snapshot value and show it when their editor is opened. The step order is in [Enable or disable practice](../architecture/DATA_FLOW.md#enable-or-disable-practice).
+
 ## Evidence and repeatable check
 
-[Test core](../../tests/test_core.py) contains `test_duplicates_rejected_regardless_of_key_order`, `test_exact_action_conflicts_on_add_edit_and_move` and `test_existing_repeated_actions_survive_upgrade`. [UI tests](../../tests/test_ui.py) assert editor cancellation, validation preservation, immediate priority persistence and row rebinding. [Reference tests](../../tests/test_reference_shortcuts.py) assert three/four-character classification, persistent override and exclusion despite stale flags. These are code assertions, not a claim of a current passing run.
+[Test core](../../tests/test_core.py) contains `test_duplicates_rejected_regardless_of_key_order`, `test_exact_action_conflicts_on_add_edit_and_move` and `test_existing_repeated_actions_survive_upgrade`. [UI tests](../../tests/test_ui.py) assert editor cancellation, validation preservation, immediate priority persistence and row rebinding. `test_practice_persistence_failure_restores_checkbox`, `test_practice_persistence_failure_restores_mixed_selection`, `test_practice_persistence_failure_keeps_prompt`, `test_practice_persistence_failure_then_retry`, and `test_practice_persistence_success_updates_targets` cover failed and successful practice writes. [Reference tests](../../tests/test_reference_shortcuts.py) assert three/four-character classification, persistent override and exclusion despite stale flags. These are code assertions, not a claim of a current passing run.
 
 In an isolated store, create two apps; save the same keys in each, then attempt a same-app practice key/action conflict. Save a Reference row with those same keys and confirm both remain. Edit one row's priority, reopen, and confirm persistence. Save a four-character sequence with and without override; compare disabled controls and Finder visibility. Follow [test approval rules](../testing/CONVENTIONS.md) before writing or running checks.
 

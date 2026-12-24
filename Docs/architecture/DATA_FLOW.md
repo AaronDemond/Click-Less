@@ -16,6 +16,17 @@ Validation or SQLite errors leave the editor open with a message. Cancel rejects
 
 Evidence: [UiTests.test_duplicate_validation_preserves_data](../../tests/test_ui.py), `test_cancel_discards_edits`, and [StoreTests.test_exact_action_conflicts_on_add_edit_and_move](../../tests/test_core.py).
 
+## Enable or disable practice
+
+| Step | Sender → receiver | Payload and validation | Result |
+| --- | --- | --- | --- |
+| 1 | Practice checkbox, Check/Uncheck, or Ctrl+Shift+E / Ctrl+Shift+D → `toggle_enabled` or `set_selected_enabled` | Shortcut ID and the new enabled value. A checkbox click applies to the expanded selection when that row is selected. | `update_enabled` drops reference-only IDs, including long sequences without an override. An empty set returns immediately. |
+| 2 | UI → `Store.set_enabled` | Remaining IDs and the enabled flag | One transaction sets `enabled` on rows whose category is not Reference. |
+| 3 | Failure: `ValueError` or `sqlite3.Error` | The checkbox may already show the new value | Status is `Could not save practice:` plus the exception. Mounted boxes are set back to the snapshot value with signals blocked. The snapshot, observer, and any showing reminder stay as they were. |
+| 4 | Success | Store read of every shortcut, including references | Set mounted boxes to the saved value, replace `self.shortcuts`, call `observer.configure`, and dismiss a reminder whose pending shortcut was disabled. Status reports how many shortcuts changed. |
+
+Sources: `MainWindow.update_enabled` in [ui.py](../../clickless/ui.py) and `Store.set_enabled` in [storage.py](../../clickless/storage.py). Recovery text and retained state are specified in [error handling](../patterns/ERROR_HANDLING.md). Evidence: the `test_practice_persistence_*` methods in [UiTests](../../tests/test_ui.py).
+
 ## Import and undo
 
 `MainWindow.import_markdown` reads UTF-8 text with optional BOM, attempts backup detection, and otherwise parses Markdown tables. `read_rows` binds a table to a `## appname` heading only when that heading is followed by exactly one blank line and then the table. `resolve_destination` sends that table to the matching application, or creates an application named by the heading; tables without that heading layout import into System Wide. There is no destination picker. Preview lists each row's resolved application and compares it with Store rows for that app only.
