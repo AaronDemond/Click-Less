@@ -10,16 +10,16 @@ import threading
 import time
 import uuid
 
-from PySide6.QtCore import (Qt, QModelIndex, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
+from PySide6.QtCore import (Qt, QModelIndex, QPoint, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
                             QSaveFile, QIODevice, QEasingCurve, QVariantAnimation)
 from PySide6.QtGui import (QAction, QColor, QCursor, QFont, QIcon, QPainter, QPixmap,
-                           QShortcut, QKeySequence)
+                           QShortcut, QKeySequence, QRegion)
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QLineEdit, QListWidget, QListWidgetItem, QTreeWidget,
     QTreeWidgetItem, QHeaderView, QComboBox, QDoubleSpinBox, QCheckBox, QFileIconProvider,
     QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QAbstractItemView,
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
-    QGridLayout, QScrollArea, QColorDialog)
+    QGridLayout, QScrollArea, QColorDialog, QSizePolicy)
 from .theme import Theme, DEFAULTS, SCHEMES, color, custom_colors, editable_colors, selected_scheme
 from .storage import (DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATEGORY,
                       REFERENCE_PREFIX, MAX_AUTO_SEQUENCE)
@@ -42,8 +42,9 @@ HEADER_TITLES = {1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: 
 class CatalogHeader(QHeaderView):
     """Keep numeric columns aligned and span the three row actions visually."""
 
-    def __init__(self):
+    def __init__(self, table):
         super().__init__(Qt.Horizontal)
+        self.table = table
         self.large = False
         self.check=QCheckBox(self.viewport())
         self.check.setAccessibleName("Toggle all visible practice shortcuts")
@@ -65,7 +66,7 @@ class CatalogHeader(QHeaderView):
         font.setPixelSize((18 if self.width() >= 1080 else 16) if self.large else 14)
         painter.setFont(font)
         painter.setPen(color("text"))
-        text=self.parent().headerItem().text(logicalIndex)
+        text=self.table.headerItem().text(logicalIndex)
         align=Qt.AlignLeft
         if logicalIndex in (5,6,7):
             align=Qt.AlignHCenter
@@ -111,11 +112,149 @@ class Bridge(QObject):
     error = Signal(str)
 
 
-def line():
+def line(name="separator"):
     widget = QFrame()
     widget.setFixedHeight(1)
-    widget.setObjectName("separator")
+    widget.setObjectName(name)
     return widget
+
+
+def catalog_tabs(parent):
+    tabs = QButtonGroup(parent)
+    for index, label in enumerate(("All shortcuts", "Selected", "Favorites")):
+        button = QPushButton(label)
+        button.setObjectName("catalogTab")
+        button.setCheckable(True)
+        tabs.addButton(button, index)
+    tabs.button(0).setChecked(True)
+    return tabs
+
+
+class AppTitle(ElidingLabel):
+    """Reserve only the text width so the disclosure button follows the name."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("appTitle")
+        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+
+    def sizeHint(self):
+        return QSize(self.fontMetrics().horizontalAdvance(self.full_text) + 2, self.fontMetrics().height())
+
+    def minimumSizeHint(self):
+        return QSize(0, self.fontMetrics().height())
+
+    def set_full_text(self, text):
+        changed = text != self.full_text
+        super().set_full_text(text)
+        if changed:
+            self.updateGeometry()
+
+
+def app_disclosure(title, callback):
+    button = icon_button("down", "Collapse shortcuts", size=20)
+    button.setObjectName("appDisclosure")
+    button.unsetCursor()
+    button.clicked.connect(callback)
+    title.addWidget(button)
+    title.addStretch()
+    return button
+
+
+def update_disclosure(button, name, folded, large):
+    size = 24 if large else 20
+    direction = "right" if folded else "down"
+    if button.themed_icon.name != direction or button.themed_icon.size != size:
+        set_icon(button, direction, size=size)
+    button.setIconSize(QSize(size, size))
+    button.setFixedSize(size + 8, size + 8)
+    label = f"{'Expand' if folded else 'Collapse'} shortcuts for {name}"
+    button.setAccessibleName(label)
+    button.setToolTip(label)
+
+
+class AppSection(QFrame):
+    """A spanning row above an app's shortcuts in the shared scrolling tree."""
+
+    def __init__(self, window, app_id, first):
+        super().__init__()
+        self.setObjectName("appSection")
+        self.first = first
+        self.layout_box = QVBoxLayout(self)
+        self.layout_box.setContentsMargins(0, 0, 0, 0)
+        self.layout_box.setSpacing(0)
+        if not first:
+            title = QHBoxLayout()
+            title.setSpacing(10)
+            self.picture = QLabel()
+            self.picture.setScaledContents(True)
+            self.picture.setPixmap(window.app_icon(app_id).pixmap(64, 64))
+            title.addWidget(self.picture)
+            name = AppTitle()
+            name.set_full_text(window.apps[app_id].name)
+            name.setToolTip(name.full_text)
+            title.addWidget(name)
+            self.disclosure = app_disclosure(title, lambda: window.toggle_app_table(app_id))
+            self.top_edge = line("tableEdge")
+            self.layout_box.addWidget(self.top_edge)
+            self.layout_box.addSpacing(32 if window.theme.large_mode else 24)
+            self.layout_box.addLayout(title)
+            self.tab_strip = QWidget()
+            strip = QVBoxLayout(self.tab_strip)
+            strip.setContentsMargins(0, 4, 0, 0)
+            strip.setSpacing(0)
+            self.tabs = catalog_tabs(self)
+            tabs_row = QHBoxLayout()
+            tabs_row.setSpacing(0)
+            for button in self.tabs.buttons():
+                tabs_row.addWidget(button)
+            tabs_row.addStretch()
+            self.tabs.button(window.app_tabs.get(app_id, 0)).setChecked(True)
+            self.tabs.idClicked.connect(lambda tab: window.filter_app_tab(app_id, tab))
+            strip.addLayout(tabs_row)
+            strip.addWidget(line())
+            strip.addSpacing(window.content.spacing())
+            strip.addWidget(line("tableEdge"))
+            self.layout_box.addWidget(self.tab_strip)
+        self.header = CatalogHeader(window.table)
+        self.header.setModel(window.table.model())
+        window.configure_header(self.header)
+        self.header.check.setAccessibleName("Toggle visible shortcuts in " + window.apps[app_id].name)
+        self.header.check.clicked.connect(lambda checked: window.update_enabled(self.visible_ids, checked))
+        self.visible_ids = set()
+        self.layout_box.addWidget(self.header)
+        self.empty = QLabel("No matching shortcuts.")
+        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty.setObjectName("mutedText")
+        self.empty.setFixedHeight(window.row_height)
+        self.layout_box.addWidget(self.empty)
+        self.sync_columns(window)
+
+    def sync_columns(self, window):
+        if not self.first:
+            self.picture.setFixedSize(window.app_picture.size())
+        source = window.table.header()
+        self.header.large = source.large
+        self.header.setFixedHeight(window.row_height)
+        for column in range(source.count()):
+            self.header.setSectionHidden(column, source.isSectionHidden(column))
+            if not source.isSectionHidden(column):
+                self.header.resizeSection(column, source.sectionSize(column))
+        self.header.position_check()
+        self.header.viewport().update()
+
+    def show_count(self, group, count, enabled, folded):
+        self.header.setVisible(not folded)
+        self.empty.setVisible(not folded and not count)
+        if not self.first:
+            self.tab_strip.setVisible(not folded)
+        self.header.check.setEnabled(bool(self.visible_ids))
+        self.header.check.setChecked(bool(self.visible_ids) and self.visible_ids <= enabled)
+        self.update_height(group)
+
+    def update_height(self, group):
+        self.layout_box.invalidate()
+        group.setSizeHint(0, QSize(1, self.layout_box.sizeHint().height()))
 
 
 class TitleBar(QFrame):
@@ -419,6 +558,11 @@ class MainWindow(finder.SearchWindow):
         root.setSpacing(0)
         self.match_count=0
         self.active_app=None
+        self.selected_apps = []
+        self.app_anchor = None
+        self.folded_apps = set()
+        self.sections = {}
+        self.app_tabs = {}
         self.grouped=False
         self.sidebar=QFrame()
         self.sidebar.setObjectName("sidebar")
@@ -454,11 +598,11 @@ class MainWindow(finder.SearchWindow):
         self.app_list=QListWidget()
         self.app_list.setObjectName("appList")
         self.app_list.setAccessibleName("Applications")
+        self.app_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.app_list.setItemDelegate(AppDelegate(self.app_list))
         self.app_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.app_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.app_list.viewport().installEventFilter(self)
-        self.app_list.viewport().setCursor(Qt.OpenHandCursor)
         self.app_list.currentItemChanged.connect(self.choose_catalog_app)
         self.app_search.textChanged.connect(self.filter_apps)
         side.addWidget(self.app_list,1)
@@ -487,9 +631,9 @@ class MainWindow(finder.SearchWindow):
         title=QHBoxLayout()
         self.app_picture=QLabel()
         title.addWidget(self.app_picture)
-        self.app_title=ElidingLabel()
-        self.app_title.setObjectName("appTitle")
-        title.addWidget(self.app_title,1)
+        self.app_title = AppTitle()
+        title.addWidget(self.app_title)
+        self.disclosure = app_disclosure(title, lambda: self.toggle_app_table(self.active_app))
         self.help_button=icon_button("help","Help (F1)")
         self.settings_button=icon_button("settings","Settings (Ctrl+S)")
         self.help_button.clicked.connect(self.show_help)
@@ -505,15 +649,10 @@ class MainWindow(finder.SearchWindow):
 
         self.filters=QGridLayout()
         self.filters.setSpacing(0)
-        self.tabs=QButtonGroup(self)
-        for index,label in enumerate(("All shortcuts","Selected","Favorites")):
-            button=QPushButton(label)
-            button.setObjectName("catalogTab")
-            button.setCheckable(True)
-            self.tabs.addButton(button,index)
-            self.filters.addWidget(button,0,index,Qt.AlignBottom)
-        self.tabs.button(0).setChecked(True)
-        self.tabs.idClicked.connect(self.filter_table)
+        self.tabs = catalog_tabs(self)
+        for index, button in enumerate(self.tabs.buttons()):
+            self.filters.addWidget(button, 0, index, Qt.AlignBottom)
+        self.tabs.idClicked.connect(lambda tab: self.filter_app_tab(self.active_app, tab))
         self.table_search=QLineEdit()
         self.table_search.setAccessibleName("Search shortcuts")
         self.table_search.installEventFilter(self)
@@ -536,7 +675,8 @@ class MainWindow(finder.SearchWindow):
         self.search_layout.addWidget(self.table_search)
         self.filters.addWidget(self.search_container,0,4)
         self.filters.setColumnStretch(3,1)
-        self.filters.addWidget(line(),2,0,1,5)
+        self.filter_line = line()
+        self.filters.addWidget(self.filter_line,2,0,1,5)
         self.content.addLayout(self.filters)
         self.table_search.textEdited.connect(self.filter_table)
         self.table=QTreeWidget()
@@ -548,18 +688,11 @@ class MainWindow(finder.SearchWindow):
         self.sort_column=2
         self.sort_order=Qt.AscendingOrder
         self._sort_pending=False
-        header=CatalogHeader()
+        header=CatalogHeader(self.table)
         self.table.setHeader(header)
         self.table.setSortingEnabled(False)
         self.table.setHeaderLabels([HEADER_TITLES.get(i,"") for i in range(self.table.columnCount())])
-        header.setSectionsClickable(True)
-        header.setSortIndicatorShown(False)
-        header.sectionClicked.connect(self.sort_by_header)
-        header.setMouseTracking(True)
-        header.installEventFilter(self)
-        # Keep the edit and delete columns at their existing logical indices.
-        header.moveSection(9,7)
-        header.moveSection(2,1)
+        self.configure_header(header)
         header.check.clicked.connect(self.toggle_visible)
         self.table.horizontalScrollBar().valueChanged.connect(header.position_check)
         self.table.headerItem().setTextAlignment(5,Qt.AlignCenter)
@@ -584,8 +717,6 @@ class MainWindow(finder.SearchWindow):
         self.group_drop_line.setFrameShape(QFrame.NoFrame)
         self.group_drop_line.hide()
         self._paint_group_drop_line()
-        self.table.header().setSectionResizeMode(QHeaderView.Fixed)
-        self.table.header().setStretchLastSection(False)
         self.content.addWidget(self.table,1)
         self.content.addStretch(0)
         self.bulk_bar=QFrame()
@@ -723,6 +854,18 @@ class MainWindow(finder.SearchWindow):
         saved=self.store.shortcuts(include_references=True)
         self.finder.present(foreground,self.apps,saved,previous)
 
+    def configure_header(self, header):
+        header.setSectionsClickable(True)
+        header.setSortIndicatorShown(False)
+        header.sectionClicked.connect(self.sort_by_header)
+        header.setMouseTracking(True)
+        header.installEventFilter(self)
+        # Keep the edit and delete columns at their existing logical indices.
+        header.moveSection(9,7)
+        header.moveSection(2,1)
+        header.setSectionResizeMode(QHeaderView.Fixed)
+        header.setStretchLastSection(False)
+
     def configure_density(self, large):
         self.theme.large_mode = large
         self.theme.template = STYLE_TEMPLATE + (LARGE_STYLE if large else "")
@@ -767,7 +910,14 @@ class MainWindow(finder.SearchWindow):
         self.layout_catalog()
         # Keep the model intact so previewing never restarts a search or drops selection.
         for app_id, (group, _) in self.table_groups.items():
-            self.set_group_header(app_id, group)
+            if app_id in self.sections:
+                self.set_section(app_id)
+            else:
+                self.set_group_header(app_id, group)
+        if self.sections:
+            self.apply_filter(self.catalog_matches)
+        else:
+            self.update_app_disclosures()
         for row in self.rows.values():
             self.size_row(row)
         delegate = self.table.itemDelegate()
@@ -833,8 +983,14 @@ class MainWindow(finder.SearchWindow):
     def rebuild_sidebar(self):
         counts=Counter(s.app_id for s in self.shortcuts)
         order=self.ordered_app_ids(counts or [SYSTEM])
-        if self.active_app not in order:
-            self.active_app=order[0]
+        remaining = [key for key in self.selected_apps if key in order]
+        self.selected_apps = remaining or [order[0]]
+        if self.active_app != self.selected_apps[0]:
+            self.tabs.button(self.app_tabs.get(self.selected_apps[0], 0)).setChecked(True)
+        self.active_app = self.selected_apps[0]
+        if self.app_anchor not in order:
+            self.app_anchor = self.active_app
+        self.app_tabs = {key: tab for key, tab in self.app_tabs.items() if key in remaining}
         self.app_list.blockSignals(True)
         self.app_list.clear()
         for app_id in order:
@@ -846,8 +1002,24 @@ class MainWindow(finder.SearchWindow):
             if app_id==self.active_app and not self.grouped:
                 self.app_list.setCurrentItem(item)
         self.app_list.blockSignals(False)
+        self.sync_app_selection()
         self.filter_apps(self.app_search.text())
         self.update_catalog_heading()
+
+    @property
+    def multi_app(self):
+        return not self.grouped and len(self.selected_apps) > 1
+
+    def sync_app_selection(self):
+        view = self.app_list
+        view.blockSignals(True)
+        try:
+            for index in range(view.count()):
+                item = view.item(index)
+                key = item.data(Qt.UserRole)
+                item.setSelected(not self.grouped and key in self.selected_apps)
+        finally:
+            view.blockSignals(False)
 
     def filter_apps(self,text):
         if self._group_press and self._group_press[0] is self.app_list.viewport():
@@ -856,29 +1028,123 @@ class MainWindow(finder.SearchWindow):
             item=self.app_list.item(i)
             item.setHidden(text.strip().casefold() not in item.text().casefold())
 
+    def toggle_app_table(self, app_id):
+        self.folded_apps.symmetric_difference_update({app_id})
+        group = self.table_groups.get(app_id)
+        if group and app_id in self.folded_apps:
+            for item in self.table.selectedItems():
+                if item.parent() is group[0]:
+                    item.setSelected(False)
+        self.apply_filter(self.catalog_matches)
+
+    def update_app_disclosures(self):
+        folded = self.active_app in self.folded_apps and not self.grouped
+        self.disclosure.setVisible(not self.grouped)
+        update_disclosure(self.disclosure, self.app_title.full_text, folded, self.theme.large_mode)
+        for button in self.tabs.buttons():
+            button.setVisible(not folded)
+        self.filter_line.setVisible(not folded)
+        self.search_container.setVisible(not folded or self.multi_app)
+        self.table.setVisible(not folded or self.multi_app)
+        for previous, key in zip(self.selected_apps, self.selected_apps[1:]):
+            section = self.sections[key]
+            section.top_edge.setVisible(previous not in self.folded_apps)
+            update_disclosure(section.disclosure, self.apps[key].name,
+                              key in self.folded_apps, self.theme.large_mode)
+
+    def filter_app_tab(self, app_id, tab):
+        self.app_tabs[app_id] = tab
+        self.table.clearSelection()
+        self.apply_filter(self.catalog_matches)
+
+    def sync_sections(self):
+        """Keep click order local to the stack, independent of saved sidebar order."""
+        stack = self.selected_apps if self.multi_app else []
+        self.table.setHeaderHidden(bool(stack))
+        if not stack and not self.sections:
+            return
+        self.table.setRootIndex(QModelIndex())
+        for key in list(self.sections):
+            if key not in stack:
+                self.sections.pop(key)
+                self.set_group_header(key, self.table_groups[key][0])
+        for key in stack:
+            first = key == self.active_app
+            if key not in self.sections or self.sections[key].first != first:
+                self.set_section(key)
+        self.place_groups(stack or self.ordered_app_ids(self.table_groups))
+
+    def set_section(self, key):
+        group, _ = self.table_groups[key]
+        section = AppSection(self, key, key == self.active_app)
+        self.sections[key] = section
+        self.table_groups[key] = (group, None)
+        self.group_names.pop(key, None)
+        self.table.setItemWidget(group, 0, section)
+
     def update_catalog_heading(self):
+        self.folded_apps.intersection_update(self.selected_apps)
+        self.sync_sections()
         name="All applications" if self.grouped else self.apps[self.active_app].name
         self.app_title.set_full_text(name)
         self.app_title.setToolTip(name)
         artwork=self.windowIcon() if self.grouped else self.app_icon(self.active_app)
         self.app_picture.setPixmap(artwork.pixmap(64,64))
         if not self.search_action.isChecked():
-            self.table_search.setPlaceholderText("Search "+name)
-        root=QModelIndex() if self.grouped or not self.table_groups else self.table.indexFromItem(self.table_groups[self.active_app][0])
+            self.table_search.setPlaceholderText("Search")
+        root=QModelIndex() if self.grouped or self.multi_app or not self.table_groups else self.table.indexFromItem(self.table_groups[self.active_app][0])
         self.table.setRootIndex(root)
 
-    def choose_catalog_app(self,item):
+    def sidebar_range(self, key):
+        """Walk from the anchor to the clicked app in visible sidebar order."""
+        items = (self.app_list.item(i) for i in range(self.app_list.count()))
+        visible = [item.data(Qt.UserRole) for item in items if not item.isHidden()]
+        if self.app_anchor not in visible:
+            self.app_anchor = key
+        start, end = visible.index(self.app_anchor), visible.index(key)
+        step = 1 if start <= end else -1
+        return [visible[i] for i in range(start, end + step, step)]
+
+    def choose_catalog_app(self, item, previous=None, *, toggle=False, extend=False):
         if item is None:
             return
-        self.active_app=item.data(Qt.UserRole)
-        self.grouped=False
+        key = item.data(Qt.UserRole)
+        if not extend or self.grouped:
+            self.app_anchor = key
+        if (toggle or extend) and not self.grouped:
+            self.app_tabs[self.active_app] = self.tabs.checkedId()
+            if extend:
+                span = self.sidebar_range(key)
+                self.selected_apps = list(dict.fromkeys(self.selected_apps + span)) if toggle else span
+                self.app_tabs = {app: tab for app, tab in self.app_tabs.items() if app in self.selected_apps}
+            elif key not in self.selected_apps:
+                self.selected_apps.append(key)
+            elif len(self.selected_apps) > 1:
+                self.selected_apps.remove(key)
+                self.app_tabs.pop(key, None)
+            self.tabs.button(self.app_tabs.get(self.selected_apps[0], 0)).setChecked(True)
+        else:
+            if self.multi_app:
+                self.tabs.button(self.app_tabs.get(key, 0)).setChecked(True)
+            self.selected_apps = [key]
+            self.app_tabs.clear()
+        self.active_app = self.selected_apps[0]
+        self.grouped = False
+        self.app_list.blockSignals(True)
+        self.app_list.setCurrentItem(item)
+        self.app_list.blockSignals(False)
+        self.sync_app_selection()
         self.update_catalog_heading()
         self.filter_table()
         self.table.scrollToTop()
 
     def show_all_apps(self):
         self.grouped=True
+        self.folded_apps.clear()
+        self.selected_apps = [self.active_app]
+        self.app_tabs.clear()
         self.app_list.setCurrentRow(-1)
+        self.sync_app_selection()
         self.update_catalog_heading()
         self.filter_table()
 
@@ -940,9 +1206,9 @@ class MainWindow(finder.SearchWindow):
         if hasattr(self,"table") and watched is self.table.viewport() and event.type()==QEvent.Resize:
             QTimer.singleShot(0,self.resize_columns)
             self.control_timer.start()
-        if hasattr(self,"table") and watched is self.table.header():
+        if isinstance(watched, CatalogHeader):
             if event.type()==QEvent.MouseMove:
-                column=self.table.header().logicalIndexAt(event.position().toPoint())
+                column=watched.logicalIndexAt(event.position().toPoint())
                 watched.setCursor(Qt.PointingHandCursor if column in SORTABLE_COLUMNS else Qt.ArrowCursor)
             elif event.type()==QEvent.Leave:
                 watched.unsetCursor()
@@ -970,6 +1236,9 @@ class MainWindow(finder.SearchWindow):
         for col,size in enumerate(fixed):
             self.table.setColumnWidth(col,size)
         self.table.header().position_check()
+        for key, section in self.sections.items():
+            section.sync_columns(self)
+            section.update_height(self.table_groups[key][0])
         self.empty.setGeometry(8,self.table.header().height(),max(1,width-16),60)
         self.fit_catalog()
 
@@ -977,8 +1246,13 @@ class MainWindow(finder.SearchWindow):
         if self.grouped:
             self.table.setMaximumHeight(16777215)
             return
-        content_height = self.match_count * self.row_height if self.match_count else self.empty.height()
-        height = self.table.header().height() + 2 + content_height
+        if self.sections:
+            content_height = self.match_count * self.row_height + sum(
+                self.table_groups[key][0].sizeHint(0).height() for key in self.sections
+                if not self.table_groups[key][0].isHidden())
+        else:
+            content_height = self.match_count * self.row_height if self.match_count else self.empty.height()
+        height = (0 if self.sections else self.table.header().height()) + 2 + content_height
         if self.table.header().length()>self.table.width()-2:
             height+=self.table.horizontalScrollBar().sizeHint().height()
         self.table.setMaximumHeight(height)
@@ -1006,6 +1280,8 @@ class MainWindow(finder.SearchWindow):
         header=self.table.header()
         if isinstance(header,CatalogHeader):
             header.viewport().update()
+        for section in self.sections.values():
+            section.header.viewport().update()
 
     def sort_value(self,shortcut):
         column=self.sort_column
@@ -1130,7 +1406,7 @@ class MainWindow(finder.SearchWindow):
         self.clear_keys.setVisible(perform)
         self.table_search.clear()
         self.filter_table()
-        self.table_search.setPlaceholderText("Press a shortcut or type a sequence…" if perform else "Search "+self.app_title.full_text)
+        self.table_search.setPlaceholderText("Press a shortcut or type a sequence…" if perform else "Search")
         self.table_search.setToolTip("Press Esc to search for Escape. Click the magnifier to search by action." if perform else "")
         self.table_search.setFocus(Qt.OtherFocusReason)
         if perform and self.table_search.hasFocus():
@@ -1160,17 +1436,20 @@ class MainWindow(finder.SearchWindow):
     def filter_table(self):
         self.table.clearSelection()
         query=self.table_search.text().strip()
+        scope = set(self.selected_apps)
         if not self.search_action.isChecked() and query:
-            self.search_ids=[s.id for s in self.shortcuts]
-            self.search_actions(query,(s.action for s in self.shortcuts),
-                                tuple(finder.search_label(s) for s in self.shortcuts))
+            candidates = [s for s in self.shortcuts if self.grouped or s.app_id in scope]
+            self.search_ids = [s.id for s in candidates]
+            self.search_actions(query, (s.action for s in candidates),
+                                tuple(finder.search_label(s) for s in candidates))
             return
         self.cancel_search()
         matches=None
         if self.search_action.isChecked() and (self.search_chord or self.search_sequence):
             prefix=(-1,*self.search_sequence)
-            matches={s.id for s in self.shortcuts if s.keys==self.search_chord or
-                     (self.search_sequence and s.keys[:len(prefix)]==prefix)}
+            matches = {s.id for s in self.shortcuts if (self.grouped or s.app_id in scope)
+                       and (s.keys == self.search_chord or
+                            (self.search_sequence and s.keys[:len(prefix)] == prefix))}
         self.apply_filter(matches)
 
     def show_matches(self,indices):
@@ -1178,25 +1457,38 @@ class MainWindow(finder.SearchWindow):
 
     def apply_filter(self,matches):
         self.catalog_matches=matches
+        self.update_app_disclosures()
         searching=matches is not None or self.tabs.checkedId()!=0
         self.checked_ids=set()
         self.visible_practice_ids=set()
         counts=dict.fromkeys(self.table_groups,0)
+        scope = set(self.selected_apps)
+        for section in self.sections.values():
+            section.visible_ids.clear()
         for s in self.shortcuts:
-            in_scope=self.grouped or s.app_id==self.active_app
+            in_scope = self.grouped or s.app_id in scope
+            tab = self.tabs.checkedId() if self.grouped or s.app_id == self.active_app else self.app_tabs.get(s.app_id, 0)
             if in_scope and s.enabled and not s.reference_only:
                 self.checked_ids.add(s.id)
-            match=(in_scope and (matches is None or s.id in matches)
-                   and (self.tabs.checkedId()!=1 or s.enabled)
-                   and (self.tabs.checkedId()!=2 or s.favorite))
+            match=(in_scope and s.app_id not in self.folded_apps and (matches is None or s.id in matches)
+                   and (tab!=1 or s.enabled)
+                   and (tab!=2 or s.favorite))
             if match and not s.reference_only:
                 self.visible_practice_ids.add(s.id)
+                if s.app_id in self.sections:
+                    self.sections[s.app_id].visible_ids.add(s.id)
             if self.rows[s.id].isHidden()==match:
                 self.rows[s.id].setHidden(not match)
             if match:
                 counts[s.app_id]+=1
         for app_id,(group,arrow) in self.table_groups.items():
             count=counts[app_id]
+            if app_id in self.sections:
+                folded = app_id in self.folded_apps
+                group.setHidden(folded and app_id == self.active_app)
+                group.setExpanded(not folded)
+                self.sections[app_id].show_count(group, count, self.checked_ids, folded)
+                continue
             group.setHidden(not count)
             expanded=not self.grouped or searching or app_id not in self.collapsed
             if expanded!=group.isExpanded():
@@ -1208,7 +1500,8 @@ class MainWindow(finder.SearchWindow):
         total=len(self.checked_ids)
         self.selection_count.setText(f"{total} shortcut{'s' if total!=1 else ''} selected")
         self.clear_button.setEnabled(bool(total))
-        self.clear_button.setToolTip("Disable practice for all checked shortcuts in "+self.app_title.full_text)
+        self.clear_button.setToolTip("Disable practice for all checked shortcuts in " +
+                                     ("selected applications" if self.multi_app else self.app_title.full_text))
         check=self.table.header().check
         check.setEnabled(bool(self.visible_practice_ids))
         check.setChecked(bool(self.visible_practice_ids) and self.visible_practice_ids<=self.checked_ids)
@@ -1216,7 +1509,7 @@ class MainWindow(finder.SearchWindow):
         self.fit_catalog()
         self.table.viewport().update()
         self.empty.setText("No matching shortcuts." if searching else "Click Add Shortcut to create your first shortcut.")
-        self.empty.setVisible(not any(counts.values()))
+        self.empty.setVisible(not self.sections and not any(counts.values()))
         self.control_timer.start()
 
     def sync_row_controls(self):
@@ -1243,6 +1536,43 @@ class MainWindow(finder.SearchWindow):
                 for column in ShortcutDelegate.columns:
                     table.openPersistentEditor(self.rows[sid],column)
         self.mounted=set(visible)
+        self.update_table_edges()
+
+    def update_table_edges(self):
+        """Interrupt the shared tree frame only alongside the inter-app headings."""
+        table = self.table
+        if not self.sections:
+            if not table.mask().isEmpty():
+                table.clearMask()
+            return
+        frame = table.frameWidth()
+        gaps = QRegion()
+        for section in self.sections.values():
+            if section.first or not section.isVisible():
+                continue
+            # End the frame at the last visible row, even for adjacent folded apps.
+            edge = int(section.top_edge.isVisible())
+            top = section.mapTo(table, QPoint(0, edge)).y()
+            if section.header.isHidden():
+                bottom = section.height() + 1
+                # The tree paints a row separator just below its embedded widget.
+                gaps |= QRegion(0, top + section.height() - edge, table.viewport().width() + frame, 1)
+            else:
+                bottom = section.header.y() - 1
+            height = bottom - edge
+            if height <= 0:
+                continue
+            for x in (0, table.width() - frame):
+                gaps |= QRegion(x, top, frame, height)
+        if self.selected_apps[0] in self.folded_apps:
+            gaps |= QRegion(0, 0, table.width(), frame)
+        if self.selected_apps[-1] in self.folded_apps:
+            gaps |= QRegion(0, table.height()-frame, table.width(), frame)
+        gaps &= QRegion(table.rect())
+        if gaps.isEmpty():
+            table.clearMask()
+        else:
+            table.setMask(QRegion(table.rect()) - gaps)
 
     def size_row(self, row):
         hint = QSize(1, self.row_height)
@@ -1259,6 +1589,7 @@ class MainWindow(finder.SearchWindow):
         for s in self.shortcuts:
             grouped.setdefault(s.app_id,[]).append(s)
         if previous is None:
+            self.sections.clear()
             self.table.clear()
             self.rows={}
             self.mounted=set()
@@ -1274,7 +1605,8 @@ class MainWindow(finder.SearchWindow):
                     row.parent().removeChild(row)
             for app_id in self.table_groups.keys()-grouped.keys():
                 group,_=self.table_groups.pop(app_id)
-                del self.group_names[app_id]
+                self.sections.pop(app_id, None)
+                self.group_names.pop(app_id, None)
                 self.table.takeTopLevelItem(self.table.indexOfTopLevelItem(group))
         order=self.ordered_app_ids(grouped)
         for app_id in order:
@@ -1402,7 +1734,9 @@ class MainWindow(finder.SearchWindow):
             if sidebar:
                 item=self.app_list.itemAt(event.position().toPoint())
                 if item and item.data(Qt.UserRole)==app_id:
-                    self.app_list.setCurrentItem(item)
+                    toggle = bool(event.modifiers() & (Qt.ControlModifier | Qt.MetaModifier))
+                    extend = bool(event.modifiers() & Qt.ShiftModifier)
+                    self.choose_catalog_app(item, toggle=toggle, extend=extend)
                 return True
         return False
 
@@ -1622,7 +1956,7 @@ class MainWindow(finder.SearchWindow):
         if slot is None or landing==[key for key,_,_,_ in blocks]:
             self._clear_group_drag_visuals()
             return
-        order=self.current_group_order()
+        order = [self.app_list.item(i).data(Qt.UserRole) for i in range(self.app_list.count())]
         for key,(_,index,_,_) in zip(landing,blocks):
             order[index]=key
         # Reparenting the header that received this mouse release crashes Qt.
@@ -1693,7 +2027,6 @@ class MainWindow(finder.SearchWindow):
         arrow.clicked.connect(lambda checked=False,a=app_id:self.toggle_group(a)); layout.addWidget(arrow)
         self.table_groups[app_id]=(group,arrow)
         header.group_app_id=app_id
-        header.setCursor(Qt.OpenHandCursor)
         header.setToolTip("Drag to reorder this application")
         header.installEventFilter(self)
         layout.addSpacing(8)
@@ -1962,7 +2295,11 @@ class MainWindow(finder.SearchWindow):
             self.error.setText(f"Could not save: {error}"); return
         self.dismiss_reminder()
         self.editor.accept()
-        self.active_app=shortcut.app_id
+        if shortcut.app_id not in self.selected_apps:
+            self.selected_apps = [shortcut.app_id]
+            self.app_anchor = shortcut.app_id
+        self.active_app = self.selected_apps[0]
+        self.folded_apps.discard(shortcut.app_id)
         self.collapsed.discard(shortcut.app_id)
         self.reload()
         self.table.setCurrentItem(self.rows[shortcut.id])
@@ -2119,6 +2456,8 @@ class MainWindow(finder.SearchWindow):
         current=self.app_combo.currentData()
         if new_ids:
             remapped=self.store.merge_discovered_apps(apps)
+            self.selected_apps = list(dict.fromkeys(remapped.get(key, key) for key in self.selected_apps))
+            self.app_anchor = remapped.get(self.app_anchor, self.app_anchor)
             self.active_app=remapped.get(self.active_app,self.active_app)
             self.app_order=self.store.app_order()
             self.collapsed={remapped.get(x,x) for x in self.collapsed}

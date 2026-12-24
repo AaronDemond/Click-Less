@@ -329,6 +329,352 @@ class CatalogLayoutTests(CatalogWindowCase):
         self.assertGreater(w.table.horizontalScrollBar().maximum(), 0)
 
 
+class StackedCatalogTests(CatalogWindowCase):
+    def setUp(self):
+        super().setUp()
+        self.window.resize(1200, 760)
+        self.settle()
+
+    def point(self, name):
+        view = self.window.app_list
+        item, = view.findItems(name, Qt.MatchExactly)
+        return view.visualItemRect(item).center()
+
+    def click_app(self, name, modifier=Qt.ControlModifier):
+        QTest.mouseClick(self.window.app_list.viewport(), Qt.LeftButton, modifier, self.point(name))
+        self.settle()
+
+    def test_app_hover_cursor(self):
+        """Moving across sidebar entries should leave the normal arrow in place.
+        Hover alone must neither start a drag nor change the selected application.
+        """
+        w = self.window
+        viewport = w.app_list.viewport()
+        for name in ("Alpha", "Beta"):
+            QTest.mouseMove(viewport, self.point(name))
+            self.settle()
+            self.assertEqual(viewport.cursor().shape(), Qt.ArrowCursor)
+        self.assertEqual(w.selected_apps, ["Alpha"])
+
+    def test_fold_lower_table(self):
+        """Collapse only Beta and leave its title row available for reopening.
+        Alpha's shortcuts should still have their interactive editors mounted.
+        """
+        w = self.window
+        self.click_app("Beta")
+        beta = w.sections["Beta"]
+        height = w.table.height()
+        QTest.mouseClick(beta.disclosure, Qt.LeftButton)
+        self.settle()
+        self.assertTrue(beta.picture.isVisible())
+        self.assertTrue(beta.disclosure.isVisible())
+        self.assertEqual(beta.disclosure.themed_icon.name, "right")
+        self.assertFalse(beta.tabs.button(0).isVisible())
+        self.assertFalse(beta.header.isVisible())
+        self.assertLess(w.table.height(), height)
+        self.assertEqual(w.mounted, {"new", "open"})
+
+    def test_reopen_preserves_app_tab(self):
+        """Folding a Selected table must not disable any practice shortcuts.
+        The same tab and checked row should return when the table is reopened.
+        """
+        w = self.window
+        self.click_app("Beta")
+        beta = w.sections["Beta"]
+        beta.tabs.button(1).click()
+        beta.disclosure.click()
+        self.settle()
+        self.assertIn("save", w.checked_ids)
+        beta.disclosure.click()
+        self.settle()
+        self.assertEqual(beta.tabs.checkedId(), 1)
+        self.assertEqual(beta.disclosure.themed_icon.name, "down")
+        self.assertTrue(beta.header.isVisible())
+        self.assertTrue(w.table.itemWidget(w.rows["save"], 0).findChild(QCheckBox).isChecked())
+
+    def test_fold_first_search(self):
+        """Search belongs to the stack even though it shares the top tab row.
+        A query should still filter Beta without reopening the first table.
+        """
+        w = self.window
+        self.click_app("Beta")
+        w.disclosure.click()
+        self.settle()
+        self.assertTrue(w.table_search.isVisible())
+        self.assertFalse(w.tabs.button(0).isVisible())
+        QTest.keyClicks(w.table_search, "new")
+        self.settle()
+        self.assertTrue(w.sections["Beta"].empty.isVisible())
+        self.assertFalse(w.mounted)
+        w.table_search.selectAll()
+        QTest.keyClicks(w.table_search, "save")
+        self.settle()
+        self.assertEqual(w.mounted, {"save"})
+        self.assertTrue(w.table_groups["Alpha"][0].isHidden())
+
+    def test_fold_all_both_sizes(self):
+        """Keep both disclosure controls reachable with every table folded.
+        Changing density rebuilds group headers and must preserve the folded state.
+        """
+        w = self.window
+        self.click_app("Beta")
+        w.disclosure.click()
+        w.sections["Beta"].disclosure.click()
+        self.settle()
+        for large in (False, True):
+            w.preview_density(large, None)
+            self.settle()
+            self.assertFalse(w.mounted)
+            for button in (w.disclosure, w.sections["Beta"].disclosure):
+                self.assertFalse(button.visibleRegion().isEmpty())
+                self.assertIn("Expand", button.accessibleName())
+        w.sections["Beta"].disclosure.click()
+        self.settle()
+        self.assertEqual(w.mounted, {"save"})
+
+    def test_fold_single_app(self):
+        """A lone folded app needs no frame, filters or empty-results message.
+        Restore the original rows and height when the title control is used again.
+        """
+        w = self.window
+        height = w.table.height()
+        w.disclosure.click()
+        self.settle()
+        self.assertTrue(w.app_title.isVisible())
+        self.assertFalse(w.table.isVisible())
+        self.assertFalse(w.table_search.isVisible())
+        self.assertFalse(w.empty.isVisible())
+        w.disclosure.click()
+        self.settle()
+        self.assertTrue(w.table.isVisible())
+        self.assertTrue(w.table_search.isVisible())
+        self.assertEqual(w.table.height(), height)
+        self.assertEqual(w.mounted, {"new", "open"})
+
+    def test_shift_down(self):
+        """The two endpoints and every app between them should be highlighted.
+        Check the rendered group order as well as the sidebar selection.
+        """
+        w = self.window
+        self.click_app("System Wide", Qt.NoModifier)
+        self.click_app("Beta", Qt.ShiftModifier)
+        self.assertEqual(w.selected_apps, ["system", "Alpha", "Beta"])
+        self.assertEqual(len(w.app_list.selectedItems()), 3)
+        self.assertEqual(w.current_group_order(), w.selected_apps)
+
+    def test_shift_up(self):
+        """An upward range keeps the starting app first in the stack.
+        Sorting the selection by sidebar index would incorrectly reverse it.
+        """
+        w = self.window
+        self.click_app("Beta", Qt.NoModifier)
+        self.click_app("System Wide", Qt.ShiftModifier)
+        self.assertEqual(w.current_group_order(), ["Beta", "Alpha", "system"])
+        self.assertEqual(w.app_title.full_text, "Beta")
+
+    def test_shift_adjust_range(self):
+        """Shift-click changes the far endpoint without moving the anchor.
+        Shrinking to one app should also bring the ordinary table header back.
+        """
+        w = self.window
+        self.click_app("System Wide", Qt.NoModifier)
+        self.click_app("Beta", Qt.ShiftModifier)
+        self.click_app("Alpha", Qt.ShiftModifier)
+        self.assertEqual(w.selected_apps, ["system", "Alpha"])
+        self.click_app("Beta", Qt.ShiftModifier)
+        self.assertEqual(w.selected_apps, ["system", "Alpha", "Beta"])
+        self.click_app("System Wide", Qt.ShiftModifier)
+        self.assertEqual(w.selected_apps, ["system"])
+        self.assertFalse(w.table.isHeaderHidden())
+        self.assertTrue(w.table.mask().isEmpty())
+
+    def test_shift_filtered(self):
+        """Searching for 'e' hides Alpha between System Wide and Beta.
+        Clearing the filter should reveal Alpha without adding it to the stack.
+        """
+        w = self.window
+        w.app_search.setText("e")
+        self.settle()
+        self.click_app("System Wide", Qt.NoModifier)
+        self.click_app("Beta", Qt.ShiftModifier)
+        w.app_search.clear()
+        self.settle()
+        self.assertEqual(w.selected_apps, ["system", "Beta"])
+        self.assertTrue(w.rows["new"].isHidden())
+        self.assertEqual(len(w.app_list.selectedItems()), 2)
+
+    def test_ctrl_shift_add_range(self):
+        """Keep an earlier selection outside the new range, without duplicates.
+        The Ctrl-click on Alpha sets the starting point for the added range.
+        """
+        w = self.window
+        self.click_app("System Wide", Qt.NoModifier)
+        self.click_app("Alpha")
+        self.click_app("Beta", Qt.ControlModifier | Qt.ShiftModifier)
+        self.assertEqual(w.selected_apps, ["system", "Alpha", "Beta"])
+        self.assertEqual(len(w.sections), 3)
+
+    def test_scrolled_section_borders(self):
+        """Scroll until the final table is visible and inspect both frame edges.
+        Only the title and tabs should interrupt the frame in either density.
+        """
+        w = self.window
+        w.resize(1000, 500)
+        self.click_app("System Wide", Qt.NoModifier)
+        self.click_app("Beta", Qt.ShiftModifier)
+        for large in (False, True):
+            w.preview_density(large, None)
+            self.settle()
+            w.table.scrollToBottom()
+            self.settle()
+            self.assertGreater(w.table.verticalScrollBar().value(), 0)
+            section = w.sections["Beta"]
+            self.assertGreaterEqual(section.picture.y(), 32 if large else 24)
+            title_y = section.picture.mapTo(w.table, section.picture.rect().center()).y()
+            header_y = section.header.mapTo(w.table, section.header.rect().center()).y()
+            for x in (0, w.table.width()-1):
+                self.assertFalse(w.table.mask().contains(QPoint(x, title_y)))
+                self.assertTrue(w.table.mask().contains(QPoint(x, header_y)))
+
+    def test_click_order(self):
+        """Choose Beta first to distinguish click order from alphabetical order.
+        Check both the painted sidebar selection and actual row positions.
+        """
+        w = self.window
+        self.click_app("Beta", Qt.NoModifier)
+        self.click_app("Alpha")
+        self.assertEqual({i.text() for i in w.app_list.selectedItems()}, {"Alpha", "Beta"})
+        self.assertEqual(w.app_title.full_text, "Beta")
+        self.assertLess(w.table.visualItemRect(w.rows["save"]).bottom(),
+                        w.table.visualItemRect(w.rows["new"]).top())
+        self.assertTrue(w.sections["Alpha"].header.isVisible())
+        self.assertEqual(w.store.app_order(), [])
+
+    def test_shared_search(self):
+        """Use the same action word in both selected apps and an unselected app.
+        Only selected shortcuts should enter ranking and appear in the results.
+        """
+        w = self.window
+        w.store.save(Shortcut("extra", "Beta", (17, 78), "New tab"))
+        w.store.save(Shortcut("outside", "system", (17, 16, 78), "New task"))
+        w.reload()
+        self.click_app("Beta")
+        self.assertEqual(w.table_search.placeholderText(), "Search")
+        QTest.keyClicks(w.table_search, "new")
+        self.settle()
+        self.assertNotIn("outside", w.search_ids)
+        self.assertEqual(w.mounted, {"new", "extra"})
+
+    def test_remove_and_plain_click(self):
+        """Removing the first app promotes the next one to the top.
+        A plain click on an already highlighted app must also exit stacking.
+        """
+        w = self.window
+        self.click_app("Beta", Qt.MetaModifier)
+        self.assertEqual(len(w.sections), 2)
+        self.click_app("Alpha")
+        self.assertEqual(w.mounted, {"save"})
+        self.click_app("Alpha")
+        self.click_app("Alpha", Qt.NoModifier)
+        self.assertFalse(w.sections)
+        self.assertFalse(w.table.isHeaderHidden())
+        self.assertEqual(w.mounted, {"new", "open"})
+        self.assertEqual([i.text() for i in w.app_list.selectedItems()], ["Alpha"])
+
+    def test_keep_last_app(self):
+        """A toggle on the only selected entry must keep a navigable catalog.
+        The sidebar and title must agree with the still-mounted shortcuts.
+        """
+        w = self.window
+        self.click_app("Alpha")
+        self.assertEqual([i.text() for i in w.app_list.selectedItems()], ["Alpha"])
+        self.assertEqual(w.app_title.full_text, "Alpha")
+        self.assertEqual(w.mounted, {"new", "open"})
+
+    def test_local_filters_and_controls(self):
+        """The lower table's tabs, check-all and favorite target Beta alone.
+        Alpha's Favorites filter and disabled shortcuts must survive those edits.
+        """
+        w = self.window
+        self.click_app("Beta")
+        w.tabs.button(2).click()
+        beta = w.sections["Beta"]
+        beta.tabs.button(1).click()
+        self.settle()
+        self.assertEqual(w.mounted, {"new", "save"})
+        beta.header.check.click()
+        self.settle()
+        self.assertTrue(beta.empty.isVisible())
+        self.assertEqual(w.mounted, {"new"})
+        beta.tabs.button(0).click()
+        self.settle()
+        w.table.itemWidget(w.rows["save"], 6).findChild(QCheckBox).click()
+        beta.tabs.button(2).click()
+        self.settle()
+        self.assertEqual(w.mounted, {"new", "save"})
+        self.assertFalse(w.checked_ids)
+        self.assertTrue(next(s for s in w.store.shortcuts() if s.id == "save").favorite)
+
+    def test_clear_no_results(self):
+        """Both empty tables must keep their headings and local filter state.
+        Clearing the shared query should bring back only rows allowed by each tab.
+        """
+        w = self.window
+        self.click_app("Beta")
+        w.tabs.button(2).click()
+        QTest.keyClicks(w.table_search, "zzzzzzzzzz")
+        self.settle()
+        self.assertFalse(w.mounted)
+        self.assertTrue(all(section.empty.isVisible() for section in w.sections.values()))
+        w.table_search.selectAll()
+        QTest.keyClick(w.table_search, Qt.Key_Backspace)
+        self.settle()
+        self.assertEqual(w.mounted, {"new", "save"})
+        self.assertTrue(all(section.empty.isHidden() for section in w.sections.values()))
+
+    def test_drag_preserves_stack(self):
+        """Drag the second selected app above the first in the sidebar.
+        The persisted order includes unselected apps and cannot reorder the stack.
+        """
+        w = self.window
+        self.click_app("Beta")
+        view = w.app_list.viewport()
+        target = self.point("Alpha") - QPoint(0, 8)
+        QTest.mousePress(view, Qt.LeftButton, pos=self.point("Beta"))
+        QTest.mouseMove(view, target)
+        QTest.mouseRelease(view, Qt.LeftButton, pos=target)
+        self.settle()
+        self.assertEqual(w.store.app_order(), ["system", "Beta", "Alpha"])
+        self.assertEqual(w.selected_apps, ["Alpha", "Beta"])
+        self.assertEqual(len(w.app_list.selectedItems()), 2)
+        self.assertLess(w.table.visualItemRect(w.rows["new"]).top(),
+                        w.table.visualItemRect(w.rows["save"]).top())
+
+    def test_scroll_both_sizes(self):
+        """A long first table should push Beta below the initial viewport.
+        Scroll to the end in each mode and interact with a freshly mounted row.
+        """
+        w = self.window
+        for i in range(20):
+            w.store.save(Shortcut(f"cmd{i}", "Alpha", (17, 16, 65+i), f"Command {i}"))
+        w.reload()
+        self.click_app("Beta")
+        for large in (False, True):
+            w.preview_density(large, None)
+            w.table.scrollToTop()
+            self.settle()
+            self.assertNotIn("save", w.mounted)
+            w.table.scrollToBottom()
+            self.settle()
+            self.assertIn("save", w.mounted)
+            self.assertTrue(w.table.viewport().rect().contains(w.table.visualItemRect(w.rows["save"])))
+            check = w.table.itemWidget(w.rows["save"], 0).findChild(QCheckBox)
+            before = check.isChecked()
+            check.click()
+            self.settle()
+            self.assertNotEqual("save" in w.checked_ids, before)
+
+
 class SidebarInteractionTests(CatalogWindowCase):
     def sidebar_order(self):
         view = self.window.app_list

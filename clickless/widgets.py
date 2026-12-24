@@ -386,6 +386,7 @@ QFrame#panel { border: 1px solid $divider; border-radius: 11px; background: qlin
 QFrame#titlebar { border-bottom: 1px solid $divider; }
 QDialog { background: $panel; }
 QFrame#separator {background:$border; border:none;}
+QFrame#tableEdge {background:$divider; border:none;}
 QFrame#reminderPanel {background:$panel; border:1px solid $add_border; border-radius:12px;}
 QFrame#groupHeader {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 $group_top,stop:1 $group); border-top:1px solid $divider; border-radius:7px;}
 QLabel#reminderHeading {font-size:12px; color:$emphasis; font-weight:600;}
@@ -462,7 +463,7 @@ QCheckBox::indicator:checked {{ image:url({_assets}/check$check_suffix.svg); }}
 
 STYLE_TEMPLATE += '''
 QFrame#sidebar {background:$window_mid; border-right:1px solid $divider;}
-QFrame#catalog {background:$surface;}
+QFrame#catalog, QFrame#appSection {background:$surface;}
 QFrame#sidebar QPushButton, QFrame#catalog QPushButton {
     border-radius:0; background:transparent; border:none; padding:6px 10px; font-size:14px; font-weight:600;
 }
@@ -479,6 +480,8 @@ QFrame#catalog QPushButton#catalogTab {border-bottom:3px solid transparent; padd
 QFrame#catalog QPushButton#catalogTab:checked {color:$primary; border-bottom-color:$primary; font-weight:bold;}
 QTreeWidget#catalogTable {border-radius:0; font-size:14px;}
 QFrame#catalog QPushButton#iconButton {padding:0; border-radius:0;}
+QFrame#catalog QPushButton#appDisclosure {padding:0; border-radius:4px; color:$text;}
+QFrame#catalog QPushButton#appDisclosure:hover {background:$hover;}
 QTreeWidget#catalogTable PriorityPicker {border-radius:0; border:none; background:transparent; margin:3px; padding:0 7px; font-size:14px;}
 QTreeWidget#catalogTable PriorityPicker::drop-down {width:19px;}
 QTreeWidget#catalogTable PriorityPicker:hover, QTreeWidget#catalogTable PriorityPicker:focus {border:1px solid $accent;}
