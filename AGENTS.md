@@ -5,4 +5,6 @@ For every change to the Learning Shortcuts (ShortcutMaster) app, use the `learni
 # IMPORTANT
 DO NOT RUN THE ENTIRE TEST SUIT UNLESS EXPLICITLY ASKED. I only want you to run the tests you wrote for this specific change.
 
+## UI design
 
+For new or changed UI, follow [Docs/ColorSchemes.md](Docs/ColorSchemes.md). Use shared color roles for styles, painters, and icons. Preserve live preview and check both light and dark appearances.

@@ -1,17 +1,12 @@
 from __future__ import annotations
-from PySide6.QtCore import Qt, QRectF, QSize, Signal, QSignalBlocker
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QLinearGradient, QFont
+from PySide6.QtCore import Qt, QRectF, QSize, Signal, QSignalBlocker, QObject
+from PySide6.QtGui import QIcon, QPainter, QPen, QPixmap, QLinearGradient, QFont
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
                               QStyledItemDelegate, QStyle, QFrame, QComboBox, QCheckBox)
 from .windows import key_labels
-from .theme import mapped
+from .theme import PALETTES, color, stylesheet
 
-_QColor=QColor
-def QColor(value):
-    return _QColor(mapped(value))
-
-ORANGE = "#ff9100"
 PATHS = {
     "monitor": '<rect x="3" y="4" width="22" height="15" rx="1"/><path d="M10 24h8M14 19v5"/>',
     "pencil": '<path d="m5 19-1 5 5-1L24 8l-4-4L5 19Zm12-12 4 4M5 19l4 4"/>',
@@ -25,14 +20,14 @@ PATHS = {
     "max": '<rect x="6" y="6" width="16" height="16" rx="2"/>',
     "resize": '<path d="M5 23 23 5M15 23l8-8"/>',
     "info": '<circle cx="14" cy="14" r="11"/><path d="M14 12v8M14 7v1"/>',
-    "bolt": '<path fill="#ff9100" stroke="none" d="M13 1 4 16h8l-3 11L25 11h-9L22 1Z"/>',
+    "bolt": '<path fill="currentColor" stroke="none" d="M13 1 4 16h8l-3 11L25 11h-9L22 1Z"/>',
     "check": '<path d="m5 14 6 6L24 6"/>',
     "muted": '<path d="M3 11h5l6-5v16l-6-5H3ZM19 10l7 8M26 10l-7 8"/>',
 }
 
-def icon(name, color="#f5f5f5", size=28):
-    color=mapped(color)
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" fill="none" stroke="{color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{PATHS[name]}</svg>'
+def icon(name, role="text", size=28):
+    ink = color(role).name()
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" fill="none" color="{ink}" stroke="{ink}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{PATHS[name]}</svg>'
     pix = QPixmap(size*2,size*2)
     pix.fill(Qt.transparent)
     painter = QPainter(pix)
@@ -40,6 +35,36 @@ def icon(name, color="#f5f5f5", size=28):
     painter.end()
     pix.setDevicePixelRatio(2)
     return QIcon(pix)
+
+
+class ThemedIcon(QObject):
+    """Re-render cached button and label artwork when the palette changes."""
+
+    def __init__(self, widget, name, role, size):
+        super().__init__(widget)
+        self.name, self.role, self.size = name, role, size
+        theme = getattr(QApplication.instance(), "shortcut_theme", None)
+        if theme:
+            theme.changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        artwork = icon(self.name, self.role, self.size)
+        widget = self.parent()
+        if isinstance(widget, QLabel):
+            widget.setPixmap(artwork.pixmap(self.size, self.size))
+        else:
+            widget.setIcon(artwork)
+
+
+def set_icon(widget, name, role="text", size=28):
+    if hasattr(widget, "themed_icon"):
+        widget.themed_icon.name = name
+        widget.themed_icon.role = role
+        widget.themed_icon.size = size
+        widget.themed_icon.refresh()
+    else:
+        widget.themed_icon = ThemedIcon(widget, name, role, size)
 
 
 class PriorityPicker(QComboBox):
@@ -56,10 +81,10 @@ class PriorityPicker(QComboBox):
         event.ignore()
 
 
-def icon_button(name, tooltip, color="#f5f5f5", size=28):
+def icon_button(name, tooltip, role="text", size=28):
     button = QPushButton()
     button.setObjectName("iconButton")
-    button.setIcon(icon(name,color,size))
+    set_icon(button, name, role, size)
     button.setIconSize(QSize(size,size))
     button.setFixedSize(size+14,size+14)
     button.setToolTip(tooltip)
@@ -130,13 +155,13 @@ class KeyCaps(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         if self.capture:
-            painter.setPen(QPen(QColor(ORANGE if self.hasFocus() or self.recording else "#697078"),1.6))
+            painter.setPen(QPen(color("accent" if self.hasFocus() or self.recording else "border"),1.6))
             gradient = QLinearGradient(0,0,0,self.height())
-            gradient.setColorAt(0,QColor("#14191c")); gradient.setColorAt(1,QColor("#090d10"))
+            gradient.setColorAt(0,color("field")); gradient.setColorAt(1,color("window_mid"))
             painter.setBrush(gradient)
             painter.drawRoundedRect(QRectF(1,1,self.width()-2,self.height()-2),8,8)
         if self.recording or not self.keys:
-            painter.setPen(QColor(ORANGE if self.recording else "#a9b2bc"))
+            painter.setPen(color("accent" if self.recording else "muted"))
             painter.drawText(self.rect(),Qt.AlignCenter,"Press keys…" if self.recording else "Click to record shortcut")
             return
         font = QFont("Segoe UI"); font.setPixelSize(15 if self.capture else 14)
@@ -151,10 +176,10 @@ class KeyCaps(QWidget):
         x = -total/2 if self.capture else 0
         for i,(label,width) in enumerate(zip(labels,widths)):
             gradient = QLinearGradient(0,-15,0,15)
-            gradient.setColorAt(0,QColor("#30363a")); gradient.setColorAt(.35,QColor("#1c2125")); gradient.setColorAt(1,QColor("#101416"))
-            painter.setBrush(gradient); painter.setPen(QPen(QColor("#777f85"),1))
+            gradient.setColorAt(0,color("key_top")); gradient.setColorAt(.35,color("key")); gradient.setColorAt(1,color("key_bottom"))
+            painter.setBrush(gradient); painter.setPen(QPen(color("key_border"),1))
             painter.drawRoundedRect(QRectF(x,-15,width,30),6,6)
-            painter.setPen(QColor("#f5f5f5")); painter.drawText(QRectF(x,-16,width,30),Qt.AlignCenter,label)
+            painter.setPen(color("text")); painter.drawText(QRectF(x,-16,width,30),Qt.AlignCenter,label)
             x += width
             if i < len(labels)-1:
                 if sequence:
@@ -252,85 +277,98 @@ class AppDelegate(QStyledItemDelegate):
         rect = option.rect.adjusted(0,1,-3,-1)
         if option.state & QStyle.State_Selected:
             gradient = QLinearGradient(rect.topLeft(),rect.topRight())
-            gradient.setColorAt(0,QColor("#663000")); gradient.setColorAt(1,QColor("#482203"))
-            painter.setBrush(gradient); painter.setPen(QPen(QColor("#c46c00"),1))
+            gradient.setColorAt(0,color("menu_selection")); gradient.setColorAt(1,color("selection"))
+            painter.setBrush(gradient); painter.setPen(QPen(color("accent"),1))
             painter.drawRoundedRect(rect.adjusted(1,1,-1,-1),7,7)
         elif option.state & QStyle.State_MouseOver:
-            painter.fillRect(rect,QColor("#191f23"))
+            painter.fillRect(rect,color("row_hover"))
         app_icon = index.data(Qt.DecorationRole)
         if app_icon:
             app_icon.paint(painter,rect.x()+14,rect.y()+5,30,30)
         painter.setFont(option.font)
-        painter.setPen(QColor("#f2f3f5"))
+        painter.setPen(color("text"))
         name = index.data(Qt.DisplayRole)
         count = str(index.data(Qt.UserRole+1) or 0)
         available = rect.width()-95
         painter.drawText(rect.adjusted(64,0,-36,0),Qt.AlignVCenter,
                          painter.fontMetrics().elidedText(name,Qt.ElideRight,available))
-        painter.setPen(QColor("#b6bec9"))
+        painter.setPen(color("muted"))
         painter.drawText(rect.adjusted(0,0,-12,0),Qt.AlignRight|Qt.AlignVCenter,count)
         painter.restore()
     def sizeHint(self,option,index):
         return QSize(0,40)
 
 
-STYLE = '''
-QWidget { color: #f4f4f5; font-family: 'Segoe UI'; font-size:15px; }
-QWidget#window { background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #0c1013,stop:0.5 #090d10,stop:1 #0e1317); }
-QFrame#panel { border: 1px solid #41494e; border-radius: 11px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #101518,stop:0.5 #0b0f12,stop:1 #101518); }
-QFrame#titlebar { border-bottom: 1px solid #42484c; }
+STYLE_TEMPLATE = '''
+QWidget { color: $text; font-family: 'Segoe UI'; font-size:15px; }
+QWidget#window { background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $window,stop:0.5 $window_mid,stop:1 $window_end); }
+QFrame#panel { border: 1px solid $divider; border-radius: 11px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $panel,stop:0.5 $panel_mid,stop:1 $panel); }
+QFrame#titlebar { border-bottom: 1px solid $divider; }
+QDialog { background: $panel; }
+QFrame#separator {background:$border; border:none;}
+QFrame#reminderPanel {background:$panel; border:1px solid $add_border; border-radius:12px;}
+QFrame#groupHeader {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 $group_top,stop:1 $group); border-top:1px solid $divider; border-radius:7px;}
+QLabel#reminderHeading {font-size:12px; color:$emphasis; font-weight:600;}
+QTextBrowser {background:$surface; border:1px solid $divider; border-radius:8px; padding:12px;}
 QLabel { background: transparent; border: none; }
 QLabel#heading { font-size:19px; font-weight: 600; }
-QLabel#mutedText { color: #aab5c4; }
-QLabel#error { color: #ffb454; font-size:10px; }
-QLineEdit, QComboBox, QDoubleSpinBox { border: 1px solid #697078; border-radius: 8px; padding: 9px 16px; min-height: 27px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #1d2226,stop:1 #15191c); selection-background-color: #995000; }
-QLineEdit:focus,QComboBox:focus,QDoubleSpinBox:focus { border: 1px solid #ff9100; }
+QLabel#mutedText { color: $muted; }
+QLabel#error { color: $error; font-size:10px; }
+QLineEdit, QComboBox, QDoubleSpinBox { border: 1px solid $border; border-radius: 8px; padding: 9px 16px; min-height: 27px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $field_top,stop:1 $field); selection-background-color: $selection; selection-color: $text; }
+QLineEdit:focus,QComboBox:focus,QDoubleSpinBox:focus { border: 1px solid $accent; }
 QComboBox::drop-down { border:none; width:30px; }
 PriorityPicker { margin:4px 8px; min-height:0; padding:0 7px; border-radius:5px; }
 PriorityPicker::drop-down { width:23px; }
-PriorityPicker:hover { border-color:#ff9100; }
-QComboBox QAbstractItemView { background:#171d21; border:1px solid #59626a; selection-background-color:#70400f; padding:4px; }
-QPushButton { border: 1px solid #727a81; border-radius: 8px; padding: 9px 18px; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #242a2e,stop:1 #191e22); }
-QPushButton:hover { border-color: #ff9100; background: #332414; }
-QPushButton:pressed { background: #472a0a; }
-QPushButton#primary { background: #ff9100; color: #070a0c; border: 1px solid #ffaa20; font-weight:600; }
-QPushButton#primary:hover { background: #ffab2f; }
-QPushButton#add { border: 2px solid #ffad00; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #984400,stop:0.5 #6d2b00,stop:1 #9b4300); font-size:16px; padding:5px 16px; }
+PriorityPicker:hover { border-color:$accent; }
+QComboBox QAbstractItemView { background:$raised; border:1px solid $border; selection-background-color:$menu_selection; selection-color:$text; padding:4px; }
+QPushButton { border: 1px solid $border; border-radius: 8px; padding: 9px 18px; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $button_top,stop:1 $button); }
+QPushButton:hover { border-color: $accent; background: $hover; }
+QPushButton:pressed { background: $pressed; }
+QPushButton#primary, QPushButton#editorSave, QPushButton:checked { background: $primary; color: $on_primary; border: 1px solid $primary_border; font-weight:600; }
+QPushButton#primary:hover, QPushButton#editorSave:hover { background: $primary_hover; }
+QPushButton:focus { border-color: $accent; }
+QPushButton#editorSave:focus, QPushButton#editorCancel:focus { border:3px solid $focus; }
+QPushButton#add { border: 2px solid $add_border; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $add_edge,stop:0.5 $add_mid,stop:1 $add_edge); font-size:16px; padding:5px 16px; }
 QPushButton#iconButton { background:transparent; border:none; padding:0; }
-QPushButton#iconButton:hover { background:#47301a; border-radius:5px; }
-QListWidget { background:transparent; border:none; outline:none; }
-QListWidget::item { border:none; }
-QTreeWidget { background:#101619; border:1px solid #30373c; border-radius:8px; outline:none; }
-QTreeWidget::item { border-bottom:1px solid #272e33; }
-QTreeWidget::item:hover { background:#1b252d; }
-QTreeWidget::item:selected { background:#293946; color:#f4f4f5; }
+QPushButton#iconButton:hover { background:$hover; border-radius:5px; }
+QListWidget { background:$field; border:1px solid $border; border-radius:8px; outline:none; }
+QListWidget::item { border:none; padding:6px; }
+QListWidget::item:selected {background:$selection; color:$text;}
+QListWidget::item:hover:!selected {background:$row_hover;}
+QTreeWidget { background:$surface; border:1px solid $divider; border-radius:8px; outline:none; }
+QTreeWidget::item { border-bottom:1px solid $row_line; }
+QTreeWidget::item:hover { background:$row_hover; }
+QTreeWidget::item:selected { background:$selection; color:$text; }
 QHeaderView { background:transparent; }
-QHeaderView::section { background:#101619; color:#f4f4f5; border:none; border-bottom:1px solid #41484d; font-size:15px; font-weight:600; height:40px; }
-QScrollBar:vertical { border:none; width:8px; background:#12191d; margin:3px 0; }
-QScrollBar::handle:vertical { background:#4b5258; min-height:40px; border-radius:4px; }
+QHeaderView::section { background:$surface; color:$text; border:none; border-bottom:1px solid $divider; font-size:15px; font-weight:600; height:40px; }
+QScrollBar:vertical { border:none; width:8px; background:$surface; margin:3px 0; }
+QScrollBar::handle:vertical { background:$scroll_thumb; min-height:40px; border-radius:4px; }
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical { height:0; }
 QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical { background:none; }
 QCheckBox { spacing:14px; background:transparent; }
-QCheckBox::indicator { width:21px; height:21px; border:1px solid #c5c9cc; border-radius:4px; background:#0c1114; }
-QCheckBox::indicator:checked { background:#ff9100; border:2px solid #ffb33b; }
-QCheckBox::indicator:hover { border-color:#ff9100; }
-QCheckBox::indicator:disabled { border-color:#464d51; background:#171b1e; }
-PriorityPicker:disabled { color:#777f85; border-color:#464d51; }
-QToolTip { color:#f5f5f5; background:#242b30; border:1px solid #606971; padding:7px; font-size:10px; }
-QMenu { background:#161c20; border:1px solid #525a61; padding:5px; }
+QCheckBox::indicator { width:21px; height:21px; border:1px solid $border; border-radius:4px; background:$window; }
+QCheckBox::indicator:checked { background:$primary; border:2px solid $primary_border; }
+QCheckBox::indicator:hover { border-color:$accent; }
+QCheckBox::indicator:disabled { border-color:$divider; background:$field; }
+QWidget:disabled {color:$disabled;}
+QPushButton:disabled, PriorityPicker:disabled { color:$disabled; border-color:$divider; background:$field; }
+QToolTip { color:$text; background:$raised; border:1px solid $border; padding:7px; font-size:10px; }
+QMenu { background:$raised; border:1px solid $border; padding:5px; }
 QMenu::item { padding:9px 24px; }
-QMenu::item:selected { background:#70400f; }
-QMessageBox { background:#12181c; }
+QMenu::item:selected { background:$menu_selection; }
+QMessageBox { background:$panel; }
 QSizeGrip { width:12px; height:12px; }
 '''
 
 from pathlib import Path
 _assets = Path(__file__).with_name("assets").as_posix()
-STYLE += f"""
-QComboBox::down-arrow {{ image:url({_assets}/down.svg); width:14px; height:9px; }}
+STYLE_TEMPLATE += f"""
+QComboBox::down-arrow {{ image:url({_assets}/down$arrow_suffix.svg); width:14px; height:9px; }}
 QDoubleSpinBox::up-button {{ subcontrol-origin:border; subcontrol-position:top right; width:27px; border:none; margin-top:8px; margin-right:38px; }}
 QDoubleSpinBox::down-button {{ subcontrol-origin:border; subcontrol-position:bottom right; width:27px; border:none; margin-bottom:8px; margin-right:38px; }}
-QDoubleSpinBox::up-arrow {{ image:url({_assets}/up.svg); width:12px; height:8px; }}
-QDoubleSpinBox::down-arrow {{ image:url({_assets}/down.svg); width:12px; height:8px; }}
-QCheckBox::indicator:checked {{ image:url({_assets}/check.svg); }}
+QDoubleSpinBox::up-arrow {{ image:url({_assets}/up$arrow_suffix.svg); width:12px; height:8px; }}
+QDoubleSpinBox::down-arrow {{ image:url({_assets}/down$arrow_suffix.svg); width:12px; height:8px; }}
+QCheckBox::indicator:checked {{ image:url({_assets}/check$check_suffix.svg); }}
 """
+
+STYLE = stylesheet(STYLE_TEMPLATE, PALETTES["classic"])

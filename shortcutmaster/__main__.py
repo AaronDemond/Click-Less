@@ -4,12 +4,12 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QLockFile, QTimer, Qt, QRectF
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import QApplication, QMessageBox, QProxyStyle, QStyle, QPushButton
 from .storage import Store, data_directory
 from .search import worker, load_model
 from .ui import MainWindow
-from .widgets import STYLE
+from .theme import color
 
 
 class ButtonFocusStyle(QProxyStyle):
@@ -25,7 +25,7 @@ class ButtonFocusStyle(QProxyStyle):
                 and widget.hasFocus()):
             painter.save()
             painter.setRenderHint(QPainter.Antialiasing)
-            painter.setPen(QPen(QColor("#f7fbff"), 2))
+            painter.setPen(QPen(color("on_primary" if widget.objectName() == "editorSave" else "text"), 2))
             painter.setBrush(Qt.NoBrush)
             painter.drawRoundedRect(QRectF(widget.rect()).adjusted(4,4,-4,-4), 6, 6)
             painter.restore()
@@ -41,7 +41,7 @@ def main():
     app=QApplication(sys.argv)
     app.setApplicationName("ShortcutMaster")
     app.setOrganizationName("ShortcutMaster")
-    app.setStyle(ButtonFocusStyle("Fusion")); app.setStyleSheet(STYLE)
+    app.setStyle(ButtonFocusStyle("Fusion"))
     directory=data_directory(); directory.mkdir(parents=True,exist_ok=True)
     lock=QLockFile(str(directory/"app.lock")); lock.setStaleLockTime(0)
     if not lock.tryLock(100):
