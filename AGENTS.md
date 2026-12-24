@@ -17,9 +17,10 @@ DO NOT RUN THE ENTIRE TEST SUIT UNLESS EXPLICITLY ASKED. I only want you to run 
 
 ## Documentation Rules
 
-- Update relevant documentation when implementation changes invalidate it.
-- Document new reusable patterns.
-- Record significant architectural decisions in docs/decisions/.
+- Write or modify documentation only when the user explicitly asks for documentation changes. A request to implement a plan, change the app, or update tests does not by itself authorize documentation changes, even if documentation becomes outdated or a skill recommends updating it.
+- When an implementation change makes documentation outdated, report the affected documentation to the user instead of modifying it without an explicit request.
+- When documentation changes are explicitly requested, update relevant documentation, document new reusable patterns, and record significant architectural decisions in docs/decisions/ as appropriate.
+- Read documentation as needed without treating that as permission to change it. Modify AGENTS.md or other instruction files only when the user explicitly asks for those instruction changes.
 - Reference actual source files and canonical implementations.
 - Do not document speculative functionality as implemented.
 - Do not duplicate information across documentation files.
