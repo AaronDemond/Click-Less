@@ -1,6 +1,6 @@
 # Shortcut catalog
 
-The catalog is the user's saved library, edited through Add Shortcut, row controls and the shortcut editor. It is distinct from the retired catalog-folder/recommendation design. Lookup includes reference entries; practice eligibility is narrower.
+The catalog is the user's saved library, edited through Add Shortcut, row controls and the shortcut editor. Lookup includes reference entries; practice eligibility is narrower.
 
 ## Implementation map
 

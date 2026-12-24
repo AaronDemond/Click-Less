@@ -5,7 +5,7 @@ Use consistent terms for concepts that affect behavior or persisted data. Keep i
 | Term | Meaning in this app | Important distinction | Source |
 | --- | --- | --- | --- |
 | ShortcutMaster / Learning Shortcuts | This Windows desktop shortcut application | Project/skill names refer to the same checkout | [README](../README.md) |
-| Catalog / shortcut library | User-saved app/category/shortcut records | Not the retired folder-sync/recommendation design | [Catalog](features/CATALOG.md), [retired design](../CATALOG_ARCHITECTURE.md) |
+| Catalog / shortcut library | User-saved app/category/shortcut records | User-maintained library records | [Catalog](features/CATALOG.md) |
 | Application | A stored identity with executable and possible aliases | Name alone does not determine runtime scope | [Applications](features/APPLICATIONS.md) |
 | System Wide | Special application ID `system` | Global usage/Finder scope; practice scope still has mode-specific filtering | [Automatic practice](features/AUTOMATIC_PRACTICE.md), [Train](features/TRAIN.md) |
 | Enabled | Eligible for practice subject to other filters | Disabled rows can still accumulate ordinary usage | [Usage](features/USAGE_TRACKING.md) |

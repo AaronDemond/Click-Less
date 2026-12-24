@@ -2,7 +2,7 @@
 
 ShortcutMaster is a Windows desktop application written in Python with PySide6. It keeps a user-maintained shortcut library in SQLite, observes keyboard input and the foreground application, presents practice prompts, and provides local keyword and semantic search. The installed command, Python module, and packaged executable converge on [main](../../shortcutmaster/__main__.py). [Project metadata](../../pyproject.toml), [dependencies](../../requirements.txt), and [build.ps1](../../build.ps1) define packaging.
 
-This page describes current responsibilities, not a newly approved architecture. The root [catalog design](../../CATALOG_ARCHITECTURE.md) is explicitly retired. Insights, recommendations, mouse/clipboard tracking, and catalog-folder synchronization are not implemented features to extend.
+This page describes current responsibilities, not a newly approved architecture. Insights, recommendations, mouse/clipboard tracking, and catalog-folder synchronization are not implemented features to extend.
 
 ## Lifecycle
 
