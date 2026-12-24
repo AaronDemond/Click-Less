@@ -19,7 +19,8 @@ The catalog is the user's saved library, edited through Add Shortcut, row contro
 | Existing entry | Edit and save | Retain ID, usage total and import membership; update editable fields. |
 | Unsaved shortcut draft | Cancel or close editor | Stop recording and discard draft. Previously confirmed app/category additions are separate writes. |
 | Same app already owns a practice key or practice action | Add/edit/move a conflicting practice shortcut | Show validation error; existing rows remain unchanged. |
-| Reference row repeats keys or an action already used in the app | Save or import that Reference row | The Reference row is accepted. Practice uniqueness does not apply to it. |
+| Reference row repeats keys or an action already used in the app | Save or import that Reference row | The Reference row is accepted. Practice uniqueness does not apply to it. Identical Reference rows may also be saved more than once. |
+| Reference row | Ordinary matching input while ShortcutMaster runs | Times Used is not recorded for that row. |
 | Selected rows | Check/uncheck or delete | Apply to selection; multi-row deletion asks confirmation. Reference rows cannot be bulk-enabled for practice. |
 | Priority or favorite changes | Operate inline control | Save immediately; failed save restores prior control value and reports status. |
 | Long typed sequence | Save without override | Classify as Reference. Explicit “Practice as typed sequence” permits literal practice. |
@@ -28,7 +29,7 @@ The catalog is the user's saved library, edited through Add Shortcut, row contro
 
 Key combinations use canonical sorted virtual-key tuples. Typed sequences begin with `-1` and retain character order/case; the marker does not count toward length. Explicit reference text begins with `REFERENCE_PREFIX` (`-3`). Long sequences are more than three characters, not more than three simultaneous keys.
 
-Within an app, practice rows must keep unique canonical keys and unique exact trimmed action descriptions across categories. Actions are case-sensitive. Different apps may reuse keys and actions. Existing legacy practice duplicates can remain manageable because unchanged fields are not revalidated as new conflicts. Reference rows are exempt: they may repeat each other and may share keys or actions with practice rows. Merge and cleanup use the same practice-only rule; see [application merge and cleanup](APPLICATIONS.md#merge-and-duplicate-cleanup).
+Within an app, practice rows must keep unique canonical keys and unique exact trimmed action descriptions across categories. Actions are case-sensitive. Different apps may reuse keys and actions. Existing legacy practice duplicates can remain manageable because unchanged fields are not revalidated as new conflicts. Reference rows are exempt: they may repeat each other and may share keys or actions with practice rows. Merge and cleanup use the same practice-only rule; see [application merge and cleanup](APPLICATIONS.md#merge-and-duplicate-cleanup). Reference rows also stay out of ordinary usage matching, so they do not record Times Used; see [usage tracking](USAGE_TRACKING.md).
 
 Reference classification sets category to Reference, disables practice and clears muted/override flags. A long sequence with an explicit override is a practice entry and requires a nonreserved category. The editor can convert references back to practice. Lookup uses `include_references=True`; Store's default read excludes them.
 

@@ -3,7 +3,7 @@
 **Status** — Accepted  
 **Date** — 2026-12-24  
 **Decision owner** — Project owner  
-**Related records** — Recipient selection and Reference handling were later revised by [0002](0002-practice-duplicate-merge-cleanup.md). Usage transfer and import-undo ownership in this record remain in force.
+**Related records** — Recipient selection and Reference handling were later revised by [0002](0002-practice-duplicate-merge-cleanup.md). Recipient order was later revised by [0004](0004-merge-recipient-action-before-keys.md). Usage transfer and import-undo ownership in this record remain in force.
 
 ## Context
 

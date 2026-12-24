@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Applications, shortcuts, categories | [Store](../../shortcutmaster/storage.py) | Connection owned by main UI; mutations through Store methods | SQLite; UI caches rebuilt after relevant writes/discovery. |
 | Import membership | Store `imports` / `imported_rows` | Persists across launches and later shortcut edits | Cascading row deletion; explicit batch undo. |
-| Usage totals and dates | Store `shortcuts.uses` / `shortcut_usage` | UI handles observer IDs | `increment` commits both; graph queries per shortcut. |
+| Usage totals and dates | Store `shortcuts.uses` / `shortcut_usage` | UI handles observer IDs; backup restore writes both for newly inserted shortcuts | `increment` commits both; v2 backup restore writes payload totals and stored dates; graph queries per shortcut. |
 | Practice preferences | Store metadata and `MainWindow.practice_settings` | Confirmed app picker and Settings writes | Trainer receives copies via `configure`; selected apps survive restart. |
 | Automatic-practice running/favorites mode | MainWindow / Trainer | Current process/session | Running starts false; favorites scope is not saved with preferences. |
 | Prompt and sequence progress | `Trainer.pending`, `sequence_buffer` | Shared by automatic practice and Train, UI-controlled | Transient; Train takes precedence in `tick`. |
@@ -15,7 +15,7 @@
 | Train score, app, category, last shortcut, hard mode | MainWindow | Current process/training session | Not stored as usage; timer and candidate selection read these fields. |
 | Editor draft | Dialog widgets and `editing_id` | Until save/reject | Saving creates/replaces Shortcut; cancelled draft is discarded. |
 | Table rows, selection, collapse and mounted controls | MainWindow / ShortcutDelegate | Window lifetime | Derived from snapshots; row controls are recycled and rebound. |
-| Query, pending future, cancellation and timers | Each SearchWindow | Per main window or Finder instance | Transient; no shared query state. |
+| Query, pending future, cancellation and timers | Each SearchWindow | Per main window or Finder instance; close cancels the owning window's request | Transient; no shared query state. |
 | Encoder/cache | [search.worker](../../shortcutmaster/search.py) and cached `load_model` | Process-wide single executor | Bundled model files; in-memory embeddings only. |
 | Theme | QApplication-owned Theme and module palette | App-wide preview and commit | Scheme/custom colors in metadata; cancel restores prior appearance. |
 | Reminder geometry | Store metadata / Reminder | Drag/resize completion | Revalidated/clamped for available screen geometry when presented. |
@@ -36,7 +36,7 @@ The observer has its own derived matcher/target sets. Catalog changes that affec
 
 SQLite's default connection thread ownership is retained. Worker callbacks cross to the UI through Bridge signals; search workers return indices and do not touch Store or widgets. Interception is the explicit lock-protected shared object. Observer flags and matcher replacement are shared directly; there is no general immutable snapshot protocol or lock around every flag.
 
-Application-version and related-app practice conflicts transfer usage permanently to the preferred shortcut ID while preserving that recipient's settings and import membership. Cleanup of leftover practice duplicates keeps the highest `rowid` and likewise transfers usage. The donor's membership is removed by deletion. Undoing its old import does not subtract transferred usage; undoing the recipient's import deletes the combined record. Usage ownership is recorded in the [usage merge decision](../decisions/0001-version-shortcut-usage-merge.md). Duplicate selection is recorded in the [practice duplicate cleanup decision](../decisions/0002-practice-duplicate-merge-cleanup.md).
+Application-version and related-app practice conflicts transfer usage permanently to the preferred shortcut ID while preserving that recipient's settings and import membership. Cleanup of leftover practice duplicates keeps the highest `rowid` and likewise transfers usage. The donor's membership is removed by deletion. Undoing its old import does not subtract transferred usage; undoing the recipient's import deletes the combined record. Usage ownership is recorded in the [usage merge decision](../decisions/0001-version-shortcut-usage-merge.md). Duplicate selection is recorded in the [practice duplicate cleanup decision](../decisions/0002-practice-duplicate-merge-cleanup.md). Recipient order is recorded in the [merge recipient order decision](../decisions/0004-merge-recipient-action-before-keys.md).
 
 ## Failure and cancellation
 

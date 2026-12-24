@@ -14,12 +14,12 @@ This page describes current responsibilities, not a newly approved architecture.
 | Start services | `MainWindow.__init__` | Start keyboard observation and a 250 ms UI timer when monitoring is enabled; start application discovery immediately and every 90 seconds when enabled. Automatic practice starts stopped. |
 | Warm search | `main` → `worker.submit(load_model)` | Queue offline model loading after the event loop starts. Keyword lookup does not depend on model availability. |
 | Hide/minimize | Tray actions and standard window controls | Keep the process and observation alive. Closing the main window exits rather than merely hiding it. |
-| Close | `MainWindow.closeEvent` | Disconnect its theme callback, close Finder, reject editor, mark closing, stop discovery/tick timers and observer, close reminder, hide tray, close Store. |
+| Close | `MainWindow.closeEvent` | Cancel the main window search, disconnect its theme callback, close Finder, reject editor, mark closing, stop discovery/tick timers and observer, close reminder, hide tray, close Store. |
 | Event loop exit | `main` | Release the single-instance lock and return the Qt exit code. |
 
 Initialization exceptions are shown in a critical dialog and re-raised. Screenshot mode disables monitoring and discovery but still constructs the store and UI and queues model warmup; it is not a read-only inspection facility.
 
-Shutdown has limits: discovery is a daemon thread guarded by `_closing`, not explicitly joined. Main-window search timers/future are not explicitly cancelled by its close handler, and the module-level search executor has no explicit shutdown call there. See [async operations](../patterns/ASYNC_OPERATIONS.md) and [documented gaps](../KNOWN_ISSUES.md).
+Shutdown has limits: discovery is a daemon thread guarded by `_closing`, not explicitly joined. Close cancels each window's search timers and pending future, but the module-level search executor has no explicit shutdown call there. See [async operations](../patterns/ASYNC_OPERATIONS.md) and [documented gaps](../KNOWN_ISSUES.md).
 
 ## Responsibility and dependency map
 
@@ -32,7 +32,7 @@ Shutdown has limits: discovery is a daemon thread guarded by `_closing`, not exp
 | [interception.py](../../shortcutmaster/interception.py) | Lock-protected automatic-practice input reservations | Shared by the observer and UI; separate lifetime from `Trainer.pending`. |
 | [usage.py](../../shortcutmaster/usage.py) | Matching ordinary input against saved chords/sequences | No database writes; returns matching shortcut IDs. |
 | [finder.py](../../shortcutmaster/finder.py), [search.py](../../shortcutmaster/search.py) | Search-window lifecycle, result presentation, ranking and offline encoder | Two windows have separate query state but share one executor/model cache. |
-| [markdown_import.py](../../shortcutmaster/markdown_import.py), [backup.py](../../shortcutmaster/backup.py) | External-text parsing and backup serialization/validation | Produce values for Store; dialogs and file selection remain in UI. |
+| [markdown_import.py](../../shortcutmaster/markdown_import.py), [backup.py](../../shortcutmaster/backup.py) | External-text parsing and backup serialization/validation, including v2 daily usage rows | Produce values for Store; dialogs and file selection remain in UI. |
 | [widgets.py](../../shortcutmaster/widgets.py), [theme.py](../../shortcutmaster/theme.py) | Reusable controls, delegate, icons, styles and live palettes | UI and auxiliary windows reuse these; custom painters resolve theme roles. |
 | [usage_dialog.py](../../shortcutmaster/usage_dialog.py), [backup_dialog.py](../../shortcutmaster/backup_dialog.py) | Focused presentation of usage history and backup app selection | Usage dialog reads parent Store; backup dialog returns selected IDs. |
 

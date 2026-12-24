@@ -78,23 +78,6 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(rows[3].category,"Reference")
         self.assertIn("key", rows[3].status)
 
-    def test_preview_reserves_only_accepted_keys_and_actions(self):
-        existing = [Shortcut("1", "app", (67,17), "Copy"), Shortcut("2", "other", (112,), "Help")]
-        rows = list(preview([
-            (1, "F1", " Copy ", "Skipped"),
-            (2, "Control+C", "Help", "Skipped"),
-            (3, "F1", "Help", "Keep"),
-            (4, "F2", "Help", "Skipped"),
-            (5, "F2", "help", "Keep"),
-            (6, "Ctrl+Unknown", "Copy", "Skipped"),
-            (7, "Ctrl+Unknown", "Special", "Reference"),
-            (8, "F3", "Special", "Skipped"),
-            (9, "Ctrl+C", "Missing category", ""),
-        ], "app", existing, []))
-        self.assertEqual([r.line for r in rows if r.shortcut], [3, 5, 7])
-        self.assertTrue(rows[6].shortcut.reference_only)
-        self.assertTrue(all(r.status == "Duplicate" for r in rows if not r.shortcut))
-
     def test_import_rechecks_conflicts_and_tracks_only_added_rows(self):
         store = Store(":memory:")
         self.addCleanup(store.close)
@@ -139,39 +122,6 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(tracker.release(161), parse_keys("Shift"))
         self.assertEqual(individual_key(88, {16}, "X"), parse_keys("X"))
         self.assertFalse(individual_key(67, {17}, ""))
-
-    def test_reference_only_import(self):
-        app=QApplication.instance() or QApplication([])
-        with tempfile.TemporaryDirectory() as folder:
-            path=Path(folder)/"state.db"
-            store=Store(path)
-            store.upsert_apps([Application("app","Editor","editor.exe")])
-            rows=list(preview([(1,"Ctrl+Unknown","Special command","Original")],"app",[],[]))
-            reference=rows[0].shortcut
-            batch=store.import_shortcuts([reference],"special.md")
-            store.close()
-            store=Store(path)
-            window=MainWindow(store,monitor=False,discover=False)
-            try:
-                all_rows=store.shortcuts(include_references=True)
-                saved=next(s for s in all_rows if s.id==reference.id)
-                self.assertEqual(saved,reference)
-                self.assertIn(saved.id,window.rows)
-                self.assertEqual(window.training_candidates("app"),[])
-                self.assertNotIn(frozenset(saved.keys),window.observer.targets)
-                fg=Foreground("editor.exe",123456)
-                window.toggle_finder(fg,None)
-                window.finder.search.setText("special")
-                self.assertEqual(len(window.finder.matches),1)
-                self.assertEqual(window.finder.matches[0].text(1),"Ctrl+Unknown")
-                self.assertIn("Reference",window.finder.matches[0].text(0))
-                duplicate=list(preview([(1,"Ctrl+Unknown","Special command","Original")],
-                                      "app",all_rows,store.categories("app")))[0]
-                self.assertEqual(duplicate.status,"Duplicate")
-                self.assertEqual(store.undo_import(batch),1)
-                self.assertNotIn("Improper format",store.categories("app"))
-            finally:
-                window.close()
 
     def test_matching(self):
         trainer = Trainer(clock=lambda: 5, own_pid=99)

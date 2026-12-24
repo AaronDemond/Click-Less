@@ -297,7 +297,7 @@ class Store:
         return rows
 
     def _shortcut_conflicts(self, old_app, new_app):
-        """Choose one newer practice recipient per donor: keys and action, then keys, then action."""
+        """Choose one newer practice recipient per donor: keys and action, then action, then keys."""
         recipients = self._practice_rows(new_app)
         conflicts = []
         for row in self._practice_rows(old_app):
@@ -314,7 +314,7 @@ class Store:
                      if canonical_keys(json.loads(candidate["keys"])) == combination]
             named = [candidate for candidate in matches if candidate["action"] == row["action"]]
             chosen = next((candidate for candidate in keyed if candidate in named), None)
-            target = (chosen or (keyed[0] if keyed else named[0]))["id"]
+            target = (chosen or (named[0] if named else keyed[0]))["id"]
             conflicts.append((row["id"], target))
         return conflicts
 
@@ -453,22 +453,29 @@ class Store:
         """Commit all selected apps together, keeping one undo entry per app."""
         imported = 0
         with self._shortcut_transaction():
-            for app, shortcuts in groups:
+            for app, rows in groups:
+                shortcuts = []
+                usage = {}
+                for item in rows:
+                    shortcut, history = item if isinstance(item, tuple) else (item, ())
+                    shortcuts.append(shortcut)
+                    usage[shortcut.id] = history
                 created = self.db.execute("INSERT OR IGNORE INTO applications VALUES(?,?,?,?)",
                     (app.id, app.name, app.executable, app.icon_path)).rowcount
                 if created:
                     self.db.executemany("INSERT OR IGNORE INTO app_aliases VALUES(?,?)",
                                         ((app.id, path) for path in app.aliases))
-                batch = self._import_batch(app.id, shortcuts, filename)
+                batch = self._import_batch(app.id, shortcuts, filename, usage)
                 if batch is not None:
                     imported += len(self.imported_ids(batch))
         return imported
 
-    def _import_batch(self, app_id, shortcuts, filename):
+    def _import_batch(self, app_id, shortcuts, filename, usage=None):
         existing = {r[0].casefold() for r in self.db.execute(
             "SELECT name FROM categories WHERE app_id=?", (app_id,))}
         added = []
         created = set()
+        usage = usage or {}
         for s in shortcuts:
             s = s.classified()
             if s.app_id != app_id:
@@ -480,6 +487,11 @@ class Store:
             except DuplicateShortcut:
                 continue
             added.append(s.id)
+            history = usage.get(s.id) or ()
+            if history:
+                self.db.executemany(
+                    "INSERT INTO shortcut_usage(shortcut_id,day,uses) VALUES(?,?,?)",
+                    ((s.id, day, uses) for day, uses in history))
             category = s.category.strip() or "General"
             if category.casefold() not in existing:
                 created.add(category)
@@ -642,6 +654,14 @@ class Store:
                 self.db.execute("""INSERT INTO shortcut_usage(shortcut_id,day,uses) VALUES(?,?,1)
                     ON CONFLICT(shortcut_id,day) DO UPDATE SET uses=uses+1""",
                     (shortcut_id, day.isoformat()))
+
+    def stored_usage(self):
+        """Return stored daily counts keyed by shortcut ID, omitting unused gap days."""
+        history = {}
+        for shortcut_id, day, uses in self.db.execute(
+                "SELECT shortcut_id, day, uses FROM shortcut_usage ORDER BY shortcut_id, day"):
+            history.setdefault(shortcut_id, []).append((day, uses))
+        return history
 
     def usage_history(self, shortcut_id, days=None, *, today=None):
         """Return consecutive local dates through today. All time starts at first use."""

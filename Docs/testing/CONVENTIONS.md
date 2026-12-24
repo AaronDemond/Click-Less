@@ -15,13 +15,14 @@ The current suite uses Python unittest in [tests](../../tests). There is no dedi
 | Area | Existing files | What assertions establish |
 | --- | --- | --- |
 | Trainer/Store | [test_core.py](../../tests/test_core.py) | Scheduling, matching, weights, selected migrations and validation |
-| Main UI | [test_ui.py](../../tests/test_ui.py) | Editor, row reuse, filtering, counts and popup layout |
+| Main UI | [test_ui.py](../../tests/test_ui.py) | Editor, row reuse, filtering, counts, popup layout and main-window close cancelling table search |
 | Import/undo | [test_import.py](../../tests/test_import.py), [test_bulk.py](../../tests/test_bulk.py) | Parsing, conflicts, atomic save, selection and persistent batch undo |
 | References | [test_reference_shortcuts.py](../../tests/test_reference_shortcuts.py) | Classification, override, lookup and practice exclusion |
 | Finder/ranking | [test_finder.py](../../tests/test_finder.py), [test_search.py](../../tests/test_search.py) | Scope changes, cancellation, keyboard lookup, keyword and actual model matches |
 | Controls/themes | [test_controls.py](../../tests/test_controls.py), [test_color_schemes.py](../../tests/test_color_schemes.py) | Layout/control state and preview/persistence/contrast cases |
 | Usage graph | [test_usage_graph.py](../../tests/test_usage_graph.py) | Daily persistence, dates, empty graphs, gaps and per-ID refresh |
-| Version merging | [test_app_version_merge.py](../../tests/test_app_version_merge.py) | Combined history, metadata preservation, rollback, retries and undo ownership. Some recipient-selection assertions predate the current practice-only rules. |
+| Backup usage restore | [test_backup_usage.py](../../tests/test_backup_usage.py) | v2 daily-history round-trip, v1 totals-only import, malformed history rejection, duplicate skip, undated remainder and undo cascade |
+| Version merging | [test_app_version_merge.py](../../tests/test_app_version_merge.py) | Combined history, metadata preservation, rollback, retries, undo ownership and action-before-keys recipient selection. |
 | Merge duplicate cleanup | [test_merge_duplicate_cleanup.py](../../tests/test_merge_duplicate_cleanup.py) | Practice chord/action collapse, Reference exemption, related-app merges, already-merged cleanup and usage transfer |
 
 Tests create temporary directories or in-memory Stores. UI fixtures create/reuse QApplication, commonly set QT_QPA_PLATFORM to offscreen and construct MainWindow with monitor=False and discover=False. This avoids live keyboard hooks and discovery, but still exercises store/UI initialization.
@@ -50,6 +51,6 @@ The project's minimum five tests does not mean five copies of implementation det
 
 ## Gaps and manual checks
 
-Backup-specific assertions were not found. Version-merge tests mock version identities, so they do not establish native discovery or executable-version parsing. Native hook installation, privilege behavior, global registration conflict and complete shutdown are not established by offscreen fixtures. Accessibility tests do not equal a screen-reader audit. See [KNOWN_ISSUES](../KNOWN_ISSUES.md) for evidence and consequences.
+[BackupUsageTests](../../tests/test_backup_usage.py) covers daily-history restore and related usage edge cases. Those assertions do not by themselves establish every catalog field, cross-app rollback, path rejection or backup app-selection filtering. Version-merge tests mock version identities, so they do not establish native discovery or executable-version parsing. Native hook installation, privilege behavior, global registration conflict and complete shutdown are not established by offscreen fixtures. Accessibility tests do not equal a screen-reader audit. See [KNOWN_ISSUES](../KNOWN_ISSUES.md) for evidence and consequences.
 
 Feature pages provide repeatable manual recipes. They are unexecuted until a task explicitly performs them. Report exact selected checks, results and limitations; never describe an inspection as a passing run.

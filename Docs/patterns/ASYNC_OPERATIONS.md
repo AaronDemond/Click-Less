@@ -10,7 +10,7 @@ Replacing a request stops old timers, sets its cancellation Event, calls `future
 
 Model load catches errors, logs and returns None; that result is cached. Search completion catches exceptions and preserves keyword results. There is no automatic model retry UI documented by this implementation.
 
-**Shutdown boundary:** Finder's hide event cancels search and focus retries. MainWindow's close handler does not explicitly cancel inherited search timers/future, and the global executor has no explicit shutdown call there. This is a code-observed lifecycle gap, not a reproduced hang.
+**Shutdown boundary:** Finder's hide event cancels search and focus retries. MainWindow's close handler calls `cancel_search()` on the main window, then closes Finder. That stops each window's search timers and drops a pending future; it does not shut down the global executor, and it does not cancel search when the main window is only hidden to the tray. Losing focus of the main search field clears performed-key capture; it does not cancel action/semantic search.
 
 ## Application discovery
 
@@ -34,7 +34,7 @@ The daemon thread owns the Windows hook and message loop. UI callbacks use Bridg
 | Main-table query cleared during work | [UiTests.test_action_search_by_meaning](../../tests/test_ui.py) checks cancellation. |
 | Pre-cancelled semantic request | [SearchTests.test_cancelled](../../tests/test_search.py). |
 | Model unavailable | Failure handling is present; keyword ranking has tests, but it does not by itself assert every loader-failure path. |
-| Main window closes during work | No dedicated assertion identified; retain as [coverage gap](../KNOWN_ISSUES.md). |
+| Main window closes during work | [UiTests.test_close_cancels_in_flight_main_table_search](../../tests/test_ui.py) and the other close-search tests in that file assert timer/future cancellation and that a leftover `finish_search` does not change the table filter. Executor shutdown and process lifetime remain a [coverage gap](../KNOWN_ISSUES.md). |
 | Native hook cleanup/discovery timeout | Source inspection establishes mechanisms; controlled Windows validation remains distinct. |
 
 For new async consumers, identify the owner, request replacement, UI delivery and exit behavior explicitly. Do not copy a lifetime guarantee from a different window.

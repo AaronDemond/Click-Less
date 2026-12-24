@@ -1207,7 +1207,7 @@ class MainWindow(finder.SearchWindow):
         if not path:
             return
         try:
-            content=format_backup([apps[key] for key in selected],shortcuts).encode("utf-8")
+            content=format_backup([apps[key] for key in selected],shortcuts,self.store.stored_usage()).encode("utf-8")
             output=QSaveFile(path)
             if not output.open(QIODevice.WriteOnly):
                 raise OSError(output.errorString())
@@ -1932,6 +1932,7 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
             self.theme.apply(original, custom)
     def closeEvent(self,event):
         if not self._closing:
+            self.cancel_search()
             self.theme.changed.disconnect(self.refresh_theme_icons)
             self.finder.close()
             self.editor.reject()

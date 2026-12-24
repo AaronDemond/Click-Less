@@ -1,6 +1,6 @@
 # Markdown import and undo
 
-Import adds rows from user-selected Markdown tables to a chosen application. Undo removes the remaining rows belonging to a recorded import, including their later edits. Backup detection shares the Import entry point but follows the separate [backup restore](BACKUP_RESTORE.md) path.
+Import adds rows from user-selected Markdown tables to a chosen application. Undo removes the remaining rows belonging to a recorded import, including their later edits. Backup detection shares the Import entry point but follows the separate [backup restore](BACKUP_RESTORE.md) path, which restores catalog metadata and, for v2 files, stored daily usage dates. Ordinary Markdown table import still starts accepted practice rows at zero uses.
 
 ## Implementation map
 
@@ -17,7 +17,7 @@ The file is read as UTF-8 with optional BOM. Every table with exactly one each o
 
 Named keys and aliases map to virtual keys. A single printable character is case-sensitive character input. Multiple adjacent printable characters become a sequence. Combinations require distinct modifiers separated by plus signs and a final recognized key. Unsupported expressions, missing fields, reserved categories and long sequences can become Reference entries rather than being discarded as ordinary validation failures.
 
-Preview compares each accepted practice candidate with existing practice rows in the destination app and with earlier accepted practice rows. Reference candidates skip that duplicate check and do not reserve keys or actions. Skipped practice duplicates do not reserve additional keys/actions. Category names are matched case-insensitively against known names. Changing destination recomputes the preview from Store.
+Preview compares each accepted practice candidate with existing practice rows in the destination app and with earlier accepted practice rows. Reference candidates skip that duplicate check and do not reserve keys or actions. An identical Reference expression or action can therefore be imported even when the destination already has that Reference row or a practice row with the same recognizable keys. Skipped practice duplicates do not reserve additional keys/actions. Category names are matched case-insensitively against known names. Changing destination recomputes the preview from Store.
 
 ## Commit, history and undo
 
@@ -32,12 +32,12 @@ Preview compares each accepted practice candidate with existing practice rows in
 | Imported rows already deleted | Undo | Only remaining members count toward removed rows. |
 | Created category is still in use | Undo | Keep it; if appropriate, transfer cleanup responsibility to another import. |
 
-Ordinary accepted practice rows begin enabled, unmuted, priority 5 and zero uses. Reference classification overrides practice eligibility. History includes filename, timestamp, app and new categories; it survives restart. It is not a complete snapshot capable of restoring overwritten data: imports skip duplicates instead of overwriting them.
+Ordinary accepted practice rows begin enabled, unmuted, priority 5 and zero uses. Reference classification overrides practice eligibility. Imported Reference rows also start at zero uses and do not record Times Used afterward. History includes filename, timestamp, app and new categories; it survives restart. Ordinary Markdown import skips practice duplicates instead of overwriting them; Reference rows are not treated as those duplicates.
 
 ## Invariants and evidence
 
 Store revalidation is authoritative; never treat the preview as permission to bypass `_write_shortcut`. Undo membership is based on IDs, not current text or keys.
 
-[ImportTests](../../tests/test_import.py) asserts table detection, key aliases, preview reservation, commit-time conflicts and atomic save behavior. Some of those assertions still describe the earlier recognizable Reference-key collisions; current preview and `_write_shortcut` exempt Reference rows. [BulkTests.test_undo_after_restart](../../tests/test_bulk.py) checks persistence of undo. [UiTests.test_import_and_undo_preserve_other_groups](../../tests/test_ui.py) covers unaffected table groups.
+[ImportTests](../../tests/test_import.py) asserts table detection, key aliases, commit-time conflicts and atomic save behavior. Current preview and `_write_shortcut` exempt Reference rows from practice duplicate checks. [ImportTests.test_finder_only_rows_reserve_recognizable_keys](../../tests/test_import.py) still expects the earlier rule that a saved Reference row reserves recognizable practice keys. [BulkTests.test_undo_after_restart](../../tests/test_bulk.py) checks persistence of undo. [UiTests.test_import_and_undo_preserve_other_groups](../../tests/test_ui.py) covers unaffected table groups.
 
 A repeatable isolated check is to import a synthetic table containing an accepted row, a duplicate and a reference; edit the accepted row; reopen the store; undo the batch; confirm unrelated rows and shared categories survive. Follow [testing conventions](../testing/CONVENTIONS.md); no execution is implied by these descriptions.

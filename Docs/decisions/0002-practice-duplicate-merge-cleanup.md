@@ -3,7 +3,7 @@
 **Status** — Accepted  
 **Date** — 2026-12-24  
 **Decision owner** — Project owner  
-**Related records** — Revises recipient selection in [0001](0001-version-shortcut-usage-merge.md); 0001 still owns additive usage transfer and import-undo ownership.
+**Related records** — Revises recipient selection in [0001](0001-version-shortcut-usage-merge.md); 0001 still owns additive usage transfer and import-undo ownership. Recipient order was later revised by [0004](0004-merge-recipient-action-before-keys.md).
 
 ## Context
 

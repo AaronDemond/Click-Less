@@ -28,10 +28,10 @@ Choose the row closest to your task. Follow related links only as needed. For a 
 | Discover apps or reconcile executable versions/aliases | [Applications](features/APPLICATIONS.md) | [Background work](patterns/ASYNC_OPERATIONS.md) |
 | Find shortcut storage, duplicate rules, or merge/cleanup behavior | [Applications: merge and cleanup](features/APPLICATIONS.md#merge-and-duplicate-cleanup) | [Catalog uniqueness](features/CATALOG.md#keys-identity-and-invariants), [shortcut storage](patterns/DATA_ACCESS.md#shortcut-and-metadata-storage) |
 | Import Markdown, skip conflicts or undo a batch | [Markdown import and undo](features/MARKDOWN_IMPORT.md) | [Data flow](architecture/DATA_FLOW.md) |
-| Export or restore selected apps | [Backup and restore](features/BACKUP_RESTORE.md) | [Trust boundaries](security/BOUNDARIES.md) |
+| Export or restore selected apps, including shortcut metadata and daily usage | [Backup and restore](features/BACKUP_RESTORE.md) | [Trust boundaries](security/BOUNDARIES.md), [usage tracking](features/USAGE_TRACKING.md) |
 | Schedule prompts while working | [Automatic practice](features/AUTOMATIC_PRACTICE.md) | [Input routing](patterns/EVENT_HANDLING.md) |
 | Run focused scored practice | [Train](features/TRAIN.md) | [Shared state](architecture/STATE_MANAGEMENT.md) |
-| Count real usage or inspect daily history | [Usage tracking](features/USAGE_TRACKING.md) | [Data access](patterns/DATA_ACCESS.md) |
+| Count real usage or inspect daily history | [Usage tracking](features/USAGE_TRACKING.md) | [Data access](patterns/DATA_ACCESS.md), [backup restore](features/BACKUP_RESTORE.md) |
 | Look up actions or filter the main table | [Finder and search](features/FINDER.md) | [Cancellation](patterns/ASYNC_OPERATIONS.md) |
 | Preview, save or customize appearance | [Themes](features/THEMES.md) | [Design system](ui/DESIGN_SYSTEM.md), [accessibility](ui/ACCESSIBILITY.md) |
 
@@ -41,8 +41,10 @@ For a new capability, copy the [feature template](features/TEMPLATE.md) to its o
 
 Copy the [decision template](decisions/TEMPLATE.md) to `decisions/NNNN-short-title.md`. List each record here with its status and link to any replacement.
 
-- [0001 · Combine usage under the newer shortcut](decisions/0001-version-shortcut-usage-merge.md) — Accepted; additive history and import-undo ownership. Recipient selection was later revised by 0002.
-- [0002 · Keep one practice shortcut after merge or cleanup](decisions/0002-practice-duplicate-merge-cleanup.md) — Accepted; practice uniqueness, Reference exemption, related-app merges and newest-row cleanup.
+- [0001 · Combine usage under the newer shortcut](decisions/0001-version-shortcut-usage-merge.md) — Accepted; additive history and import-undo ownership. Recipient selection was later revised by 0002 and 0004.
+- [0002 · Keep one practice shortcut after merge or cleanup](decisions/0002-practice-duplicate-merge-cleanup.md) — Accepted; practice uniqueness, Reference exemption, related-app merges and newest-row cleanup. Recipient order was later revised by 0004.
+- [0003 · Include daily usage dates in backups](decisions/0003-backup-daily-usage-history.md) — Accepted; v2 payload stores dated counts, v1 imports remain totals-only.
+- [0004 · Prefer action matches before key-only matches](decisions/0004-merge-recipient-action-before-keys.md) — Accepted; merge recipients prefer keys and action, then action, then keys.
 
 ## Gaps
 All potential bugs or bugs that may have been introduced with new changes should have an entry in this file: [[KNOWN_ISSUES]]

@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | Read catalog | `applications`, `shortcuts`, `categories` | New immutable values; references excluded from shortcuts unless requested. |
 | Save row(s) | `save`, `save_many` | Classification, validation and duplicate checks within `_shortcut_transaction`. |
-| Import | `import_shortcuts`, `import_backup` | Conflicts skipped, accepted IDs recorded; non-duplicate failures roll back transaction. |
+| Import | `import_shortcuts`, `import_backup` | Conflicts skipped, accepted IDs recorded; backup restore also writes validated daily rows for inserted IDs; non-duplicate failures roll back transaction. |
 | Delete / bulk enable | `delete_many`, `set_enabled` | Transactional batches; reference category protected from bulk enable. |
-| Usage | `increment`, `usage_history` | Total/day increment together; reads fill date gaps. |
+| Usage | `increment`, `stored_usage`, `usage_history` | Total/day increment together; `stored_usage` returns saved dates without gap filling; graph reads fill date gaps. |
 | Preferences | `save_settings`, `save_color_scheme`, geometry/color helpers | JSON or scalar metadata; separate calls do not form a global UI transaction. |
 
 SQLite enables foreign keys and WAL. `_shortcut_transaction` uses BEGIN IMMEDIATE when not already in a transaction so duplicate checks and writes are kept together across connections. `DuplicateShortcut` is a specialized integrity error; imports catch it to skip practice conflicts, while unexpected errors abort the enclosing transaction.
@@ -32,11 +32,11 @@ This is the owning page for how shortcuts and metadata are stored. Merge behavio
 
 Each `shortcuts` row stores `id`, `app_id`, `keys`, `action`, `category`, `muted`, `enabled`, `uses`, `priority`, `favorite` and `sequence_override`. `keys` is a JSON list of integers. Practice chords are stored as canonical sorted virtual keys. Typed sequences begin with `-1`. Explicit Reference text begins with `-3`. `_write_shortcut` keeps an existing row's `uses`; usage changes go through `increment` or merge transfer.
 
-Practice uniqueness is enforced in Python by `_practice_conflict`, not by a SQLite unique constraint. Store initialization rebuilds an older `shortcuts` table when it still has `UNIQUE(app_id, keys)`, so identical Reference encodings can coexist. `shortcuts_by_action` remains an index only.
+Practice uniqueness is enforced in Python by `_practice_conflict`, not by a SQLite unique constraint. Store initialization rebuilds an older `shortcuts` table when it still has `UNIQUE(app_id, keys)`, so identical Reference encodings can coexist. Reference rows skip `_practice_conflict` and are omitted from ordinary usage matching, so they do not record Times Used. `shortcuts_by_action` remains an index only.
 
 `metadata` is a key/value table. Store reads JSON blobs such as `practice_settings` and color preferences, and uses insert-once markers such as `initialized`, `organic_usage_v1` and `shortcut_usage_v1`.
 
-Existing-row updates preserve uses instead of replacing them from the passed Shortcut. Foreign-key cascades remove import membership and daily history when shortcuts are deleted. Category cleanup for undo is explicit, not a cascade.
+Existing-row updates preserve uses instead of replacing them from the passed Shortcut. Backup restore inserts the payload total on a new row, then writes that shortcut's validated `shortcut_usage` dates when the v2 history is present. Skipped duplicates keep their existing totals and dates. Foreign-key cascades remove import membership and daily history when shortcuts are deleted. Category cleanup for undo is explicit, not a cascade.
 
 ## Migration and compatibility
 
@@ -56,6 +56,6 @@ Prefer Store methods to direct SQL in UI features. Existing tests use SQL delibe
 
 ## Verification
 
-[StoreTests](../../tests/test_core.py) checks defaults, migrations, priority validation, duplicate rules and persistent deletion. [ImportTests.test_atomic_save](../../tests/test_import.py) exercises rollback. [UsageGraphTests.test_same_day_uses_accumulate_and_survive_restart](../../tests/test_usage_graph.py) verifies total/day migration and reopening.
+[StoreTests](../../tests/test_core.py) checks defaults, migrations, priority validation, duplicate rules and persistent deletion. [ImportTests.test_atomic_save](../../tests/test_import.py) exercises rollback. [UsageGraphTests.test_same_day_uses_accumulate_and_survive_restart](../../tests/test_usage_graph.py) verifies total/day migration and reopening. [BackupUsageTests](../../tests/test_backup_usage.py) verifies v2 daily-history restore, v1 totals-only restore, duplicate skip and undo cascade.
 
 Use disposable data and approved focused checks. No live database is necessary to inspect or document schema. See [trust boundaries](../security/BOUNDARIES.md) and [state ownership](../architecture/STATE_MANAGEMENT.md).

@@ -1,6 +1,7 @@
 """Versioned Markdown backups. Ordinary Markdown still uses the table importer."""
 from collections import defaultdict
 from dataclasses import asdict
+from datetime import date
 import json
 from pathlib import PureWindowsPath
 import uuid
@@ -10,7 +11,8 @@ from .windows import key_labels
 
 
 TITLE = "# ShortcutMaster backup"
-MARKER = "<!-- ShortcutMaster backup v1\n"
+MARKER_V1 = "<!-- ShortcutMaster backup v1\n"
+MARKER = "<!-- ShortcutMaster backup v2\n"
 END = "\n-->"
 
 
@@ -19,8 +21,9 @@ def _cell(text):
     return "".join(f"&#{ord(c)};" if c in "\\|*_\x60[]<>~&\r\n" else c for c in text)
 
 
-def format_backup(apps, shortcuts):
+def format_backup(apps, shortcuts, usage=None):
     """Only include the requested apps. Keep exact key codes for ambiguous labels."""
+    usage = usage or {}
     grouped = defaultdict(list)
     for row in shortcuts:
         grouped[row.app_id].append(row)
@@ -40,6 +43,8 @@ def format_backup(apps, shortcuts):
             lines.append("| " + " | ".join(map(_cell, values)) + " |")
             data = asdict(row)
             del data["id"], data["app_id"]
+            data["usage_history"] = [
+                {"day": day, "uses": uses} for day, uses in usage.get(row.id, ())]
             rows.append(data)
         lines.append("")
         records.append(dict(id=app.id, name=app.name, executable=app.executable,
@@ -68,8 +73,39 @@ def _path(value):
     return value
 
 
-def _shortcut(app_id, data):
-    keys = data["keys"]
+def _usage_history(value, total):
+    """Validate dated counts and keep them independent from any undated remainder."""
+    if not isinstance(value, list):
+        raise ValueError
+    history = []
+    seen = set()
+    daily_sum = 0
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError
+        day = item["day"]
+        uses = item["uses"]
+        if not isinstance(day, str):
+            raise ValueError
+        parsed = date.fromisoformat(day)
+        if parsed.isoformat() != day or day in seen:
+            raise ValueError
+        if type(uses) is not int or not 1 <= uses < 2**63:
+            raise ValueError
+        seen.add(day)
+        daily_sum += uses
+        if daily_sum >= 2**63:
+            raise ValueError
+        history.append((day, uses))
+    if daily_sum > total:
+        raise ValueError
+    return history
+
+
+def _shortcut(app_id, data, version):
+    payload = dict(data)
+    raw_history = payload.pop("usage_history", None)
+    keys = payload["keys"]
     if not isinstance(keys, list) or not keys or any(type(k) is not int for k in keys):
         raise ValueError
     if keys[0] in (-1, REFERENCE_PREFIX):
@@ -80,17 +116,30 @@ def _shortcut(app_id, data):
     elif any(not 1 <= k <= 255 for k in keys):
         raise ValueError
     for field in ("enabled", "muted", "favorite", "sequence_override"):
-        if type(data[field]) is not bool:
+        if type(payload[field]) is not bool:
             raise ValueError
-    if data["sequence_override"] and not long_sequence(keys):
+    if payload["sequence_override"] and not long_sequence(keys):
         raise ValueError
-    if type(data["priority"]) is not int or not 1 <= data["priority"] <= 10:
+    if type(payload["priority"]) is not int or not 1 <= payload["priority"] <= 10:
         raise ValueError
-    if type(data["uses"]) is not int or not 0 <= data["uses"] < 2**63:
+    if type(payload["uses"]) is not int or not 0 <= payload["uses"] < 2**63:
         raise ValueError
-    _text(data["action"])
-    _text(data["category"])
-    return Shortcut(uuid.uuid4().hex, app_id, **dict(data, keys=tuple(keys))).classified()
+    _text(payload["action"])
+    _text(payload["category"])
+    if version >= 2:
+        history = _usage_history(raw_history, payload["uses"])
+    else:
+        history = []
+    shortcut = Shortcut(uuid.uuid4().hex, app_id, **dict(payload, keys=tuple(keys))).classified()
+    return shortcut, history
+
+
+def _marker(document):
+    if MARKER in document:
+        return MARKER, 2
+    if MARKER_V1 in document:
+        return MARKER_V1, 1
+    return None, None
 
 
 def parse_backup(document):
@@ -102,10 +151,11 @@ def parse_backup(document):
     document = document.strip()
     if document.partition("\n")[0] != TITLE and "<!-- ShortcutMaster backup" not in document:
         return None
-    if not document.startswith(TITLE + "\n") or MARKER not in document or not document.endswith(END):
+    marker, version = _marker(document)
+    if not document.startswith(TITLE + "\n") or marker is None or not document.endswith(END):
         raise ValueError("Incomplete or unsupported ShortcutMaster backup.")
     try:
-        records = json.loads(document.split(MARKER, 1)[1][:-len(END)])
+        records = json.loads(document.split(marker, 1)[1][:-len(END)])
         if not isinstance(records, list) or not records:
             raise ValueError
         result = {}
@@ -122,7 +172,7 @@ def parse_backup(document):
             rows = record["shortcuts"]
             if not isinstance(rows, list) or not rows:
                 raise ValueError
-            result[app_id] = (app, [_shortcut(app_id, row) for row in rows])
+            result[app_id] = (app, [_shortcut(app_id, row, version) for row in rows])
         return result
     except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as error:
         raise ValueError("Invalid ShortcutMaster backup data. Choose an intact export.") from error

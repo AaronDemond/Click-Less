@@ -13,7 +13,7 @@ Times Used measures matching ordinary keyboard input while ShortcutMaster runs. 
 
 ## Matching boundaries
 
-Disabled or muted practice rows still participate in ordinary usage matching; Reference entries do not. App executable/aliases and System Wide are separate scopes and both can match one event. Returned IDs are a set, preventing duplicate increments for the same row within one matching call.
+Disabled or muted practice rows still participate in ordinary usage matching. Reference entries do not: `UsageMatcher` skips `reference_only` rows, so those shortcuts record neither a Times Used total nor daily usage dates from ordinary input. App executable/aliases and System Wide are separate scopes and both can match one event. Returned IDs are a set, preventing duplicate increments for the same row within one matching call.
 
 The matcher rejects missing foreground/executable and ShortcutMaster's own process. Sequence progress resets on executable/PID change. Prefix nodes support overlapping saved sequences without keeping a general text log. Blocked practice input, training and recording reset matching state. Global Finder and performed-search capture also reset ordinary matching in their hook paths.
 
@@ -29,14 +29,14 @@ Deleting a shortcut cascades its daily history. Editing preserves counts. Undoin
 
 Application-version reconciliation, related launcher/client merges and later practice-duplicate cleanup combine lifetime totals and daily counts into the surviving shortcut without changing its preferences. Matching dates are added; missing dates remain missing rather than being inferred from a lifetime total. See [application merge and cleanup](APPLICATIONS.md#merge-and-duplicate-cleanup) for recipient selection and import-undo ownership.
 
-## Migration and backup limitations
+## Migration and backup
 
 Two metadata markers distinguish legacy practice-inflated counts from later daily-history initialization. The daily-history migration resets totals and daily history together and also clears certain legacy aggregate tables/archive counts when present. The root handoff's description of legacy tables as inert therefore needs a migration exception; see [gaps and disagreements](../KNOWN_ISSUES.md).
 
-[Backup restore](BACKUP_RESTORE.md) preserves total uses only. A restored shortcut can have a positive total with an empty daily graph. Do not synthesize missing daily history or describe the backup as a complete analytics archive.
+[Backup restore](BACKUP_RESTORE.md) now writes v2 payloads that include each shortcut's stored daily rows as well as the lifetime total. After a v2 restore, the graph reads those dates through `usage_history` and does not infer extra days from the total. A v1 backup still restores totals only, so that older file can produce a positive total with an empty daily graph. Do not synthesize missing daily history for v1 files or for any undated remainder on a v2 row.
 
 ## Evidence and repeatable check
 
-[UsageGraphTests](../../tests/test_usage_graph.py) asserts migration/restart accumulation, chronological dates, all empty ranges, leap-day/idle gaps and isolation between two open-graph event sources. [TrainerTests.test_usage_sequences_stay_in_one_app_and_support_aliases](../../tests/test_core.py) asserts sequence scope changes and aliases. [UiTests.test_usage_is_saved_and_refreshed](../../tests/test_ui.py) covers mode exclusions and disabled-row counts.
+[UsageGraphTests](../../tests/test_usage_graph.py) asserts migration/restart accumulation, chronological dates, all empty ranges, leap-day/idle gaps and isolation between two open-graph event sources. [BackupUsageTests](../../tests/test_backup_usage.py) asserts that a v2 backup round-trip restores stored days for later `usage_history` reads, while a v1 backup leaves the daily table empty. [TrainerTests.test_usage_sequences_stay_in_one_app_and_support_aliases](../../tests/test_core.py) asserts sequence scope changes and aliases. [UiTests.test_usage_is_saved_and_refreshed](../../tests/test_ui.py) covers mode exclusions and disabled-row counts.
 
 A repeatable isolated check can increment two saved rows on explicit synthetic dates, open one graph, and emit usage for both IDs. Confirm only the matching graph changes and totals survive reopening. Native observation requires a separately approved Windows check; the direct signal test does not install a keyboard hook.

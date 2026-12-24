@@ -2,14 +2,6 @@
 
 This page separates source-supported limitations and documentation disagreements from unverified runtime behavior. It is not a list of reproduced failures, and no issue IDs, affected-version history or accepted resolutions are inferred.
 
-## Backup totals do not restore daily history
-
-**Observed:** [format_backup/parse_backup](../shortcutmaster/backup.py) preserve each Shortcut's total uses but do not serialize Store's daily usage table. [usage_history](../shortcutmaster/storage.py) reads dated records independently.
-
-**Implication:** A restored shortcut can show a positive total and an empty daily graph. README's promise to preserve usage counts applies to totals, not a full usage timeline. Whether a future backup version should include daily history is unresolved.
-
-**Coverage:** No backup-specific assertions were found. Future validation should separately compare total fields, daily history, duplicate-only restore, malformed payload rejection and cross-app rollback. See [backup contract](features/BACKUP_RESTORE.md).
-
 ## Legacy tables: handoff wording versus migration
 
 **Prose:** [SHORTCUTMASTER_HANDOFF.md](../SHORTCUTMASTER_HANDOFF.md) says legacy Insights tables/metadata are inert and no tracking subsystem reads or updates them.
@@ -22,15 +14,15 @@ The baseline documents this exception without rewriting the root handoff or inve
 
 ## Search shutdown lifecycle
 
-**Observed:** [ShortcutFinder.hideEvent](../shortcutmaster/finder.py) cancels its search and focus retries. [MainWindow.closeEvent](../shortcutmaster/ui.py) does not explicitly cancel its inherited search timers/future. The module-level [search.worker](../shortcutmaster/search.py) has no explicit shutdown in that close path.
+**Resolved for window-owned search cancel:** [MainWindow.closeEvent](../shortcutmaster/ui.py) now calls `cancel_search()` before closing Finder and tearing down other services. That stops the main window's debounce and poll timers, sets its cancellation Event when a future is pending, and drops the pending reference. Closing the main window still closes Finder, whose [hideEvent](../shortcutmaster/finder.py) cancels Finder search and focus retries.
 
-**Unknown:** This source observation does not demonstrate a user-visible stale callback, delayed exit or hang. No dedicated main-window-close-during-search assertion was identified. Interpreter/executor cleanup is not an application-level cancellation contract.
+**Evidence:** [UiTests.test_close_cancels_in_flight_main_table_search](../tests/test_ui.py) asserts an in-flight table search is cancelled on close. `test_close_still_cancels_finder_search` asserts Finder cleanup still runs. `test_close_during_search_debounce_stops_delay`, `test_close_with_no_active_search` and `test_late_finish_search_after_close_keeps_filter` cover debounce, idle close and a leftover poll callback.
 
-**Resolution check:** Under an approved focused change, use a controlled pending future and close the main window; observe callback/timer behavior and process lifetime. Do not claim Finder scope-change tests cover shutdown.
+**Remaining:** The module-level [search.worker](../shortcutmaster/search.py) still has no explicit shutdown in that close path. Cancellation remains cooperative and does not interrupt an already-running ONNX call. Hide-to-tray does not cancel main-table search. These assertions do not measure process lifetime or prove the executor has stopped. Interpreter/executor cleanup is not an application-level shutdown contract.
 
 ## Discovery/version reconciliation coverage
 
-[Store.merge_discovered_apps](../shortcutmaster/storage.py) combines conflicting practice shortcuts' lifetime and daily usage under the preferred shortcut, retaining its settings and import ownership, then runs practice-duplicate cleanup. [MergeDuplicateCleanupTests](../tests/test_merge_duplicate_cleanup.py) covers the current practice-only collapse, Reference exemption, related-app merge and cleanup winner. [AppVersionMergeTests](../tests/test_app_version_merge.py) still contains earlier action-first and Reference-collision assertions. Those older tests were not re-run as part of the documentation update. Native identity detection, executable metadata and launcher/alias reconciliation are not fully covered by these tests.
+[Store.merge_discovered_apps](../shortcutmaster/storage.py) combines conflicting practice shortcuts' lifetime and daily usage under the preferred shortcut, retaining its settings and import ownership, then runs practice-duplicate cleanup. [MergeDuplicateCleanupTests](../tests/test_merge_duplicate_cleanup.py) covers the current practice-only collapse, Reference exemption, related-app merge and cleanup winner. [AppVersionMergeTests.test_action_match_wins_over_different_key_match](../tests/test_app_version_merge.py) matches the current action-before-keys recipient order. The earlier Reference-collision and legacy same-action recipient tests were removed from that file. [ImportTests.test_finder_only_rows_reserve_recognizable_keys](../tests/test_import.py) still expects a saved Reference row to reserve recognizable practice keys. Native identity detection, executable metadata and launcher/alias reconciliation are not fully covered by these tests.
 
 The scanner is also not a complete metadata refresh: [on_discovered](../shortcutmaster/ui.py) skips results without new IDs. Whether same-ID metadata changes should refresh is an open behavior question, not a defect established by a failing check. Old retired archives have no recovery UI and are not replayed. Daily history deleted by earlier conflict handling cannot be reconstructed by the new transfer path.
 

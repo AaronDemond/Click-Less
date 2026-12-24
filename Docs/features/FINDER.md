@@ -26,7 +26,7 @@ Immediate ranking favors exact, prefix and substring matches, then token prefixe
 
 A 140 ms debounce submits semantic comparison to a single process-wide executor. Each window polls its own future every 25 ms. The bundled English MiniLM ONNX model loads in the background at startup and uses CPU execution. It encodes missing action texts in batches, caches embeddings and adds context to selected terse actions without changing stored text.
 
-New query, new Finder scope or hiding Finder cancels the prior request using timer stops, a cancellation Event and future cancellation. Running encoding is cooperative; checks occur between batches and before returning. Model-load failure is logged and cached as unavailable; keyword results remain. Search exceptions retain immediate results.
+New query, new Finder scope or hiding Finder cancels the prior request using timer stops, a cancellation Event and future cancellation. Closing the main window also cancels the table search through `MainWindow.closeEvent`, then closes Finder. Hide-to-tray leaves the main window process alive and does not cancel that table search. Losing focus of the main search field does not cancel action/semantic search. Running encoding is cooperative; checks occur between batches and before returning. Model-load failure is logged and cached as unavailable; keyword results remain. Search exceptions retain immediate results.
 
 Finder displays ranked order and preserves an explicitly navigated selection if it survives. Main-table action search uses the same returned matches as a set, preserving grouped catalog order instead of reordering by relevance.
 
@@ -42,4 +42,4 @@ MainWindow and Finder share only worker/model infrastructure, not query text, ti
 
 A repeatable isolated UI check sets a query, starts its pending search, replaces scope and verifies the old cancellation Event is set and old results cannot populate the new scope. Test code already exercises this pattern; native foreground permissions still require Windows review.
 
-Main-window close does not explicitly cancel its own search or shut down the executor. Do not extrapolate Finder's hide cleanup to every SearchWindow consumer. See [async operations](../patterns/ASYNC_OPERATIONS.md) and [coverage gaps](../KNOWN_ISSUES.md).
+[UiTests.test_close_cancels_in_flight_main_table_search](../../tests/test_ui.py) asserts main-window close cancels a submitted table search. Close still does not shut down the shared executor. See [async operations](../patterns/ASYNC_OPERATIONS.md) and [coverage gaps](../KNOWN_ISSUES.md).

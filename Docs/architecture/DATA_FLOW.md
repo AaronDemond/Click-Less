@@ -24,6 +24,12 @@ Acceptance passes candidate values to `Store.import_shortcuts`. Store rechecks c
 
 Undo selects a persisted batch, confirms removal, then deletes remaining member shortcuts and cleans up unused categories. Edits do not sever membership; undo removes edited imported rows too. Shared category cleanup can be transferred to a later import. See [Markdown import](../features/MARKDOWN_IMPORT.md) and [backup restore](../features/BACKUP_RESTORE.md).
 
+## Backup export and restore
+
+`MainWindow.export_backup` reads shortcuts, including references, and `Store.stored_usage`. `format_backup` writes readable tables plus a v2 JSON payload that carries each shortcut's catalog metadata, lifetime total and stored daily rows.
+
+`MainWindow.import_markdown` detects that payload before ordinary table parsing. `parse_backup` accepts v1 or v2, validates fields, and for v2 also validates `usage_history`. After app selection, `Store.import_backup` inserts missing apps and non-duplicate shortcuts in one transaction, then writes daily rows only for newly inserted IDs. Skipped practice duplicates keep their existing totals and dates. Undo deletes restored shortcuts and cascades their daily history. Details are on [backup restore](../features/BACKUP_RESTORE.md).
+
 ## Ordinary input → usage graph
 
 1. The Windows hook ignores injected events and processes physical keyboard state.
@@ -37,7 +43,7 @@ Sources: [windows.py](../../shortcutmaster/windows.py), [usage.py](../../shortcu
 
 ## Version or related-app conflict → combined usage
 
-`Store.merge_discovered_apps` uses `_shortcut_conflicts` to pick one practice recipient in the preferred application when keys or action collide. Reference rows are ignored by that check. `_merge_shortcut_usage` adds the donor's total and upserts combined daily counts before deleting the donor. Related launcher/client merges follow the same collapse path. After app records are reconciled, `_collapse_practice_duplicates` repairs leftover practice duplicates and keeps the highest `rowid`. All reconciliation writes share an immediate transaction; failures roll them back. Lifetime totals are not reconstructed from dates, so undated history is retained.
+`Store.merge_discovered_apps` uses `_shortcut_conflicts` to pick one practice recipient in the preferred application when keys or action collide. If several preferred rows match, the recipient is the row that shares both keys and action, otherwise an action match, otherwise a key match. Reference rows are ignored by that check. `_merge_shortcut_usage` adds the donor's total and upserts combined daily counts before deleting the donor. Related launcher/client merges follow the same collapse path. After app records are reconciled, `_collapse_practice_duplicates` repairs leftover practice duplicates and keeps the highest `rowid`. All reconciliation writes share an immediate transaction; failures roll them back. Lifetime totals are not reconstructed from dates, so undated history is retained.
 
 The recipient's ID, settings and import ownership remain unchanged. Donor import batches move to the surviving app, but the discarded shortcut ID is not rebound onto the survivor. MainWindow's existing `on_discovered` reload then refreshes catalog snapshots and observer matching; a newly opened usage graph reads the combined dates from Store. See [application merge and cleanup](../features/APPLICATIONS.md#merge-and-duplicate-cleanup) and [MergeDuplicateCleanupTests](../../tests/test_merge_duplicate_cleanup.py).
 
@@ -45,10 +51,10 @@ The recipient's ID, settings and import ownership remain unchanged. Donor import
 
 `SearchWindow.search_actions` cancels the previous request, snapshots normalized query/actions/labels, and displays `rank` results synchronously. A nonempty query with labels starts a 140 ms debounce. After that, one shared executor runs `semantic_matches`; a 25 ms UI timer polls completion.
 
-The worker only returns indices. The owning window maps them into its own snapshot on the UI thread. New queries cancel old polling, set a cancellation Event and attempt future cancellation. Scope replacement and Finder hiding also cancel. Cancellation is cooperative, including checks between encoding batches; an already-running model call is not forcibly interrupted.
+The worker only returns indices. The owning window maps them into its own snapshot on the UI thread. New queries cancel old polling, set a cancellation Event and attempt future cancellation. Scope replacement, Finder hiding and main-window close also cancel. Cancellation is cooperative, including checks between encoding batches; an already-running model call is not forcibly interrupted.
 
 Finder detaches/reinserts matching items in rank order and preserves a user-selected result when possible. The main table converts results to an ID set and filters its existing grouped order. A shared ranking implementation therefore does not imply identical presentation order.
 
-Sources: [finder.py](../../shortcutmaster/finder.py), [search.py](../../shortcutmaster/search.py), `MainWindow.filter_table` in [ui.py](../../shortcutmaster/ui.py). Evidence: [FinderTests.test_semantic_update_and_scope_change](../../tests/test_finder.py) and [UiTests.test_action_search_by_meaning](../../tests/test_ui.py).
+Sources: [finder.py](../../shortcutmaster/finder.py), [search.py](../../shortcutmaster/search.py), `MainWindow.filter_table` and `MainWindow.closeEvent` in [ui.py](../../shortcutmaster/ui.py). Evidence: [FinderTests.test_semantic_update_and_scope_change](../../tests/test_finder.py), [UiTests.test_action_search_by_meaning](../../tests/test_ui.py) and [UiTests.test_close_cancels_in_flight_main_table_search](../../tests/test_ui.py).
 
 Model load failures retain keyword lookup. Worker exceptions are logged and leave immediate results visible. See [async lifecycle limitations](../patterns/ASYNC_OPERATIONS.md).

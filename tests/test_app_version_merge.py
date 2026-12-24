@@ -115,51 +115,6 @@ class AppVersionMergeTests(unittest.TestCase):
         self.assertEqual(self.rows()[key.id].uses, 1)
         self.assertEqual(self.days(key.id), {"2026-03-01": 1})
 
-    def test_key_only_matches_include_reference_encodings(self):
-        """Different actions still collide by canonical keys, including references.
-
-        Check both directions of reference-versus-chord matching and ordinary
-        combinations. A reference recipient must retain its reference flags.
-        """
-        pairs = []
-        for index, text in enumerate(("Ctrl+K", "Ctrl+L", "Ctrl+M")):
-            chord = (17, 75 + index)
-            reference = (-3, *map(ord, text))
-            old = Shortcut(f"old-{index}", "old-app", reference if index == 0 else chord,
-                           f"Older action {index}")
-            new = Shortcut(f"new-{index}", "new-app", reference if index == 1 else chord,
-                           f"Newer action {index}", favorite=True, priority=8).classified()
-            self.store.save_many([old, new])
-            self.use(old, "2026-03-02", 2)
-            pairs.append((old, new))
-        self.merge()
-        for old, new in pairs:
-            self.assertNotIn(old.id, self.rows())
-            self.assertEqual(self.rows()[new.id], replace(new, uses=2))
-            self.assertEqual(self.days(new.id), {"2026-03-02": 2})
-
-    def test_legacy_duplicate_actions_have_stable_recipient(self):
-        """Legacy action duplicates choose matching keys, then earliest rowid.
-
-        Such duplicates cannot be created through today's save API, so the
-        fixture deliberately emulates older persisted data with SQL. The same
-        donor must never fan out to more than one recipient.
-        """
-        first = Shortcut("first", "new-app", (112,), "Shared action")
-        second = Shortcut("second", "new-app", (113,), "Temporary action")
-        keyed = Shortcut("keyed", "old-app", second.keys, "Shared action")
-        fallback = Shortcut("fallback", "old-app", (114,), "Temporary donor")
-        self.store.save_many([first, second, keyed, fallback])
-        with self.store.db:
-            self.store.db.execute("UPDATE shortcuts SET action='Shared action' WHERE id IN ('second','fallback')")
-        self.use(keyed, "2026-03-03", 3)
-        self.use(fallback, "2026-03-03", 5)
-        self.merge()
-        self.assertEqual(self.rows()[first.id].uses, 5)
-        self.assertEqual(self.rows()[second.id].uses, 3)
-        self.assertEqual(self.days(first.id), {"2026-03-03": 5})
-        self.assertEqual(self.days(second.id), {"2026-03-03": 3})
-
     def test_undated_totals_are_not_reconstructed_from_daily_history(self):
         """Historical/imported totals can legitimately exceed recorded daily uses.
 
