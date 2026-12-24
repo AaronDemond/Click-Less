@@ -25,6 +25,7 @@ The current suite uses Python unittest in [tests](../../tests). There is no dedi
 | Version merging | [test_app_version_merge.py](../../tests/test_app_version_merge.py) | Combined history, metadata preservation, rollback, retries, undo ownership and action-before-keys recipient selection. |
 | Merge duplicate cleanup | [test_merge_duplicate_cleanup.py](../../tests/test_merge_duplicate_cleanup.py) | Practice chord/action collapse, Reference exemption, related-app merges, already-merged cleanup and usage transfer |
 | Discovery refresh | [test_discovery_refresh.py](../../tests/test_discovery_refresh.py) | Same-ID name, icon and path-spelling updates, new-ID merge, and empty or partial scans that keep stored apps |
+| Per-app categories | [test_app_categories.py](../../tests/test_app_categories.py) | Empty new-app lists, first-save and first-import names only, Reference excluded from the picker, editor isolation across apps, and blank save not creating General |
 
 Tests create temporary directories or in-memory Stores. UI fixtures create/reuse QApplication, commonly set QT_QPA_PLATFORM to offscreen and construct MainWindow with monitor=False and discover=False. This avoids live keyboard hooks and discovery, but still exercises store/UI initialization.
 

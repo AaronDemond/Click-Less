@@ -24,7 +24,7 @@ Use these helpers where their contract fits. A standalone painter such as DailyC
 
 MainWindow owns its reusable editor and reminder, and creates operation-specific dialogs for import/settings/training. BackupDialog returns app IDs; it does not persist selection itself. UsageDialog reads the parent Store and is deleted on close.
 
-Keep transient choices separate from Store writes until the operation's explicit acceptance point. Existing category/application creation has independent confirmation and persistence; do not promise a surrounding editor cancel will undo it.
+Keep transient choices separate from Store writes until the operation's explicit acceptance point. Existing category/application creation has independent confirmation and persistence; do not promise a surrounding editor cancel will undo it. The editor category combo lists `Store.categories` for the selected application only, with placeholder text `No categories yet` when that list is empty. `+` / Ctrl+Shift+N writes through `Store.add_category` immediately for that application.
 
 ## Verification
 

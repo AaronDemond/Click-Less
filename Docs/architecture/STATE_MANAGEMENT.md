@@ -4,7 +4,7 @@
 
 | State | Authoritative owner | Lifetime / writers | Persistence and refresh |
 | --- | --- | --- | --- |
-| Applications, shortcuts, categories | [Store](../../clickless/storage.py) | Connection owned by main UI; mutations through Store methods | SQLite; UI caches rebuilt after relevant writes/discovery. |
+| Applications, shortcuts, categories | [Store](../../clickless/storage.py) | Connection owned by main UI; mutations through Store methods | SQLite; category names are per `app_id`. A new app starts with none. Saving a shortcut or `add_category` inserts a name; `delete_many` and undo remove a name when that app has no remaining shortcut in it. UI caches rebuilt after relevant writes/discovery. |
 | Import membership | Store `imports` / `imported_rows` | Persists across launches and later shortcut edits | Cascading row deletion; explicit batch undo. |
 | Usage totals and dates | Store `shortcuts.uses` / `shortcut_usage` | UI handles observer IDs; backup restore writes both for newly inserted shortcuts | `increment` commits both; v2 backup restore writes payload totals and stored dates; graph queries per shortcut. |
 | Practice preferences | Store metadata and `MainWindow.practice_settings` | Confirmed app picker and Settings writes | Trainer receives copies via `configure`; selected apps survive restart. |
@@ -13,7 +13,7 @@
 | Interception reservations | [PracticeInterception](../../clickless/interception.py) | UI arms/completes/clears; hook reads under lock | Transient; can outlive pending prompt through grace period. |
 | Usage matching state | [UsageMatcher](../../clickless/usage.py) | Observer input path; replaced by `configure` | No persistence; resets on app/PID context changes or excluded input. |
 | Train score, app, category, last shortcut, hard mode | MainWindow | Current process/training session | Not stored as usage; timer and candidate selection read these fields. |
-| Editor draft | Dialog widgets and `editing_id` | Until save/reject | Saving creates/replaces Shortcut; cancelled draft is discarded. |
+| Editor draft | Dialog widgets, `editing_id` and `practice_category` | Until save/reject | Saving creates/replaces Shortcut; cancelled draft is discarded. `practice_category` remembers the practice name while the row is classified as Reference in the editor. |
 | Table rows, selection, collapse and mounted controls | MainWindow / ShortcutDelegate | Window lifetime | Derived from snapshots; row controls are recycled and rebound. |
 | Query, pending future, cancellation and timers | Each SearchWindow | Per main window or Finder instance; close cancels the owning window's request | Transient; no shared query state. |
 | Encoder/cache | [search.worker](../../clickless/search.py) and cached `load_model` | Process-wide single executor | Bundled model files; in-memory embeddings only. |

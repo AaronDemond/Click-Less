@@ -4,17 +4,19 @@
 
 | Step | Sender → receiver | Payload and validation | Result |
 | --- | --- | --- | --- |
-| 1 | Editor → `MainWindow.save` | Selected app, mode-specific keys, action, category and sequence override | Capture stops; an immutable Shortcut is created or replaced. |
+| 1 | Editor → `MainWindow.save` | Selected app, mode-specific keys, action, category and sequence override | Capture stops. A practice row with a blank category returns `Choose or enter a category for this application.` and does not call Store. Otherwise an immutable Shortcut is created or replaced. |
 | 2 | UI → `Shortcut.classified` | Long sequences and reference encodings | Reference entries receive the reserved category and disabled practice state. |
 | 3 | UI → `Store.save` → `save_many` | Shortcut value | A transaction encloses duplicate checks and writes. |
-| 4 | Store → `_write_shortcut` | Nonempty keys/action, valid priority; practice rows also check app-scoped canonical keys and exact trimmed action | Persist row and category; existing usage totals are not overwritten on edit. Reference rows skip those duplicate checks. |
+| 4 | Store → `_write_shortcut` | Nonempty keys/action, valid priority; practice rows also check app-scoped canonical keys and exact trimmed action | Persist row and insert the category name for that `app_id` only; existing usage totals are not overwritten on edit. Reference rows skip those duplicate checks. |
 | 5 | UI → `reload` | Read authoritative rows, including references | Replace snapshot, reconfigure observer matching and refresh/rebind the table. |
+
+Deleting shortcuts calls `Store.delete_many`, which removes a category name for that application when no remaining shortcut uses it. `after_removal` reloads the table and, if the editor is open, rebuilds the category list for the selected app.
 
 Sources: [ui.py](../../clickless/ui.py), [storage.py](../../clickless/storage.py).
 
 Validation or SQLite errors leave the editor open with a message. Cancel rejects the editor without saving its shortcut draft. Separately confirmed category/application additions have their own persistence calls; editor cancellation is not a transaction around all surrounding actions.
 
-Evidence: [UiTests.test_duplicate_validation_preserves_data](../../tests/test_ui.py), `test_cancel_discards_edits`, and [StoreTests.test_exact_action_conflicts_on_add_edit_and_move](../../tests/test_core.py).
+Evidence: [UiTests.test_duplicate_validation_preserves_data](../../tests/test_ui.py), `test_cancel_discards_edits`, [StoreTests.test_exact_action_conflicts_on_add_edit_and_move](../../tests/test_core.py), and [AppCategoryEditorTests.test_blank_category_does_not_invent_general](../../tests/test_app_categories.py).
 
 ## Enable or disable practice
 
