@@ -282,6 +282,19 @@ class Store:
                 if selected is not None:
                     settings['apps']=list(dict.fromkeys(remapped.get(x,x) for x in selected))
                     self.db.execute("UPDATE metadata SET value=? WHERE key='practice_settings'",(json.dumps(settings),))
+            row=self.db.execute("SELECT value FROM metadata WHERE key='app_order'").fetchone()
+            if row and remapped:
+                try:
+                    saved=json.loads(row[0])
+                except ValueError:
+                    saved=[]
+                if isinstance(saved, list):
+                    mapped=[]
+                    for app_id in saved:
+                        app_id=remapped.get(app_id, app_id)
+                        if isinstance(app_id, str) and app_id not in mapped:
+                            mapped.append(app_id)
+                    self.db.execute("UPDATE metadata SET value=? WHERE key='app_order'",(json.dumps(mapped),))
             self._collapse_practice_duplicates()
         return remapped
 
@@ -647,6 +660,24 @@ class Store:
     def save_settings(self, settings):
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO metadata(key,value) VALUES('practice_settings',?)",(json.dumps(settings),))
+
+    def app_order(self):
+        row=self.db.execute("SELECT value FROM metadata WHERE key='app_order'").fetchone()
+        if not row:
+            return []
+        try:
+            order=json.loads(row[0])
+        except ValueError:
+            return []
+        if not isinstance(order, list):
+            return []
+        return [app_id for app_id in order if isinstance(app_id, str)]
+
+    def save_app_order(self, order):
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO metadata(key,value) VALUES('app_order',?)",
+                (json.dumps([app_id for app_id in order if isinstance(app_id, str)]),))
 
     def _reset_usage(self):
         """Start the graph and lifetime counter together, once per database."""

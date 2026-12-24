@@ -202,30 +202,38 @@ class ShortcutDelegate(QStyledItemDelegate):
     def createEditor(self,parent,option,index):
         column=index.column()
         pool=self.available[column]
-        if pool:
-            widget=pool.pop()
-        elif column in (0,6):
-            widget=QWidget(parent)
-            layout=QHBoxLayout(widget)
-            layout.setContentsMargins(0,0,0,0)
-            layout.setAlignment(Qt.AlignCenter)
-            check=QCheckBox()
-            layout.addWidget(check)
-            callback=self.window.toggle_enabled if column==0 else self.window.update_favorite
-            check.toggled.connect(lambda checked:callback(widget.sid,checked))
-        elif column==1:
-            widget=KeyCaps(parent=parent)
-            widget.setAttribute(Qt.WA_TransparentForMouseEvents)
-        elif column==5:
-            widget=PriorityPicker(self.shortcut(index))
-            widget.setParent(parent)
-            widget.currentIndexChanged.connect(lambda value:self.window.update_priority(widget.sid,value+1))
-        else:
-            widget=icon_button(self.actions[column][0],"",size=23 if column==8 else 22)
-            widget.setMinimumWidth(0)
-            widget.setParent(parent)
-            callback={9:self.window.open_usage, 7:self.window.open_editor, 8:self.window.delete}[column]
-            widget.clicked.connect(lambda:callback(widget.sid))
+        widget=None
+        while pool:
+            candidate=pool.pop()
+            try:
+                candidate.objectName()
+            except RuntimeError:
+                continue
+            widget=candidate
+            break
+        if widget is None:
+            if column in (0,6):
+                widget=QWidget(parent)
+                layout=QHBoxLayout(widget)
+                layout.setContentsMargins(0,0,0,0)
+                layout.setAlignment(Qt.AlignCenter)
+                check=QCheckBox()
+                layout.addWidget(check)
+                callback=self.window.toggle_enabled if column==0 else self.window.update_favorite
+                check.toggled.connect(lambda checked:callback(widget.sid,checked))
+            elif column==1:
+                widget=KeyCaps(parent=parent)
+                widget.setAttribute(Qt.WA_TransparentForMouseEvents)
+            elif column==5:
+                widget=PriorityPicker(self.shortcut(index))
+                widget.setParent(parent)
+                widget.currentIndexChanged.connect(lambda value:self.window.update_priority(widget.sid,value+1))
+            else:
+                widget=icon_button(self.actions[column][0],"",size=23 if column==8 else 22)
+                widget.setMinimumWidth(0)
+                widget.setParent(parent)
+                callback={9:self.window.open_usage, 7:self.window.open_editor, 8:self.window.delete}[column]
+                widget.clicked.connect(lambda:callback(widget.sid))
         widget.control_column=column
         return widget
 
