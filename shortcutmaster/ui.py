@@ -25,6 +25,7 @@ from .storage import (DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATE
 from . import finder
 from .backup import format_backup, parse_backup
 from .backup_dialog import BackupDialog
+from .usage_dialog import UsageDialog
 from .markdown_import import TYPES, mode_for, preview, read_rows
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
@@ -380,10 +381,12 @@ class MainWindow(finder.SearchWindow):
         self.search_type.currentIndexChanged.connect(self.reset_search)
         clear_search.clicked.connect(self.reset_search)
         self.table_search.textEdited.connect(self.filter_table)
-        self.table=QTreeWidget(); self.table.setColumnCount(9)
+        self.table=QTreeWidget(); self.table.setColumnCount(10)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setItemDelegate(ShortcutDelegate(self))
-        self.table.setHeaderLabels(["", "Shortcut  ↑", "Action", "Category", "Times Used", "Priority", "Favorite", "", ""])
+        self.table.setHeaderLabels(["", "Shortcut  ↑", "Action", "Category", "Times Used", "Priority", "Favorite", "", "", ""])
+        # Keep the edit and delete columns at their existing logical indices.
+        self.table.header().moveSection(9,7)
         self.table.headerItem().setTextAlignment(5,Qt.AlignCenter)
         self.table.headerItem().setTextAlignment(6,Qt.AlignCenter)
         self.table.headerItem().setToolTip(6,"Mark shortcuts for favorites-only practice and training")
@@ -597,8 +600,8 @@ class MainWindow(finder.SearchWindow):
         favorite=68 if width<800 else 84
         enabled=36 if width<610 else 52
         button=32 if width<610 else 40
-        action=width-enabled-keys-category-used-priority-favorite-2*button
-        fixed=[enabled,keys,action,category,used,priority,favorite,button,button]
+        action=width-enabled-keys-category-used-priority-favorite-3*button
+        fixed=[enabled,keys,action,category,used,priority,favorite,button,button,button]
         for col,size in enumerate(fixed):
             self.table.setColumnWidth(col,size)
         self.empty.setGeometry(15,100,width-30,80)
@@ -873,6 +876,12 @@ class MainWindow(finder.SearchWindow):
             self.category.setCurrentText(self.practice_category)
         self.category.setEnabled(not reference)
         self.add_category_button.setEnabled(not reference)
+
+    def open_usage(self,shortcut_id):
+        shortcut=self.shortcuts[self.shortcut_index[shortcut_id]]
+        dialog=UsageDialog(self,shortcut,self.apps[shortcut.app_id].name,finder.key_text(shortcut.display_keys))
+        self.bridge.usage.connect(dialog.on_usage)
+        dialog.open()
 
     def open_editor(self,shortcut_id):
         shortcut=next((s for s in self.shortcuts if s.id==shortcut_id),None)
@@ -1383,6 +1392,8 @@ Choose a **Priority** from 1 to 10 in the table. Changes save immediately. Short
 ## Times Used
 
 Each matching shortcut counts once while you work in its application, even if practice is off or the row is unchecked. System Wide shortcuts count across applications. Training and responses to automatic prompts never count.
+
+Select the chart icon next to the pencil to see daily uses. Choose **7 days**, **30 days**, or **All time** (from the first recorded use). Each range includes today. Hover over the line to see the exact date and count.
 
 ## Automatic practice
 

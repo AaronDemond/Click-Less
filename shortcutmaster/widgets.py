@@ -14,6 +14,7 @@ def QColor(value):
 ORANGE = "#ff9100"
 PATHS = {
     "monitor": '<rect x="3" y="4" width="22" height="15" rx="1"/><path d="M10 24h8M14 19v5"/>',
+    "chart": '<path d="M4 4v20h21M8 17l5-6 4 3 7-9"/>',
     "pencil": '<path d="m5 19-1 5 5-1L24 8l-4-4L5 19Zm12-12 4 4M5 19l4 4"/>',
     "trash": '<path d="M5 7h18M11 7V3h6v4M8 7l1 18h10l1-18M12 11v10M16 11v10"/>',
     "plus": '<path d="M14 4v20M4 14h20"/>',
@@ -165,7 +166,8 @@ class KeyCaps(QWidget):
 
 class ShortcutDelegate(QStyledItemDelegate):
     """Recycle persistent editors as rows enter and leave the viewport."""
-    columns=(0,1,5,6,7,8)
+    columns=(0,1,5,6,9,7,8)
+    actions={9:("chart","Show usage for"), 7:("pencil","Edit"), 8:("trash","Delete")}
 
     def __init__(self,window):
         super().__init__(window.table)
@@ -194,9 +196,10 @@ class ShortcutDelegate(QStyledItemDelegate):
             widget.setParent(parent)
             widget.currentIndexChanged.connect(lambda value:self.window.update_priority(widget.sid,value+1))
         else:
-            widget=icon_button("pencil" if column==7 else "trash","",size=22 if column==7 else 23)
+            widget=icon_button(self.actions[column][0],"",size=23 if column==8 else 22)
+            widget.setMinimumWidth(0)
             widget.setParent(parent)
-            callback=self.window.open_editor if column==7 else self.window.delete
+            callback={9:self.window.open_usage, 7:self.window.open_editor, 8:self.window.delete}[column]
             widget.clicked.connect(lambda:callback(widget.sid))
         widget.control_column=column
         return widget
@@ -226,7 +229,7 @@ class ShortcutDelegate(QStyledItemDelegate):
             with QSignalBlocker(widget):
                 widget.setCurrentIndex(s.priority-1)
         else:
-            label=f"Edit {s.action}" if column==7 else f"Delete {s.action}"
+            label=f"{self.actions[column][1]} {s.action}"
             widget.setAccessibleName(label)
             widget.setToolTip(label)
 

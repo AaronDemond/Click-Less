@@ -8,6 +8,7 @@ import uuid
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import date, timedelta
 from pathlib import Path
 
 SYSTEM = "system"
@@ -110,6 +111,11 @@ class Store:
                 UNIQUE(app_id, keys)
             );
             CREATE INDEX IF NOT EXISTS shortcuts_by_action ON shortcuts(app_id, action);
+            CREATE TABLE IF NOT EXISTS shortcut_usage (
+                shortcut_id TEXT NOT NULL REFERENCES shortcuts(id) ON DELETE CASCADE,
+                day TEXT NOT NULL, uses INTEGER NOT NULL,
+                PRIMARY KEY(shortcut_id, day)
+            );
             CREATE TABLE IF NOT EXISTS categories (
                 app_id TEXT NOT NULL REFERENCES applications(id), name TEXT COLLATE NOCASE NOT NULL,
                 PRIMARY KEY(app_id, name)
@@ -144,6 +150,8 @@ class Store:
             # Previous versions counted practice responses. Reset once per database.
             if self.db.execute("INSERT OR IGNORE INTO metadata VALUES('organic_usage_v1','1')").rowcount:
                 self.db.execute("UPDATE shortcuts SET uses=0")
+            if self.db.execute("INSERT OR IGNORE INTO metadata VALUES('shortcut_usage_v1','1')").rowcount:
+                self._reset_usage()
             self.db.execute("UPDATE shortcuts SET enabled=0, muted=0 WHERE muted=1")
             # Keep the original key encoding, IDs and import history intact. An explicit
             # override survives future launches even when the row is temporarily disabled.
@@ -465,9 +473,44 @@ class Store:
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO metadata(key,value) VALUES('practice_settings',?)",(json.dumps(settings),))
 
-    def increment(self, shortcut_id):
+    def _reset_usage(self):
+        """Start the graph and lifetime counter together, once per database."""
+        self.db.execute("UPDATE shortcuts SET uses=0 WHERE uses<>0")
+        self.db.execute("DELETE FROM shortcut_usage")
+        # Older installations also tracked commands by application and command
+        # name. Clear their counts without changing reminder preferences.
+        tables = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "daily_usage" in tables:
+            self.db.execute("DELETE FROM daily_usage")
+        if "habits" in tables:
+            self.db.execute("UPDATE habits SET clicks=0, presses=0")
+        if "retired_shortcuts" in tables:
+            self.db.execute("""UPDATE retired_shortcuts SET original=json_set(original,'$.uses',0)
+                WHERE json_extract(original,'$.uses')<>0""")
+
+    def increment(self, shortcut_id, day=None):
+        day = day or date.today()
         with self.db:
-            self.db.execute("UPDATE shortcuts SET uses=uses+1 WHERE id=?", (shortcut_id,))
+            if self.db.execute("UPDATE shortcuts SET uses=uses+1 WHERE id=?", (shortcut_id,)).rowcount:
+                self.db.execute("""INSERT INTO shortcut_usage(shortcut_id,day,uses) VALUES(?,?,1)
+                    ON CONFLICT(shortcut_id,day) DO UPDATE SET uses=uses+1""",
+                    (shortcut_id, day.isoformat()))
+
+    def usage_history(self, shortcut_id, days=None, *, today=None):
+        """Return consecutive local dates through today. All time starts at first use."""
+        today = today or date.today()
+        start = today - timedelta(days=days-1) if days is not None else date.min
+        rows = self.db.execute("""SELECT day,uses FROM shortcut_usage
+            WHERE shortcut_id=? AND day BETWEEN ? AND ? ORDER BY day""",
+            (shortcut_id, start.isoformat(), today.isoformat()))
+        counts = {date.fromisoformat(day): uses for day, uses in rows}
+        if days is None:
+            start = next(iter(counts), today)
+        history = []
+        for offset in range((today - start).days + 1):
+            day = start + timedelta(days=offset)
+            history.append((day, counts.get(day, 0)))
+        return history
 
     def close(self):
         self.db.close()
