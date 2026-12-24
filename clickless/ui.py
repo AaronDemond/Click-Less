@@ -737,7 +737,12 @@ class MainWindow(finder.SearchWindow):
         self.group_drop_line.setFrameShape(QFrame.NoFrame)
         self.group_drop_line.hide()
         self._paint_group_drop_line()
-        self.content.addWidget(self.table,1)
+        self.table_layout = QHBoxLayout()
+        self.table_layout.addWidget(self.table)
+        self.content.addLayout(self.table_layout, 1)
+        scrollbar = self.table.verticalScrollBar()
+        scrollbar.rangeChanged.connect(self.reserve_scrollbar_space)
+        self.reserve_scrollbar_space(scrollbar.minimum(), scrollbar.maximum())
         self.content.addStretch(0)
         self.bulk_bar=QFrame()
         self.bulk_bar.setObjectName("catalogFooter")
@@ -1276,6 +1281,11 @@ class MainWindow(finder.SearchWindow):
         self.empty.setGeometry(8,self.table.header().height(),max(1,width-16),60)
         self.fit_catalog()
 
+    def reserve_scrollbar_space(self, minimum, maximum):
+        # When Qt hides the scrollbar, reserve its width outside the table frame.
+        gap = self.table.verticalScrollBar().sizeHint().width() if minimum == maximum else 0
+        self.table_layout.setContentsMargins(0, 0, gap, 0)
+
     def fit_catalog(self):
         if self.grouped:
             self.table.setMaximumHeight(16777215)
@@ -1287,7 +1297,7 @@ class MainWindow(finder.SearchWindow):
         else:
             content_height = self.match_count * self.row_height if self.match_count else self.empty.height()
         height = (0 if self.sections else self.table.header().height()) + 2 + content_height
-        if self.table.header().length()>self.table.width()-2:
+        if self.table.header().length() > self.table.viewport().width():
             height+=self.table.horizontalScrollBar().sizeHint().height()
         self.table.setMaximumHeight(height)
 
