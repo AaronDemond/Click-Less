@@ -1,16 +1,31 @@
 # Component conventions
 
-Check the [catalog](../ui/COMPONENT_CATALOG.md) first. Use this page to document how a component is built and when it belongs in the shared library.
+Check the [component catalog](../ui/COMPONENT_CATALOG.md) before adding controls. The project uses ordinary PySide6 widgets, focused subclasses and a shared table delegate; it does not have a separate declarative component framework.
 
-## {{Component family}}
+## Recycled table controls
 
-- **Use when** — {{Appropriate use cases and exceptions}}
-- **Reference** — {{Source link, symbol and one consumer}}
-- **Placement** — {{Directory, naming, exports and adjacent test files}}
-- **Contract** — {{Inputs, defaults, events and state owned by the caller}}
-- **Lifecycle** — {{Initialize, subscribe, update and dispose}}
-- **Interaction** — {{Focus, keyboard activation and disabled behavior}}
-- **Avoid** — {{Competing implementation and why it causes problems}}
-- **Verify** — {{Test link and manual interaction to reproduce}}
+**Reference:** [ShortcutDelegate](../../shortcutmaster/widgets.py), consumed by [MainWindow.sync_row_controls](../../shortcutmaster/ui.py).
 
-Document visual choices in the [design system](../ui/DESIGN_SYSTEM.md).
+The delegate pools persistent editors by column. MainWindow mounts controls for visible rows; scrolling and deletion release them to the pool. `setEditorData` assigns the current shortcut ID, updates accessible labels and sets values with signals blocked. `destroyEditor` uses the widget's stored column because a deleted index may already be invalid.
+
+Callbacks read current `widget.sid`. Do not close over the original Shortcut in a recycled editor. Reference rows disable practice-related controls; rebinding must reset enabled state as well as value. PriorityPicker ignores wheel events so table scrolling cannot accidentally persist a new priority.
+
+Evidence: [UiTests.test_scrolling_rebinds_controls_and_keeps_offscreen_changes](../../tests/test_ui.py), `test_delete_preserves_unaffected_row_and_controls`.
+
+## Theme-aware controls
+
+**Reference:** `set_icon`, `ThemedIcon`, `icon_button`, `KeyCaps`, `ElidingLabel` in [widgets.py](../../shortcutmaster/widgets.py).
+
+ThemedIcon is owned by its widget and refreshes cached artwork on Theme.changed. Custom painters call `color(role)` when painting. ElidingLabel preserves full text for resizing and uses plain text. icon_button sets tooltip and accessible name.
+
+Use these helpers where their contract fits. A standalone painter such as DailyChart is an observed specialized component, not a mandate to build all visualization with that API. Tokens and sizing observations belong in [design system](../ui/DESIGN_SYSTEM.md).
+
+## Dialog ownership
+
+MainWindow owns its reusable editor and reminder, and creates operation-specific dialogs for import/settings/training. BackupDialog returns app IDs; it does not persist selection itself. UsageDialog reads the parent Store and is deleted on close.
+
+Keep transient choices separate from Store writes until the operation's explicit acceptance point. Existing category/application creation has independent confirmation and persistence; do not promise a surrounding editor cancel will undo it.
+
+## Verification
+
+For shared control changes, check creation, rebinding, disabled state, keyboard focus, theme change and close/reopen. Follow [testing approval](../testing/CONVENTIONS.md) before writing or running tests. Do not introduce a second row-control lifecycle to avoid understanding the existing delegate.

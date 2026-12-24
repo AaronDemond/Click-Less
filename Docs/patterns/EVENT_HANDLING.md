@@ -1,20 +1,36 @@
-# Event handling
+# Event handling and input routing
 
-## {{Event or command}}
+## Observer → UI
 
-| Property | Contract |
-| --- | --- |
-| Intent | {{Request for work or notification of a completed change}} |
-| Producer | {{Source link, symbol and dispatch condition}} |
-| Payload | {{Type, required fields and validation}} |
-| Consumers | {{Handlers and allowed side effects}} |
-| Delivery | {{Thread, order, duplicate handling and reentrancy}} |
-| Lifetime | {{Who registers and who removes subscriptions}} |
+[Bridge](../../shortcutmaster/ui.py) is the Qt boundary for applications found, chords, usage IDs, performed-search keys, Finder invocation and errors. MainWindow connects handlers during initialization, before starting the observer. Worker-side callbacks emit these signals; handlers perform UI and Store work on the receiving side.
 
-**Reference** — {{Link the producer, a handler and its tests.}}
+Chord payloads carry keys, Foreground and observed monotonic time. Matching uses the observation time so queued pre-prompt input cannot complete a newer prompt. Usage payloads are shortcut IDs, not arbitrary typed text.
 
-**Avoid** — {{Describe a feedback loop or duplicate listener and the established prevention technique.}}
+The observer's callback lifetime follows the main window and its Windows message loop. UsageDialog adds a QObject-bound usage slot and uses delete-on-close. Theme-aware icons similarly connect via widget-owned QObject helpers.
 
-**Verify** — {{Open, close and reopen a view. Explain how to check the expected number of deliveries per action.}}
+## Input modes
 
-See [keyboard shortcuts](../ui/KEYBOARD_SHORTCUTS.md) for input routing.
+| Mode | Target-app input | Ordinary usage | Owner / cleanup |
+| --- | --- | --- | --- |
+| Normal work, practice stopped | Passes through | Matches saved app and System Wide rows, including disabled practice rows | UsageMatcher context resets on app/PID change. |
+| Automatic prompt/grace | Matching chord or sequence-prefix input consumed | Blocked input excluded | PracticeInterception reservation, completion/deadline and explicit clear. |
+| Train | Actions pass through; special Escape skip is consumed | All input excluded while observer.training | Training setup/finish and skip_prompt. |
+| Editor recording | Captured own-app keys consumed | Recording excluded | stop_capture, focus loss, editor close or app switch. |
+| Main-table performed search | Captured foreground search keys consumed | Matching state reset | FocusIn installs search_capture; FocusOut clears it. |
+| Finder hotkey | Registered global hotkey or hook fallback | Hook fallback resets matcher | Finder refocus/presentation; native unregistration at observer exit. |
+
+Canonical code: [WindowsObserver._listen/observe_usage](../../shortcutmaster/windows.py), [PracticeInterception](../../shortcutmaster/interception.py), [MainWindow.on_chord/eventFilter](../../shortcutmaster/ui.py).
+
+## Precedence and edge cases
+
+The hook ignores injected input. On nonmodifier key-down, Finder handling precedes performed-search capture; training Escape skip precedes ordinary matching/capture. It computes interception before ordinary usage. Recording, sequence-listening and target-chord delivery then determine emitted chord events. Suppressed keys remain suppressed on repeat/release.
+
+Standalone modifiers are detected on release by `SoloModifier`. Their handling is distinct from nonmodifier key-down; do not infer identical suppression for every key type without native verification. Character translation uses the foreground keyboard layout, while chord comparison uses normalized virtual modifiers.
+
+Finder can be refocused without replacing its query. Escape is context-specific: main-window focus clearing, recording cancellation or individual-key input, performed-search query, Finder dismissal, or Train skip/answer. See [keyboard inventory](../ui/KEYBOARD_SHORTCUTS.md).
+
+## Prevent duplicate writes and stale controls
+
+Row controls save from their own signals. During delegate rebinding, QSignalBlocker prevents setters from triggering saves. Recycled widget callbacks resolve current `widget.sid`, not the row that originally created the widget. Priority/favorite rollback also blocks signals.
+
+Evidence: [UiTests.test_scrolling_rebinds_controls_and_keeps_offscreen_changes](../../tests/test_ui.py), `test_delete_preserves_unaffected_row_and_controls`, and [ImportTests.test_modifier](../../tests/test_import.py). For a new listener, check close/reopen and confirm one delivery per action; for a row control, check reuse after scrolling/deletion.

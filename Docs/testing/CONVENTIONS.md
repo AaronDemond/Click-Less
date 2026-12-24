@@ -1,25 +1,53 @@
 # Testing conventions
 
-## Verified commands
+## Authorization and scope
 
-Record commands from the repository's scripts or continuous integration configuration. Mark commands that have yet to be run locally.
+[AGENTS.md](../../AGENTS.md) requires at least five documented tests for a nonminor modification: at least two standard-behavior tests and three edge-case tests. Before writing tests, explain in plain language what each will verify and wait for user confirmation. Only then write and run them. Do not run the entire suite unless explicitly asked; run only tests written for that specific change within the approved scope.
 
-| Check | Working directory and command | Prerequisites | Success signal |
-| --- | --- | --- | --- |
-| Format or lint | {{Command}} | {{Tools}} | {{Expected result}} |
-| Focused tests | {{Command and filter}} | {{Fixtures}} | {{Expected result}} |
-| Integration tests | {{Command}} | {{Isolated resources}} | {{Expected result}} |
-| Desktop smoke test | {{Launch steps}} | {{OS and display setup}} | {{Visible result}} |
+This documentation baseline records existing assertions and proposed manual checks. It does not authorize test creation/execution, app launches or builds. Reading test code is not evidence that it currently passes.
 
-## Adding coverage
+For app changes, also follow the project [learning-shortcuts skill](../../skills/learning-shortcuts/SKILL.md), including its canonical build requirement. A documentation-only baseline does not rebuild the app.
 
-{{Link one representative test. Explain naming, placement, fixture setup, isolation and teardown. Describe how to control time and background tasks without relying on arbitrary delays.}}
+## Test organization and fixtures
+
+The current suite uses Python unittest in [tests](../../tests). There is no dedicated test-runner configuration in [pyproject.toml](../../pyproject.toml).
+
+| Area | Existing files | What assertions establish |
+| --- | --- | --- |
+| Trainer/Store | [test_core.py](../../tests/test_core.py) | Scheduling, matching, weights, selected migrations and validation |
+| Main UI | [test_ui.py](../../tests/test_ui.py) | Editor, row reuse, filtering, counts and popup layout |
+| Import/undo | [test_import.py](../../tests/test_import.py), [test_bulk.py](../../tests/test_bulk.py) | Parsing, conflicts, atomic save, selection and persistent batch undo |
+| References | [test_reference_shortcuts.py](../../tests/test_reference_shortcuts.py) | Classification, override, lookup and practice exclusion |
+| Finder/ranking | [test_finder.py](../../tests/test_finder.py), [test_search.py](../../tests/test_search.py) | Scope changes, cancellation, keyboard lookup, keyword and actual model matches |
+| Controls/themes | [test_controls.py](../../tests/test_controls.py), [test_color_schemes.py](../../tests/test_color_schemes.py) | Layout/control state and preview/persistence/contrast cases |
+| Usage graph | [test_usage_graph.py](../../tests/test_usage_graph.py) | Daily persistence, dates, empty graphs, gaps and per-ID refresh |
+
+Tests create temporary directories or in-memory Stores. UI fixtures create/reuse QApplication, commonly set QT_QPA_PLATFORM to offscreen and construct MainWindow with monitor=False and discover=False. This avoids live keyboard hooks and discovery, but still exercises store/UI initialization.
+
+Trainer tests inject a clock, RNG and own PID. Search UI tests explicitly start and await futures rather than waiting arbitrary debounce periods. Some search tests require the actual bundled model and its dependencies; they are not all mocked unit tests. Dialog tests patch QDialog.exec/file pickers to drive acceptance and rejection.
+
+[UsageGraphTests](../../tests/test_usage_graph.py) is a useful documented-fixture example: each test explains user-visible intent, uses disposable dates/data and registers cleanup. Keep assertions outside Qt callbacks when possible so failures remain visible to the runner.
+
+## Commands and execution status
+
+The following are command references, **not checks executed by this documentation pass**.
+
+| Purpose | Command / source | Prerequisites and limits |
+| --- | --- | --- |
+| Source launch | `.\.venv\Scripts\python.exe -m shortcutmaster` from [README](../../README.md) | Windows and installed dependencies; opens persistent app state unless isolated. |
+| Build executable | `powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1` from README | Existing .venv, PyInstaller, bundled assets; replaces root executable. |
+| Focused unittest syntax | `.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_usage_graph.py -k test_daily_points_follow_calendar_order` | Derived from unittest and current test names, not a repository-maintained script or permission to run this existing test. Substitute only the newly written, approved test target for the active change. |
+
+No configured lint/format command or CI workflow was identified in the inspected build metadata. Do not invent a mandatory toolchain from that absence.
 
 ## Coverage by change
 
-- **Behavior** — Check the main path, a failure and the relevant feature invariant.
-- **Storage** — Check save, reopen and recovery using disposable data.
-- **UI** — Check keyboard navigation, focus, resizing and supported themes where affected.
-- **Background work** — Check repeated actions, cancellation and closing the window while work is pending.
+For behavior, cover the normal path, failure and relevant invariant. For storage, include disposable save/reopen and rollback. For UI, include affected focus, rebinding, resizing and themes. For background work, include replacement, cancellation and closing while pending.
 
-Report what ran, what failed and which checks remain unverified. Link repeatable failures to [known issues](../KNOWN_ISSUES.md).
+The project's minimum five tests does not mean five copies of implementation details: each needs a distinct behavior and explanation. Present the plan first. Do not expand the run to unrelated existing tests without authorization.
+
+## Gaps and manual checks
+
+Backup-specific assertions and dedicated discovery/version-merge tests were not found. Native hook installation, privilege behavior, global registration conflict and complete shutdown are not established by offscreen fixtures. Accessibility tests do not equal a screen-reader audit. See [KNOWN_ISSUES](../KNOWN_ISSUES.md) for evidence and consequences.
+
+Feature pages provide repeatable manual recipes. They are unexecuted until a task explicitly performs them. Report exact selected checks, results and limitations; never describe an inspection as a passing run.

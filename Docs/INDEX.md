@@ -15,15 +15,34 @@ Choose the row closest to your task. Follow related links only as needed. For a 
 | Handle external input or sensitive data | [Trust boundaries](security/BOUNDARIES.md) | [Errors](patterns/ERROR_HANDLING.md) |
 | Verify a fix or investigate a regression | [Testing](testing/CONVENTIONS.md) | [Known issues](KNOWN_ISSUES.md) |
 | Resolve ambiguous language | [Glossary](GLOSSARY.md) | [Project overview](../README.md) |
+| Build or hand off an app change | [Change and build workflow](workflows/CHANGE.md) | [Project skill](../skills/learning-shortcuts/SKILL.md) |
+| Understand a disagreement or missing coverage | [Gaps and verification limits](KNOWN_ISSUES.md) | [Testing](testing/CONVENTIONS.md) |
+| Follow the README color guide | [Color scheme guide](ColorSchemes.md) | [Design system](ui/DESIGN_SYSTEM.md) |
 
 ## Feature directory
 
-Copy the [feature template](features/TEMPLATE.md) to `features/<feature-name>.md` and link it here. Split large features into a folder with an overview, behavior and invariants when those topics need separate pages.
+| Capability / task | Owning page | Related boundary |
+| --- | --- | --- |
+| Edit, enable, favorite, prioritize or classify shortcuts | [Catalog](features/CATALOG.md) | [Store access](patterns/DATA_ACCESS.md), [row controls](patterns/COMPONENTS.md) |
+| Discover apps or reconcile executable versions/aliases | [Applications](features/APPLICATIONS.md) | [Background work](patterns/ASYNC_OPERATIONS.md) |
+| Import Markdown, skip conflicts or undo a batch | [Markdown import and undo](features/MARKDOWN_IMPORT.md) | [Data flow](architecture/DATA_FLOW.md) |
+| Export or restore selected apps | [Backup and restore](features/BACKUP_RESTORE.md) | [Trust boundaries](security/BOUNDARIES.md) |
+| Schedule prompts while working | [Automatic practice](features/AUTOMATIC_PRACTICE.md) | [Input routing](patterns/EVENT_HANDLING.md) |
+| Run focused scored practice | [Train](features/TRAIN.md) | [Shared state](architecture/STATE_MANAGEMENT.md) |
+| Count real usage or inspect daily history | [Usage tracking](features/USAGE_TRACKING.md) | [Data access](patterns/DATA_ACCESS.md) |
+| Look up actions or filter the main table | [Finder and search](features/FINDER.md) | [Cancellation](patterns/ASYNC_OPERATIONS.md) |
+| Preview, save or customize appearance | [Themes](features/THEMES.md) | [Design system](ui/DESIGN_SYSTEM.md), [accessibility](ui/ACCESSIBILITY.md) |
+
+For a new capability, copy the [feature template](features/TEMPLATE.md) to its owning page and link it here. Split large features into a folder only when behavior and invariants need separate pages. Keep shared mechanisms in the existing architecture/pattern pages instead of duplicating them.
 
 ## Decision directory
 
 Copy the [decision template](decisions/TEMPLATE.md) to `decisions/NNNN-short-title.md`. List each record here with its status and link to any replacement.
 
+No accepted decision records are established by the current directory. The root [catalog architecture](../CATALOG_ARCHITECTURE.md) is explicitly retired; the [handoff](../SHORTCUTMASTER_HANDOFF.md) supplies historical context, with a migration wording exception recorded in [gaps](KNOWN_ISSUES.md). Do not treat either as authorization to reintroduce removed subsystems.
+
 ## Reading conventions
 
 Double braces mark information to fill in. Replace them with verified details or remove irrelevant rows. An observation describes current code. A rule records an approved constraint. A proposal stays open until a decision is recorded.
+
+Feature and engineering pages describe source-supported behavior and name existing test assertions. Neither a source link nor a test name means the app, test or build was executed. Repeatable checks are recipes until explicitly performed. Templates retain placeholders intentionally. Follow the [testing approval rules](testing/CONVENTIONS.md) before creating or running tests.

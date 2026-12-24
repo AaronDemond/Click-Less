@@ -2,20 +2,42 @@
 
 ## Ownership map
 
-| State | Authoritative owner | Scope and lifetime | Allowed writers | Persistence |
-| --- | --- | --- | --- | --- |
-| {{Value}} | {{Source link and symbol}} | {{Control, window, session or app}} | {{Mutation API}} | {{Storage or transient}} |
+| State | Authoritative owner | Lifetime / writers | Persistence and refresh |
+| --- | --- | --- | --- |
+| Applications, shortcuts, categories | [Store](../../shortcutmaster/storage.py) | Connection owned by main UI; mutations through Store methods | SQLite; UI caches rebuilt after relevant writes/discovery. |
+| Import membership | Store `imports` / `imported_rows` | Persists across launches and later shortcut edits | Cascading row deletion; explicit batch undo. |
+| Usage totals and dates | Store `shortcuts.uses` / `shortcut_usage` | UI handles observer IDs | `increment` commits both; graph queries per shortcut. |
+| Practice preferences | Store metadata and `MainWindow.practice_settings` | Confirmed app picker and Settings writes | Trainer receives copies via `configure`; selected apps survive restart. |
+| Automatic-practice running/favorites mode | MainWindow / Trainer | Current process/session | Running starts false; favorites scope is not saved with preferences. |
+| Prompt and sequence progress | `Trainer.pending`, `sequence_buffer` | Shared by automatic practice and Train, UI-controlled | Transient; Train takes precedence in `tick`. |
+| Interception reservations | [PracticeInterception](../../shortcutmaster/interception.py) | UI arms/completes/clears; hook reads under lock | Transient; can outlive pending prompt through grace period. |
+| Usage matching state | [UsageMatcher](../../shortcutmaster/usage.py) | Observer input path; replaced by `configure` | No persistence; resets on app/PID context changes or excluded input. |
+| Train score, app, category, last shortcut, hard mode | MainWindow | Current process/training session | Not stored as usage; timer and candidate selection read these fields. |
+| Editor draft | Dialog widgets and `editing_id` | Until save/reject | Saving creates/replaces Shortcut; cancelled draft is discarded. |
+| Table rows, selection, collapse and mounted controls | MainWindow / ShortcutDelegate | Window lifetime | Derived from snapshots; row controls are recycled and rebound. |
+| Query, pending future, cancellation and timers | Each SearchWindow | Per main window or Finder instance | Transient; no shared query state. |
+| Encoder/cache | [search.worker](../../shortcutmaster/search.py) and cached `load_model` | Process-wide single executor | Bundled model files; in-memory embeddings only. |
+| Theme | QApplication-owned Theme and module palette | App-wide preview and commit | Scheme/custom colors in metadata; cancel restores prior appearance. |
+| Reminder geometry | Store metadata / Reminder | Drag/resize completion | Revalidated/clamped for available screen geometry when presented. |
 
-## {{State transition}}
+## Automatic practice → Train → ordinary observation
 
-- **Before** — {{Required state and preconditions}}
-- **Action** — {{Command, event or external change}}
-- **After** — {{Result and affected observers}}
-- **Failure or cancellation** — {{Restore, retain or discard behavior}}
-- **Invariant** — {{Condition that must remain true and a test link}}
+Starting Train cancels the pending prompt, hides the reminder, stops capture, sets `observer.training`, and clears automatic interception reservations. Training prompts then use the same Trainer and Reminder, but their matching actions pass through to the foreground app.
 
-## Synchronization
+Ending Train clears the training flags, pending prompt and skip state, restores trainer configuration from practice settings, and hides the reminder. Automatic practice's running flag remains a separate state; the main timer returns to that mode if enabled. Training score never becomes usage count.
 
-{{Explain which thread or process owns writes, how other views refresh, how stale data is detected and when subscriptions end.}}
+See [Train](../features/TRAIN.md) and [event routing](../patterns/EVENT_HANDLING.md).
 
-See [async operations](../patterns/ASYNC_OPERATIONS.md) and [data access](../patterns/DATA_ACCESS.md).
+## Persistence and synchronization
+
+Shortcut and Application dataclasses are frozen. UI updates commonly use `dataclasses.replace`; editing a value in memory does not persist it. Store is authoritative across reloads and restarts.
+
+The observer has its own derived matcher/target sets. Catalog changes that affect matching must refresh them through `observer.configure`; merely repainting a row is insufficient. Priority and favorite changes update selection inputs in the main snapshot; they do not change the set of ordinary usage key patterns.
+
+SQLite's default connection thread ownership is retained. Worker callbacks cross to the UI through Bridge signals; search workers return indices and do not touch Store or widgets. Interception is the explicit lock-protected shared object. Observer flags and matcher replacement are shared directly; there is no general immutable snapshot protocol or lock around every flag.
+
+## Failure and cancellation
+
+Priority/favorite handlers restore their controls after a failed save, with signals blocked to prevent repeat writes. Editor validation keeps the draft available. Import transactions roll back on non-duplicate failure. Theme preview is transient until accepted, but settings/color persistence is not one encompassing transaction for all UI actions.
+
+Do not infer that `Trainer.cancel` clears interception: it only clears pending matching state. Calls that must release reservations explicitly call `interception.clear`. See [data access](../patterns/DATA_ACCESS.md) and [documented gaps](../KNOWN_ISSUES.md).

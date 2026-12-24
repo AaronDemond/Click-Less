@@ -1,24 +1,44 @@
 # Trust boundaries
 
-## Data and entry points
+This is an inventory of implemented boundaries, not a security certification. Keep live shortcut data, personal executable paths and keyboard activity out of documentation examples.
 
-Inventory the inputs this application actually accepts. Consider opened files, clipboard content, deep links, interprocess messages, plugins and network responses.
+## Inputs and assets
 
-| Input or asset | Origin | Receiving component | Validation or permission check | Failure behavior |
-| --- | --- | --- | --- | --- |
-| {{Data}} | {{Source}} | {{Source link and symbol}} | {{Control and evidence}} | {{Safe outcome}} |
-
-## Sensitive data
-
-| Category | Allowed storage | Access and lifetime | Logging and export rules |
+| Input / asset | Origin and receiver | Implemented handling | Limit |
 | --- | --- | --- | --- |
-| {{Category only}} | {{Storage mechanism}} | {{Reader and deletion policy}} | {{Redaction or omission}} |
+| Markdown import | User-selected file → [read_rows/preview](../../shortcutmaster/markdown_import.py) | Parse tables as data; extract text/code; do not render HTML or follow links; validate/deduplicate through Store | Unsupported content can become reference text; file-size/resource limits are not established here. |
+| Backup payload | Selected file → [parse_backup](../../shortcutmaster/backup.py) | Require recognized version structure and typed fields; reject malformed recognized backups without plain-table fallback | Validation is not authentication of the exporter or a guarantee of safe target-app actions. |
+| Backup executable paths | JSON → backup._path → app records/icon provider | Reject leading slash/backslash forms and non-.exe suffixes | Not a full absolute-path/existence/trust validator. |
+| App discovery | Windows registry, Start Menu links and file metadata → [windows.py](../../shortcutmaster/windows.py) | Filter executable candidates; read version resources without launching programs; bounded Start Menu subprocess | Local metadata may be stale; discovery is not executable approval. |
+| Foreground/keyboard input | Windows APIs → WindowsObserver | Ignore injected input; translate using foreground layout; match saved patterns; exclude own process from usage | Privilege and OS hook restrictions apply; matching observes, not confirms target action success. |
+| SQLite metadata | Local file → [Store](../../shortcutmaster/storage.py) | Parameterized SQL; field-specific validation and migrations | Metadata validation varies by setting; local file access is not separately encrypted by the app. |
+| Search model/tokenizer | Bundled assets → [Encoder](../../shortcutmaster/search.py) | Local ONNX CPU execution and tokenizer load | Runtime loader does not repeat build-script hash checks. |
+| Packaged assets | Local build inputs → [build.ps1](../../build.ps1) | Verify expected model/tokenizer hashes before packaging | Hash checking here is a build integrity check, not a signature or remote update system. |
 
-## Review a change
+## Data categories and lifetime
 
-- Identify which inputs, privileges, files and processes the change touches.
-- Link the code that authorizes access and validates data before use.
-- Describe how to test rejected input, denied permissions and cleanup with synthetic data.
-- Record unresolved risks and the owner of the next decision. Keep secrets and private user data out of examples.
+| Category | Storage / lifetime | Export and observation |
+| --- | --- | --- |
+| Shortcut actions, keys, categories and flags | SQLite until deletion | Included in selected backup apps. |
+| Application executable/alias paths | SQLite application records | Included in backups; can reveal directory and user names. |
+| Usage totals and daily dates | SQLite shortcut/usage tables | Totals exported; daily history omitted. |
+| Import filenames and membership | SQLite imports/imported_rows | Not copied as original history in backups; restore creates new batches. |
+| Theme/practice preferences and reminder geometry | SQLite metadata | Outside backup format. |
+| Sequence matching progress | Observer memory | Prefix nodes, not a general keystroke log. |
+| Query/action embeddings | Search worker memory | Local model computation; no network search call in this path. |
 
-See [data access](../patterns/DATA_ACCESS.md) and [error handling](../patterns/ERROR_HANDLING.md).
+Current source does not implement Insights mouse/focus/clipboard tracking or predicted recommendations. Reading the active process for keyboard scope is still part of foreground observation. Legacy tracking tables can be touched by migration cleanup; see [wording disagreement](../KNOWN_ISSUES.md).
+
+Train performs real keyboard actions in the target app; an action description does not authorize or validate what that target shortcut will do. Automatic practice consumes matching input under its reservation rules. Preserve this distinction when adding modes.
+
+## Network and subprocess boundaries
+
+Semantic search loads bundled files and compares locally. Dependency installation can require network access; that is separate from runtime search. Application discovery invokes a hidden noninteractive PowerShell process for Start Menu resolution. No general plugin, remote catalog synchronization or live remote search interface is established by these modules.
+
+## Reviewing a change
+
+Identify inputs, privileges, files and processes touched. Follow actual parser/Store validation rather than relying only on dialog checks. Use synthetic imports and disposable databases to review rejection, rollback and cleanup. Never silently weaken validation to accommodate malformed input.
+
+Error messages may contain exception details/paths, and semantic failures use Python logging. No project-wide redaction/log retention policy is implemented. Keep bug-report evidence sanitized and distinguish implementation observations from policies still requiring a decision.
+
+See [data access](../patterns/DATA_ACCESS.md), [error handling](../patterns/ERROR_HANDLING.md), and [testing conventions](../testing/CONVENTIONS.md).

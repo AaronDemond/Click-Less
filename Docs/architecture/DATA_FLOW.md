@@ -1,23 +1,48 @@
 # Data flow
 
-Repeat this section for workflows that cross module or process boundaries. Start with a common action such as saving a preference, if supported.
+## Save a shortcut
 
-## {{User action}}
+| Step | Sender → receiver | Payload and validation | Result |
+| --- | --- | --- | --- |
+| 1 | Editor → `MainWindow.save` | Selected app, mode-specific keys, action, category and sequence override | Capture stops; an immutable Shortcut is created or replaced. |
+| 2 | UI → `Shortcut.classified` | Long sequences and reference encodings | Reference entries receive the reserved category and disabled practice state. |
+| 3 | UI → `Store.save` → `save_many` | Shortcut value | A transaction encloses duplicate checks and writes. |
+| 4 | Store → `_write_shortcut` | Nonempty keys/action, valid priority, app-scoped canonical keys and exact trimmed action | Persist row and category; existing usage totals are not overwritten on edit. |
+| 5 | UI → `reload` | Read authoritative rows, including references | Replace snapshot, reconfigure observer matching and refresh/rebind the table. |
 
-**Trigger** — {{Entry point and preconditions}}
+Sources: [ui.py](../../shortcutmaster/ui.py), [storage.py](../../shortcutmaster/storage.py).
 
-| Step | Sender → receiver | Payload and validation | Observable result | Source |
-| --- | --- | --- | --- | --- |
-| 1 | {{Control → handler}} | {{Input}} | {{Immediate feedback}} | {{Link and symbol}} |
-| 2 | {{Handler → owner}} | {{Request}} | {{State transition}} | {{Link and symbol}} |
-| 3 | {{Owner → view}} | {{Result or error}} | {{Final UI state}} | {{Link and symbol}} |
+Validation or SQLite errors leave the editor open with a message. Cancel rejects the editor without saving its shortcut draft. Separately confirmed category/application additions have their own persistence calls; editor cancellation is not a transaction around all surrounding actions.
 
-### Alternate paths
+Evidence: [UiTests.test_duplicate_validation_preserves_data](../../tests/test_ui.py), `test_cancel_discards_edits`, and [StoreTests.test_exact_action_conflicts_on_add_edit_and_move](../../tests/test_core.py).
 
-- **Failure** — {{What was committed, what can be retried and where the error appears}}
-- **Cancellation** — {{Last safe cancellation point and resources released}}
-- **Concurrent changes** — {{How the app handles stale or out-of-order results}}
+## Import and undo
 
-**Evidence** — {{Integration test or reproducible manual check}}
+`MainWindow.import_markdown` reads UTF-8 text with optional BOM, attempts backup detection, and otherwise parses Markdown tables. The preview reads current shortcuts and categories for the selected destination. Changing destination rebuilds the preview.
 
-See [event handling](../patterns/EVENT_HANDLING.md) and [data access](../patterns/DATA_ACCESS.md).
+Acceptance passes candidate values to `Store.import_shortcuts`. Store rechecks conflicts under the transaction, records only accepted IDs in `imported_rows`, and records created categories in `imports`. Preview counts are not a guarantee of commit counts. UI reloads from Store after success.
+
+Undo selects a persisted batch, confirms removal, then deletes remaining member shortcuts and cleans up unused categories. Edits do not sever membership; undo removes edited imported rows too. Shared category cleanup can be transferred to a later import. See [Markdown import](../features/MARKDOWN_IMPORT.md) and [backup restore](../features/BACKUP_RESTORE.md).
+
+## Ordinary input → usage graph
+
+1. The Windows hook ignores injected events and processes physical keyboard state.
+2. `WindowsObserver.observe_usage` excludes blocked automatic-practice input, training and recording. Otherwise it calls `UsageMatcher.match`.
+3. The matcher compares app/System Wide scopes and returns shortcut IDs. It retains sequence-prefix positions, not a general typed-text history.
+4. `Bridge.usage` delivers IDs to `MainWindow.record_usage`, which calls `Store.increment`, replaces the cached Shortcut value and updates the visible count.
+5. An open `UsageDialog` subscribed to the same signal refreshes only for its own ID. The main-window connection is installed before dialog connections.
+6. Store increments total and local-calendar-day counts together. The graph reads consecutive days with zero-filled gaps.
+
+Sources: [windows.py](../../shortcutmaster/windows.py), [usage.py](../../shortcutmaster/usage.py), [ui.py](../../shortcutmaster/ui.py), [usage_dialog.py](../../shortcutmaster/usage_dialog.py). Evidence: [UsageGraphTests.test_another_shortcut_cannot_change_the_open_graph](../../tests/test_usage_graph.py).
+
+## Query → immediate results → delayed results
+
+`SearchWindow.search_actions` cancels the previous request, snapshots normalized query/actions/labels, and displays `rank` results synchronously. A nonempty query with labels starts a 140 ms debounce. After that, one shared executor runs `semantic_matches`; a 25 ms UI timer polls completion.
+
+The worker only returns indices. The owning window maps them into its own snapshot on the UI thread. New queries cancel old polling, set a cancellation Event and attempt future cancellation. Scope replacement and Finder hiding also cancel. Cancellation is cooperative, including checks between encoding batches; an already-running model call is not forcibly interrupted.
+
+Finder detaches/reinserts matching items in rank order and preserves a user-selected result when possible. The main table converts results to an ID set and filters its existing grouped order. A shared ranking implementation therefore does not imply identical presentation order.
+
+Sources: [finder.py](../../shortcutmaster/finder.py), [search.py](../../shortcutmaster/search.py), `MainWindow.filter_table` in [ui.py](../../shortcutmaster/ui.py). Evidence: [FinderTests.test_semantic_update_and_scope_change](../../tests/test_finder.py) and [UiTests.test_action_search_by_meaning](../../tests/test_ui.py).
+
+Model load failures retain keyword lookup. Worker exceptions are logged and leave immediate results visible. See [async lifecycle limitations](../patterns/ASYNC_OPERATIONS.md).

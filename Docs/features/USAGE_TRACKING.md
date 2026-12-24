@@ -1,0 +1,40 @@
+# Usage tracking and daily graph
+
+Times Used measures matching ordinary keyboard input while ShortcutMaster runs. It is separate from practice success and Train score. The chart button opens daily history for one saved shortcut.
+
+## Implementation map
+
+| Responsibility | Source and symbols | State |
+| --- | --- | --- |
+| Observe and exclude modes | [windows.py](../../shortcutmaster/windows.py): `observe_usage` | Observer flags and interception result |
+| Match saved keys | [usage.py](../../shortcutmaster/usage.py): `UsageMatcher` | Chord maps, sequence tries and current prefix nodes |
+| Persist and repaint | [ui.py](../../shortcutmaster/ui.py): `record_usage`; [storage.py](../../shortcutmaster/storage.py): `increment` | Total and daily counts in one transaction |
+| Display history | [usage_dialog.py](../../shortcutmaster/usage_dialog.py): `UsageDialog`, `DailyChart` | Per-dialog shortcut ID and selected range |
+
+## Matching boundaries
+
+Disabled or muted practice rows still participate in ordinary usage matching; Reference entries do not. App executable/aliases and System Wide are separate scopes and both can match one event. Returned IDs are a set, preventing duplicate increments for the same row within one matching call.
+
+The matcher rejects missing foreground/executable and ShortcutMaster's own process. Sequence progress resets on executable/PID change. Prefix nodes support overlapping saved sequences without keeping a general text log. Blocked practice input, training and recording reset matching state. Global Finder and performed-search capture also reset ordinary matching in their hook paths.
+
+The hook ignores injected keystrokes. OS hook behavior, keyboard layouts and protected/elevated applications remain platform constraints.
+
+## Persistence and graph behavior
+
+`Store.increment` updates the total only if the row still exists, then upserts one count for the local calendar date. `usage_history` returns consecutive dates through today, filling inactive days with zero. Seven- and thirty-day ranges have fixed lengths; All time starts at the earliest stored day, or today for a never-used row.
+
+The dialog reads its parent's Store. It listens for usage IDs and refreshes only when visible and matching its own ID. The chart offers hover details, integer count ticks, date labels and a zero-use message. It does not infer dates from a lifetime total.
+
+Deleting a shortcut cascades its daily history. Editing preserves counts. Undoing an import deletes remaining imported IDs and their history.
+
+## Migration and backup limitations
+
+Two metadata markers distinguish legacy practice-inflated counts from later daily-history initialization. The daily-history migration resets totals and daily history together and also clears certain legacy aggregate tables/archive counts when present. The root handoff's description of legacy tables as inert therefore needs a migration exception; see [gaps and disagreements](../KNOWN_ISSUES.md).
+
+[Backup restore](BACKUP_RESTORE.md) preserves total uses only. A restored shortcut can have a positive total with an empty daily graph. Do not synthesize missing daily history or describe the backup as a complete analytics archive.
+
+## Evidence and repeatable check
+
+[UsageGraphTests](../../tests/test_usage_graph.py) asserts migration/restart accumulation, chronological dates, all empty ranges, leap-day/idle gaps and isolation between two open-graph event sources. [TrainerTests.test_usage_sequences_stay_in_one_app_and_support_aliases](../../tests/test_core.py) asserts sequence scope changes and aliases. [UiTests.test_usage_is_saved_and_refreshed](../../tests/test_ui.py) covers mode exclusions and disabled-row counts.
+
+A repeatable isolated check can increment two saved rows on explicit synthetic dates, open one graph, and emit usage for both IDs. Confirm only the matching graph changes and totals survive reopening. Native observation requires a separately approved Windows check; the direct signal test does not install a keyboard hook.

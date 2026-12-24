@@ -1,21 +1,40 @@
 # Background and asynchronous work
 
-## {{Operation}}
+## Offline search
 
-- **Reference** — {{Entry point, worker and completion handler}}
-- **Owner** — {{Lifetime and component responsible for cleanup}}
-- **Execution** — {{Where work runs and how results reach the UI thread}}
-- **Progress** — {{Busy state, feedback and which controls remain available}}
-- **Repeated requests** — {{Queue, replace, ignore or combine and why}}
-- **Exit** — {{Cancellation, timeouts, window closure and shutdown behavior}}
-- **Avoid** — {{Blocking call or stale update and the supported approach}}
+**Reference:** [SearchWindow](../../shortcutmaster/finder.py) and [search.worker](../../shortcutmaster/search.py). Each window owns its debounce/poll timers and future; the module owns one ThreadPoolExecutor and cached encoder. MainWindow and ShortcutFinder are separate consumers.
+
+Immediate keyword ranking runs synchronously. After 140 ms, semantic work is submitted; a 25 ms timer reads a completed future and updates UI. No worker manipulates widgets or Store. Startup queues `load_model` through the same worker.
+
+Replacing a request stops old timers, sets its cancellation Event, calls `future.cancel` and drops the pending reference. Encoder checks the Event between batches of 16 missing action embeddings. Cancellation does not interrupt an already-running ONNX call. Shared worker serialization means one window's current computation can delay another window's request.
+
+Model load catches errors, logs and returns None; that result is cached. Search completion catches exceptions and preserves keyword results. There is no automatic model retry UI documented by this implementation.
+
+**Shutdown boundary:** Finder's hide event cancels search and focus retries. MainWindow's close handler does not explicitly cancel inherited search timers/future, and the global executor has no explicit shutdown call there. This is a code-observed lifecycle gap, not a reproduced hang.
+
+## Application discovery
+
+**Reference:** `MainWindow.discover_apps/on_discovered` in [ui.py](../../shortcutmaster/ui.py), [discover_applications](../../shortcutmaster/windows.py).
+
+A daemon thread scans immediately and every 90 seconds, with a `discovering` guard against overlap. Results cross `Bridge.apps_found`; Store reconciliation and UI updates happen in the receiver. The nested PowerShell Start Menu scan has a 25-second timeout.
+
+Closing stops the scheduling timer and sets `_closing`. The worker checks that flag before emission; receiver checks it again. The thread is not explicitly joined. Caught discovery failures yield partial/empty results rather than a user-facing retry workflow.
+
+## Keyboard observer
+
+**Reference:** `WindowsObserver.start/_listen/stop` in [windows.py](../../shortcutmaster/windows.py).
+
+The daemon thread owns the Windows hook and message loop. UI callbacks use Bridge signals. `stop` sets a stopping Event, waits up to one second for readiness, posts WM_QUIT when a thread ID exists and joins with a two-second timeout. The loop's finally block unregisters the hotkey and unhooks the listener. A bounded join is not proof that every shutdown completes within that bound.
 
 ## Verification
 
-| Scenario | Expected outcome | Test or manual check |
-| --- | --- | --- |
-| Older request finishes last | {{Visible result and owner state}} | {{Evidence}} |
-| Window closes during work | {{Cleanup and late callback behavior}} | {{Evidence}} |
-| Worker fails | {{Recovery and feedback}} | {{Evidence}} |
+| Scenario | Existing evidence / remaining check |
+| --- | --- |
+| New scope replaces pending search | [FinderTests.test_semantic_update_and_scope_change](../../tests/test_finder.py) asserts cancellation and new scope. |
+| Main-table query cleared during work | [UiTests.test_action_search_by_meaning](../../tests/test_ui.py) checks cancellation. |
+| Pre-cancelled semantic request | [SearchTests.test_cancelled](../../tests/test_search.py). |
+| Model unavailable | Failure handling is present; keyword ranking has tests, but it does not by itself assert every loader-failure path. |
+| Main window closes during work | No dedicated assertion identified; retain as [coverage gap](../KNOWN_ISSUES.md). |
+| Native hook cleanup/discovery timeout | Source inspection establishes mechanisms; controlled Windows validation remains distinct. |
 
-See [error handling](ERROR_HANDLING.md).
+For new async consumers, identify the owner, request replacement, UI delivery and exit behavior explicitly. Do not copy a lifetime guarantee from a different window.
