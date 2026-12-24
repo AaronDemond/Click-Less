@@ -662,6 +662,15 @@ class Store:
             return {}
         return colors if isinstance(colors, dict) else {}
 
+    def get_large_mode(self):
+        row = self.db.execute("SELECT value FROM metadata WHERE key='large_mode'").fetchone()
+        return bool(row and row[0] == "1")
+
+    def save_large_mode(self, enabled):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO metadata VALUES('large_mode',?)",
+                            ("1" if enabled else "0",))
+
     def get_color_scheme(self):
         row = self.db.execute("SELECT value FROM metadata WHERE key='color_scheme'").fetchone()
         return row[0] if row else None

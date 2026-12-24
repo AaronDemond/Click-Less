@@ -30,11 +30,11 @@ from .usage_dialog import UsageDialog
 from .markdown_import import TYPES, mode_for, preview, read_rows, resolve_destination
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
-from .widgets import STYLE_TEMPLATE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate, AppDelegate
+from .widgets import STYLE_TEMPLATE, LARGE_STYLE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate, AppDelegate
 
 
 # Logical columns whose header click reorders shortcut rows. Action columns stay put.
-CATALOG_ROW_HEIGHT = 54
+
 SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
 HEADER_TITLES = {1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite"}
 
@@ -44,7 +44,7 @@ class CatalogHeader(QHeaderView):
 
     def __init__(self):
         super().__init__(Qt.Horizontal)
-        self.setFixedHeight(54)
+        self.large = False
         self.check=QCheckBox(self.viewport())
         self.check.setAccessibleName("Toggle all visible practice shortcuts")
         self.check.setToolTip(self.check.accessibleName())
@@ -62,7 +62,7 @@ class CatalogHeader(QHeaderView):
         painter.drawLine(rect.bottomLeft(),rect.bottomRight())
         font=QFont(self.font())
         font.setWeight(QFont.Bold)
-        font.setPixelSize(18 if self.width()>=1080 else 16)
+        font.setPixelSize((18 if self.width() >= 1080 else 16) if self.large else 14)
         painter.setFont(font)
         painter.setPen(color("text"))
         text=self.parent().headerItem().text(logicalIndex)
@@ -304,6 +304,7 @@ class MainWindow(finder.SearchWindow):
         if not hasattr(app, "shortcut_theme"):
             app.shortcut_theme = Theme(app, STYLE_TEMPLATE)
         self.theme = app.shortcut_theme
+        self.configure_density(self.store.get_large_mode())
         custom = custom_colors(self.store.get_colors())
         saved=self.store.get_color_scheme()
         self.theme.apply(selected_scheme(saved, custom) if saved or custom else "light", custom)
@@ -364,6 +365,7 @@ class MainWindow(finder.SearchWindow):
         self.reminder.skip_button.clicked.connect(self.skip_training)
         self._closing=False
         self.build_ui()
+        self.size_controls()
         self.refresh_apps()
         self.refresh_table()
         self.setup_tray()
@@ -422,7 +424,7 @@ class MainWindow(finder.SearchWindow):
         self.sidebar.setObjectName("sidebar")
         root.addWidget(self.sidebar)
         side=QVBoxLayout(self.sidebar)
-        side.setContentsMargins(0,14,0,0)
+        self.side_layout = side
         side.setSpacing(0)
         self.app_search=QLineEdit()
         self.app_search.setPlaceholderText("Find an app")
@@ -430,9 +432,10 @@ class MainWindow(finder.SearchWindow):
         self.app_search.setClearButtonEnabled(True)
         self.app_search_action=self.app_search.addAction(icon("search"),QLineEdit.LeadingPosition)
         inset=QVBoxLayout()
-        inset.setContentsMargins(14,0,14,8)
+        self.search_inset = inset
         inset.addWidget(self.app_search)
-        inset.addSpacing(12)
+        inset.addSpacing(8)
+        self.search_gap = inset.itemAt(inset.count()-1).spacerItem()
         inset.addWidget(line())
         side.addLayout(inset)
         self.app_menu=QPushButton("Applications")
@@ -468,7 +471,6 @@ class MainWindow(finder.SearchWindow):
         self.export_button.clicked.connect(self.export_backup)
         for col,(button,name) in enumerate(((self.import_button,"import"),(self.export_button,"export"))):
             set_icon(button,name)
-            button.setIconSize(QSize(24,24))
             self.transfer.addWidget(button,1,col)
         side.addLayout(self.transfer)
 
@@ -479,8 +481,8 @@ class MainWindow(finder.SearchWindow):
         center.setContentsMargins(0,0,0,0)
         center.setSpacing(0)
         self.content=QVBoxLayout()
-        self.content.setContentsMargins(18,8,16,0)
-        self.content.setSpacing(18)
+        self.content.setContentsMargins(12,6,12,0)
+        self.content.setSpacing(10)
         center.addLayout(self.content,1)
         title=QHBoxLayout()
         self.app_picture=QLabel()
@@ -497,7 +499,6 @@ class MainWindow(finder.SearchWindow):
         self.add_button=QPushButton("Add shortcut")
         self.add_button.setObjectName("addShortcut")
         set_icon(self.add_button,"plus")
-        self.add_button.setIconSize(QSize(24,24))
         self.add_button.clicked.connect(self.add_shortcut)
         title.addWidget(self.add_button)
         self.content.addLayout(title)
@@ -531,7 +532,7 @@ class MainWindow(finder.SearchWindow):
         self.search_sequence=()
         self.search_container=QWidget()
         self.search_layout=QVBoxLayout(self.search_container)
-        self.search_layout.setContentsMargins(0,0,0,10)
+        self.search_layout.setContentsMargins(0,0,0,5)
         self.search_layout.addWidget(self.table_search)
         self.filters.addWidget(self.search_container,0,4)
         self.filters.setColumnStretch(3,1)
@@ -590,8 +591,8 @@ class MainWindow(finder.SearchWindow):
         self.bulk_bar=QFrame()
         self.bulk_bar.setObjectName("catalogFooter")
         self.footer=QGridLayout(self.bulk_bar)
-        self.footer.setContentsMargins(18,12,14,12)
-        self.footer.setSpacing(12)
+        self.footer.setContentsMargins(12,8,12,8)
+        self.footer.setSpacing(8)
         self.selection_count=QLabel()
         self.selection_count.setObjectName("selectionCount")
         self.clear_button=QPushButton("Clear selection")
@@ -605,8 +606,6 @@ class MainWindow(finder.SearchWindow):
         self.begin_button.clicked.connect(lambda:self.set_practice_running(not self.practice_running))
         set_icon(self.train_button,"play","on_primary")
         set_icon(self.begin_button,"monitor","white")
-        for button in (self.train_button,self.begin_button):
-            button.setIconSize(QSize(25,25))
         for button,keys in ((self.add_button,"Ctrl+A"),(self.import_button,"Ctrl+I"),
                             (self.export_button,"Ctrl+E"),(self.train_button,"Ctrl+T")):
             button.setToolTip(f"{button.text()} ({keys})")
@@ -626,7 +625,6 @@ class MainWindow(finder.SearchWindow):
 
         self.editor=QDialog(self)
         self.editor.setMinimumWidth(400)
-        self.editor.resize(440,min(680,self.screen().availableGeometry().height()-80))
         self.editor.finished.connect(self.editor_closed)
         editor_layout=QVBoxLayout(self.editor)
         editor_layout.setContentsMargins(0,0,0,0)
@@ -635,29 +633,35 @@ class MainWindow(finder.SearchWindow):
         self.editor_scroll.setWidgetResizable(True)
         self.editor_scroll.setWidget(panel)
         editor_layout.addWidget(self.editor_scroll)
-        right=QVBoxLayout(panel); right.setContentsMargins(24,24,18,20); right.setSpacing(0)
+        right=QVBoxLayout(panel); right.setSpacing(0)
+        self.editor_layout = right
+        self.editor_gaps = []
+
+        def editor_gap(compact, large):
+            right.addSpacing(compact)
+            self.editor_gaps.append((right.itemAt(right.count()-1).spacerItem(), compact, large))
+
         self.editor_heading=QLabel("Edit Shortcut"); self.editor_heading.setObjectName("heading"); right.addWidget(self.editor_heading)
         right.addSpacing(18); right.addWidget(line()); right.addSpacing(13)
-        right.addWidget(QLabel("Application")); right.addSpacing(7)
+        right.addWidget(QLabel("Application")); editor_gap(4, 7)
         app_row=QHBoxLayout(); app_row.setSpacing(8)
         self.app_combo=QComboBox()
-        self.app_combo.setIconSize(QSize(24,24))
         self.app_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.app_combo.setToolTip("Type the start of an application name to select it (Ctrl+F)")
         self.app_combo.setContextMenuPolicy(Qt.CustomContextMenu)
         self.app_combo.customContextMenuRequested.connect(self.app_context_menu)
         app_row.addWidget(self.app_combo,1)
         browse=QPushButton("Browse…")
-        browse.setStyleSheet("QPushButton { min-height:27px; padding:9px 12px; }")
+        self.browse_button = browse
         browse.setToolTip("Choose an unlisted application by its .exe file (Ctrl+O)")
         browse.clicked.connect(self.browse_app)
         app_row.addWidget(browse)
-        right.addLayout(app_row); right.addSpacing(24)
-        right.addWidget(QLabel("Shortcut type")); right.addSpacing(7)
+        right.addLayout(app_row); editor_gap(14, 24)
+        right.addWidget(QLabel("Shortcut type")); editor_gap(4, 7)
         self.shortcut_mode=QComboBox(); self.shortcut_mode.addItems(TYPES)
         self.shortcut_mode.installEventFilter(self)
         right.addWidget(self.shortcut_mode); right.addSpacing(8)
-        self.capture=KeyCaps(capture=True); self.capture.setFixedHeight(57)
+        self.capture=KeyCaps(capture=True)
         self.capture.installEventFilter(self)
         self.capture.clicked.connect(self.start_capture); right.addWidget(self.capture)
         self.sequence_input=QLineEdit(); self.sequence_input.setPlaceholderText("Type sequence, e.g. yT")
@@ -670,10 +674,10 @@ class MainWindow(finder.SearchWindow):
         self.sequence_input.textChanged.connect(self.sequence_changed)
         self.sequence_override.toggled.connect(self.update_sequence_category)
         self.shortcut_mode.currentIndexChanged.connect(self.change_shortcut_mode)
-        right.addSpacing(27); right.addWidget(QLabel("Action")); right.addSpacing(7)
+        editor_gap(16, 27); right.addWidget(QLabel("Action")); editor_gap(4, 7)
         self.action=QLineEdit(); self.action.setPlaceholderText("What does this shortcut do?"); self.action.setMaxLength(120)
         right.addWidget(self.action)
-        right.addSpacing(24); right.addWidget(QLabel("Category")); right.addSpacing(7)
+        editor_gap(14, 24); right.addWidget(QLabel("Category")); editor_gap(4, 7)
         self.practice_category=""
         self.category=QComboBox(); self.category.setEditable(True)
         self.category.setToolTip("Categories belong to the selected application. Type a new one or use +; Save keeps it for this application only.")
@@ -683,20 +687,20 @@ class MainWindow(finder.SearchWindow):
         category_row=QHBoxLayout(); category_row.setSpacing(8)
         category_row.addWidget(self.category,1)
         self.add_category_button=QPushButton("＋")
-        self.add_category_button.setFixedSize(48,48)
+        self.add_category_button.setStyleSheet("padding:0;")
         self.add_category_button.setToolTip("Add a category for the selected application")
         self.add_category_button.setAccessibleName("Add category")
         self.add_category_button.clicked.connect(self.add_category)
         category_row.addWidget(self.add_category_button)
         right.addLayout(category_row)
-        right.addSpacing(34)
+        editor_gap(20, 34)
         buttons=QHBoxLayout(); buttons.setSpacing(16)
-        self.save_button=QPushButton("Save"); self.save_button.setObjectName("editorSave"); self.save_button.setFixedHeight(51)
+        self.save_button=QPushButton("Save"); self.save_button.setObjectName("editorSave")
         self.save_button.clicked.connect(self.save)
         self.save_button.setShortcut(QKeySequence("Alt+S"))
         self.save_button.setToolTip("Save (Alt+S)")
         self.save_button.installEventFilter(self)
-        self.cancel_button=QPushButton("Cancel"); self.cancel_button.setObjectName("editorCancel"); self.cancel_button.setFixedHeight(51)
+        self.cancel_button=QPushButton("Cancel"); self.cancel_button.setObjectName("editorCancel")
         self.cancel_button.clicked.connect(self.editor.reject)
         self.cancel_button.setShortcut(QKeySequence("Alt+C"))
         self.cancel_button.setToolTip("Cancel (Alt+C)")
@@ -719,33 +723,103 @@ class MainWindow(finder.SearchWindow):
         saved=self.store.shortcuts(include_references=True)
         self.finder.present(foreground,self.apps,saved,previous)
 
+    def configure_density(self, large):
+        self.theme.large_mode = large
+        self.theme.template = STYLE_TEMPLATE + (LARGE_STYLE if large else "")
+        self.row_height = 54 if large else 36
+        self.group_height = 45 if large else 36
+
+    def size_controls(self):
+        large = self.theme.large_mode
+        self.table.header().large = large
+        self.table.header().setFixedHeight(self.row_height)
+        self.side_layout.setContentsMargins(0, 14 if large else 9, 0, 0)
+        self.search_inset.setContentsMargins(*((14, 0, 14, 8) if large else (10, 0, 10, 4)))
+        self.search_gap.changeSize(0, 12 if large else 8)
+        self.search_inset.invalidate()
+        for button in (self.import_button, self.export_button, self.add_button, self.app_combo):
+            button.setIconSize(QSize(24, 24) if large else QSize(18, 18))
+        for button in (self.train_button, self.begin_button):
+            button.setIconSize(QSize(25, 25) if large else QSize(19, 19))
+        self.editor.resize(440 if large else 410,
+                           min(680 if large else 560, self.screen().availableGeometry().height()-80))
+        self.editor_layout.setContentsMargins(*((24, 24, 18, 20) if large else (16, 16, 14, 14)))
+        for gap, small, big in self.editor_gaps:
+            gap.changeSize(0, big if large else small)
+        self.editor_layout.invalidate()
+        self.browse_button.setStyleSheet("min-height:27px; padding:9px 12px;" if large
+                                        else "min-height:21px; padding:5px 12px;")
+        self.capture.setFixedHeight(57 if large else 44)
+        self.add_category_button.setFixedSize(QSize(48, 48) if large else QSize(33, 33))
+        for button in (self.save_button, self.cancel_button):
+            button.setFixedHeight(51 if large else 36)
+        self.reminder.caps.setMinimumHeight(38 if large else 30)
+        self.finder.apply_density()
+
+    def preview_density(self, large, custom):
+        if large == self.theme.large_mode:
+            return
+        top = self.table.itemAt(0, 0)
+        self.configure_density(large)
+        self.theme.apply(self.theme.scheme, custom)
+        self.size_controls()
+        self.layout_mode = None
+        self.layout_catalog()
+        # Keep the model intact so previewing never restarts a search or drops selection.
+        for app_id, (group, _) in self.table_groups.items():
+            self.set_group_header(app_id, group)
+        for row in self.rows.values():
+            self.size_row(row)
+        delegate = self.table.itemDelegate()
+        for sid in self.mounted:
+            for column in ShortcutDelegate.columns:
+                widget = self.table.itemWidget(self.rows[sid], column)
+                if widget is not None:
+                    delegate.size_editor(widget)
+        self.table.doItemsLayout()
+        if top is not None:
+            self.table.scrollToItem(top, QAbstractItemView.PositionAtTop)
+        self.sync_row_controls()
+        self.app_list.doItemsLayout()
+
     def resizeEvent(self,event):
         super().resizeEvent(event)
-        if not hasattr(self,"table"):
-            return
-        narrow=self.width()<820
-        stacked=self.width()<1120
-        self.sidebar.setFixedWidth(136 if narrow else max(190,round(self.width()*.213)))
-        self.content.setContentsMargins(6 if narrow else 18,8,6 if narrow else 16,0)
-        self.content.setSpacing(6 if narrow else 20)
-        self.app_picture.setFixedSize(32 if narrow else 60,32 if narrow else 60)
+        if hasattr(self, "table"):
+            self.layout_catalog()
+
+    def layout_catalog(self):
+        large = self.theme.large_mode
+        narrow = self.width() < (820 if large else 710)
+        stacked = self.width() < (1120 if large else 920)
+        if large:
+            sidebar = max(190, round(self.width()*.213))
+            self.content.setContentsMargins(6 if narrow else 18, 8, 6 if narrow else 16, 0)
+            picture = 32 if narrow else 60
+        else:
+            sidebar = min(280, max(185, round(self.width()*.16)))
+            self.content.setContentsMargins(6 if narrow else 12, 6, 6 if narrow else 12, 0)
+            picture = 26 if narrow else 38
+        self.sidebar.setFixedWidth(136 if narrow else sidebar)
+        self.content.setSpacing(6 if narrow else (20 if large else 10))
+        self.app_picture.setFixedSize(picture, picture)
         self.app_picture.setScaledContents(True)
         self.table_search.setMinimumWidth(0 if stacked else round(self.width()*.33))
-        vertical_transfer=self.sidebar.width()<245
+        vertical_transfer=self.sidebar.width() < (245 if large else 205)
         if getattr(self,"layout_mode",None)!=(narrow,stacked,vertical_transfer):
             self.layout_mode=narrow,stacked,vertical_transfer
             self.transfer.addWidget(self.export_button,2 if vertical_transfer else 1,0 if vertical_transfer else 1)
             self.filters.addWidget(self.search_container,1 if stacked else 0,0 if stacked else 4,1,5 if stacked else 1)
-            self.search_layout.setContentsMargins(0,4 if stacked else 0,0,8 if stacked else 10)
+            self.search_layout.setContentsMargins(0,4 if stacked else 0,0,(8 if stacked else 10) if large else (4 if stacked else 5))
             for button in (self.help_button,self.settings_button):
-                size=22 if narrow else 28
+                size=(22 if narrow else 28) if large else (18 if narrow else 21)
                 button.setIconSize(QSize(size,size))
                 button.setFixedSize(size+12,size+12)
             for column in range(3):
                 self.filters.setColumnStretch(column,int(stacked))
             self.filters.setColumnStretch(3,0 if stacked else 1)
-            self.footer.setContentsMargins(4 if narrow else 18,8 if narrow else 15,4 if narrow else 14,8 if narrow else 15)
-            self.footer.setSpacing(4 if narrow else 12)
+            margins = (18, 15, 14, 15) if large else (12, 8, 12, 8)
+            self.footer.setContentsMargins(*((4, 8, 4, 8) if narrow else margins))
+            self.footer.setSpacing(4 if narrow else (12 if large else 8))
             self.footer.addWidget(self.train_button,int(stacked),0 if stacked else 3)
             self.footer.addWidget(self.begin_button,int(stacked),1 if stacked else 4)
             self.footer.setColumnStretch(2,0 if stacked else 1)
@@ -879,23 +953,32 @@ class MainWindow(finder.SearchWindow):
         self.refresh_header_labels()
         self.table.setColumnHidden(3,width<870)
         self.table.setColumnHidden(4,width<750)
-        button=min(50,max(38,width//24))
-        wide=width>=1080
-        fixed=[60 if wide else 48,max(165,round(width*.22)),0,round(width*.12) if width>=870 else 0,
-               (132 if wide else 116 if width>=960 else 72) if width>=750 else 0,
-               98 if wide else 86,98 if wide else 88,button,button,button]
+        wide = width >= 1080
+        if self.theme.large_mode:
+            button = min(50, max(38, width//24))
+            check, priority, favorite = (60, 98, 98) if wide else (48, 86, 88)
+            keys, category = max(165, round(width*.22)), round(width*.12)
+            usage = 132 if wide else 116 if width >= 960 else 72
+        else:
+            button = min(38, max(30, width//28))
+            check, priority, favorite = (44, 82, 84) if wide else (36, 76, 80)
+            keys, category = max(140, round(width*.24)), round(width*.17)
+            usage = 110 if width >= 960 else 68
+        fixed = [check, keys, 0, category if width >= 870 else 0, usage if width >= 750 else 0,
+                 priority, favorite, button, button, button]
         fixed[2]=max(145,width-sum(fixed))
         for col,size in enumerate(fixed):
             self.table.setColumnWidth(col,size)
         self.table.header().position_check()
-        self.empty.setGeometry(8,54,max(1,width-16),60)
+        self.empty.setGeometry(8,self.table.header().height(),max(1,width-16),60)
         self.fit_catalog()
 
     def fit_catalog(self):
         if self.grouped:
             self.table.setMaximumHeight(16777215)
             return
-        height=self.table.header().height()+2+max(60,self.match_count*CATALOG_ROW_HEIGHT)
+        content_height = self.match_count * self.row_height if self.match_count else self.empty.height()
+        height = self.table.header().height() + 2 + content_height
         if self.table.header().length()>self.table.width()-2:
             height+=self.table.horizontalScrollBar().sizeHint().height()
         self.table.setMaximumHeight(height)
@@ -1147,7 +1230,7 @@ class MainWindow(finder.SearchWindow):
             if row is None or table.itemAbove(row) is None:
                 break
             row=table.itemAbove(row)
-        bottom=table.viewport().height()+2*CATALOG_ROW_HEIGHT
+        bottom=table.viewport().height()+2*self.row_height
         while row is not None and table.visualItemRect(row).top()<bottom:
             if row.parent() is not None:
                 visible.append(row.data(0,Qt.UserRole))
@@ -1160,6 +1243,11 @@ class MainWindow(finder.SearchWindow):
                 for column in ShortcutDelegate.columns:
                     table.openPersistentEditor(self.rows[sid],column)
         self.mounted=set(visible)
+
+    def size_row(self, row):
+        hint = QSize(1, self.row_height)
+        for column in range(self.table.columnCount()):
+            row.setSizeHint(column, hint)
 
     def refresh_table(self,previous=None):
         if self._group_press or self._pending_group_order:
@@ -1202,8 +1290,7 @@ class MainWindow(finder.SearchWindow):
                     continue
                 row=QTreeWidgetItem()
                 row.setData(0,Qt.UserRole,s.id)
-                for column in range(self.table.columnCount()):
-                    row.setSizeHint(column,QSize(1,CATALOG_ROW_HEIGHT))
+                self.size_row(row)
                 row.setText(2,f"{s.action}  · muted" if s.muted else s.action)
                 row.setToolTip(2,f"{s.action}\n{s.category}")
                 row.setText(4,f"{s.uses:,}")
@@ -1434,7 +1521,7 @@ class MainWindow(finder.SearchWindow):
         drag_id=self._drag_app_id or self._group_dragging
         ordered=[app_id for app_id in landing if app_id in heights and app_id!=drag_id]
         y=blocks[0][2]
-        gap_h=heights.get(drag_id, 45)
+        gap_h=heights.get(drag_id, self.group_height)
         gap_at=len(ordered)
         if drag_id in landing:
             follower=landing[landing.index(drag_id)+1:landing.index(drag_id)+2]
@@ -1595,10 +1682,14 @@ class MainWindow(finder.SearchWindow):
         group=QTreeWidgetItem()
         self.table.insertTopLevelItem(position,group)
         group.setFirstColumnSpanned(True); group.setFlags(Qt.ItemIsEnabled)
-        group.setSizeHint(0,QSize(100,45))
+        self.set_group_header(app_id, group)
+
+    def set_group_header(self, app_id, group):
+        large = self.theme.large_mode
+        group.setSizeHint(0,QSize(100,self.group_height))
         header=QFrame(); header.setObjectName("groupHeader")
         layout=QHBoxLayout(header); layout.setContentsMargins(12,0,10,0); layout.setSpacing(0)
-        arrow=icon_button("right" if app_id in self.collapsed else "down","Collapse or expand application",size=22)
+        arrow=icon_button("right" if app_id in self.collapsed else "down","Collapse or expand application",size=22 if large else 18)
         arrow.clicked.connect(lambda checked=False,a=app_id:self.toggle_group(a)); layout.addWidget(arrow)
         self.table_groups[app_id]=(group,arrow)
         header.group_app_id=app_id
@@ -1607,22 +1698,29 @@ class MainWindow(finder.SearchWindow):
         header.installEventFilter(self)
         layout.addSpacing(8)
         picture = QLabel()
+        size = 34 if large else 24
         if app_id == SYSTEM:
-            set_icon(picture, "monitor", "accent", 34)
+            set_icon(picture, "monitor", "accent", size)
         else:
-            picture.setPixmap(self.app_icon(app_id).pixmap(34,34))
-        picture.setFixedWidth(34)
+            picture.setPixmap(self.app_icon(app_id).pixmap(size,size))
+        picture.setFixedWidth(size)
         picture.setAttribute(Qt.WA_TransparentForMouseEvents,True)
         layout.addWidget(picture)
-        layout.addSpacing(15)
+        layout.addSpacing(15 if large else 9)
         name = QLabel()
         name.setTextFormat(Qt.PlainText)
-        name.setStyleSheet("font-size:17px;font-weight:600;")
+        font_size = 17 if large else 14
+        name.setStyleSheet(f"font-size:{font_size}px;font-weight:600;")
         counter = QLabel()
         counter.setObjectName("mutedText")
-        counter.setStyleSheet("font-size:17px;")
+        counter.setStyleSheet(f"font-size:{font_size}px;")
         name.setAttribute(Qt.WA_TransparentForMouseEvents,True)
         counter.setAttribute(Qt.WA_TransparentForMouseEvents,True)
+        if app_id in self.group_names:
+            old_name, old_counter = self.group_names[app_id]
+            name.setText(old_name.text())
+            counter.setText(old_counter.text())
+            set_icon(arrow, "down" if group.isExpanded() else "right", size=22 if large else 18)
         self.group_names[app_id] = name, counter
         layout.addWidget(name)
         layout.addWidget(counter)
@@ -2447,6 +2545,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
 
     def practice_dialog(self):
         dialog=QDialog(self); dialog.setWindowTitle("Settings"); dialog.setMinimumWidth(560)
+        dialog.setObjectName("settingsDialog")
         screen=(self.screen() or QApplication.primaryScreen()).availableGeometry()
         dialog.resize(min(650,screen.width()-40),min(650,screen.height()-40))
         layout=QVBoxLayout(dialog)
@@ -2465,34 +2564,63 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         scheme.setCurrentIndex(scheme.findData(original))
         scheme.currentIndexChanged.connect(lambda: self.theme.apply(scheme.currentData(), custom))
         appearance.addWidget(label)
-        appearance.addWidget(scheme, 1)
+        appearance.addWidget(scheme)
         layout.addLayout(appearance)
+        original_size = self.theme.large_mode
+        large = QCheckBox("Large mode")
+        large.setObjectName("largeMode")
+        large.setChecked(original_size)
+
+        def preview_size(enabled):
+            self.preview_density(enabled, custom)
+            dialog.adjustSize()
+
+        large.toggled.connect(preview_size)
+        appearance.addSpacing(18)
+        appearance.addWidget(large)
+        appearance.addStretch()
+        layout.addSpacing(8)
         layout.addWidget(line())
         heading=QLabel("Automatic practice"); heading.setObjectName("heading"); layout.addWidget(heading)
-        layout.addWidget(QLabel("Chance per interval (0 = never, 1 = always)"))
         chance=QDoubleSpinBox(); chance.setRange(0,1); chance.setDecimals(2); chance.setSingleStep(.05)
-        chance.setValue(self.practice_settings["chance"]); layout.addWidget(chance)
-        layout.addWidget(QLabel("Interval (minutes)"))
+        chance.setValue(self.practice_settings["chance"])
         interval=QDoubleSpinBox(); interval.setRange(.1,1440); interval.setDecimals(1); interval.setSingleStep(1)
-        interval.setValue(self.practice_settings["interval"]); layout.addWidget(interval)
-        layout.addWidget(QLabel("Time to respond (seconds)"))
+        interval.setValue(self.practice_settings["interval"])
         seconds=QDoubleSpinBox(); seconds.setDecimals(0); seconds.setRange(1,3600)
-        seconds.setValue(self.practice_settings["seconds"]); layout.addWidget(seconds)
-        layout.addWidget(QLabel("Shortcut display"))
+        seconds.setValue(self.practice_settings["seconds"])
         visibility=QComboBox()
         for label,value in (("Show shortcut","show"),("Hide shortcut","hide"),("Reveal button","reveal")):
             visibility.addItem(label,value)
-        visibility.setCurrentIndex(max(0,visibility.findData(self.practice_settings["visibility"]))); layout.addWidget(visibility)
+        visibility.setCurrentIndex(max(0,visibility.findData(self.practice_settings["visibility"])))
+        fields = QGridLayout()
+        fields.setHorizontalSpacing(12)
+        fields.setColumnStretch(0, 1)
+        fields.setColumnStretch(1, 1)
+        for index, (text, field) in enumerate((
+            ("Chance per interval (0 = never, 1 = always)", chance),
+            ("Interval (minutes)", interval),
+            ("Time to respond (seconds)", seconds),
+            ("Shortcut display", visibility),
+        )):
+            row, column = divmod(index, 2)
+            caption = QLabel(text)
+            caption.setBuddy(field)
+            fields.addWidget(caption, row*2, column)
+            fields.addWidget(field, row*2+1, column)
+        layout.addLayout(fields)
         note=QLabel("System Wide shortcuts apply within the selected applications. Priority determines how often each eligible shortcut appears.")
         note.setWordWrap(True); note.setObjectName("mutedText"); note.setStyleSheet("font-size:10px;"); layout.addWidget(note)
         buttons=QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setObjectName("settingsSave")
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
         dialog.adjustSize()
         if dialog.exec() != QDialog.Accepted:
+            self.preview_density(original_size, custom)
             if self.theme.scheme != original:
                 self.theme.apply(original, custom)
             return
         self.store.save_color_scheme(scheme.currentData())
+        self.store.save_large_mode(large.isChecked())
         settings={"chance":chance.value(),"interval":interval.value(),"apps":self.practice_settings["apps"],
                                 "seconds":int(seconds.value()),"visibility":visibility.currentData()}
         if settings == self.practice_settings:

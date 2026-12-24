@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QStyle, QStyleOptionViewItem)
 
 from .storage import SYSTEM
-from .theme import color
+from .theme import color, large_mode
 from .search import rank, semantic_matches, worker
 from .trainer import matches_application
 from .windows import key_labels
@@ -43,7 +43,9 @@ class ResultDelegate(QStyledItemDelegate):
         if index.data(Qt.UserRole):
             width -= 18
         _, height = self.text_layout(option.fontMetrics, width, index.data())
-        return QSize(width, max(39, height + (20 if index.data(Qt.UserRole) else 12)))
+        if large_mode():
+            return QSize(width, max(39, height + (20 if index.data(Qt.UserRole) else 12)))
+        return QSize(width, max(32, height + (14 if index.data(Qt.UserRole) else 8)))
 
     def paint(self, painter, option, index):
         style = QStyleOptionViewItem(option)
@@ -144,8 +146,7 @@ class ShortcutFinder(SearchWindow):
         self.rows = []
         self.actions = []
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 17, 20, 14)
-        layout.setSpacing(12)
+        self.apply_density()
         heading = QHBoxLayout()
         title = QLabel("Shortcut finder")
         title.setObjectName("heading")
@@ -188,6 +189,11 @@ class ShortcutFinder(SearchWindow):
         self.search.textChanged.connect(self.filter_rows)
         self.escape = QShortcut(QKeySequence(Qt.Key_Escape), self)
         self.escape.activated.connect(self.dismiss)
+
+    def apply_density(self):
+        margins = (20, 17, 20, 14) if large_mode() else (12, 10, 12, 10)
+        self.layout().setContentsMargins(*margins)
+        self.layout().setSpacing(12 if large_mode() else 8)
 
     def present(self, foreground, apps, shortcuts, previous=None):
         self.cancel_search()

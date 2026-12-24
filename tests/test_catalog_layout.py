@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtWidgets import QApplication, QCheckBox
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox
 from PySide6.QtCore import Qt, QPoint, QTimer
 from PySide6.QtTest import QTest
 
@@ -37,6 +37,225 @@ class CatalogWindowCase(unittest.TestCase):
         # Let queued layout and editor mounting finish before inspecting visible rows.
         for _ in range(3):
             self.app.processEvents()
+
+
+class CatalogDensityTests(CatalogWindowCase):
+    def test_full_rows(self):
+        """Count complete rows at the reference window's client size.
+        Check actual editor bounds so shrinking just the row hint cannot pass.
+        """
+        w = self.window
+        for i in range(20):
+            w.store.save(Shortcut(f"item{i}", "Alpha", (17, 16, 65+i), f"Command {i}"))
+        w.reload()
+        w.resize(1574, 857)
+        self.settle()
+        table = w.table
+        visible = [row for row in w.rows.values() if table.visualItemRect(row).isValid()
+                   and table.viewport().rect().contains(table.visualItemRect(row))]
+        self.assertGreaterEqual(len(visible), 15)
+        for row in visible:
+            for col in (0, 1, 5, 6, 7, 8, 9):
+                cell = table.visualRect(table.indexFromItem(row, col))
+                self.assertTrue(cell.contains(table.itemWidget(row, col).geometry()))
+
+    def test_navigation_density(self):
+        """Keep space for applications and shortcut data on a desktop.
+        Measure rendered controls after layout, including the footer margins.
+        """
+        w = self.window
+        w.resize(1574, 857)
+        self.settle()
+        self.assertLessEqual(w.app_list.sizeHintForRow(0), 38)
+        self.assertLessEqual(w.sidebar.width(), 270)
+        self.assertLessEqual(w.table_search.height(), 34)
+        self.assertLessEqual(w.table.header().height(), 38)
+        self.assertLessEqual(w.table.mapTo(w, QPoint()).y(), 110)
+        self.assertLessEqual(w.footer.parentWidget().height(), 54)
+
+    def test_small_window_controls(self):
+        """At minimum size the footer stacks and the sidebar narrows.
+        Both training actions and app navigation must retain usable space.
+        """
+        w = self.window
+        w.resize(480, 400)
+        self.settle()
+        self.assertEqual((w.width(), w.height()), (480, 400))
+        for control in (w.app_search, w.app_list, w.train_button, w.begin_button):
+            self.assertFalse(control.visibleRegion().isEmpty())
+            self.assertTrue(w.rect().contains(control.mapTo(w, control.rect().bottomRight())))
+        self.assertFalse(w.train_button.geometry().intersects(w.begin_button.geometry()))
+
+    def test_long_names(self):
+        """Long labels should elide without displacing adjacent controls.
+        Full names remain available through the title and action tooltips.
+        """
+        w = self.window
+        name = "Long application name " * 12
+        action = ("Unusually descriptive action " * 12).strip()
+        w.apps["Alpha"] = Application("Alpha", name, "C:/Alpha.exe")
+        w.store.save(Shortcut("long", "Alpha", (17, 76), action))
+        w.reload()
+        w.resize(960, 620)
+        self.settle()
+        self.assertNotEqual(w.app_title.text(), name)
+        self.assertEqual(w.app_title.toolTip(), name)
+        row = w.rows["long"]
+        self.assertIn(action, row.toolTip(2))
+        self.assertLess(w.table.columnWidth(2), w.table.fontMetrics().horizontalAdvance(action))
+        self.assertFalse(w.table.horizontalScrollBar().isVisible())
+
+    def test_chord_clearance(self):
+        """Render a four-key chord in a real row and check both edges.
+        The keycap borders should leave clear pixels above and below.
+        """
+        w = self.window
+        w.store.save(Shortcut("chord", "Alpha", (17, 16, 18, 75), "Chord"))
+        w.reload()
+        self.settle()
+        row = w.rows["chord"]
+        caps = w.table.itemWidget(row, 1)
+        self.assertEqual(len(caps.keys), 4)
+        self.assertLessEqual(caps.height(), w.table.visualItemRect(row).height())
+        image = caps.grab().toImage()
+        for y in (0, image.height()-1):
+            self.assertTrue(all(image.pixel(x, y) == image.pixel(0, y) for x in range(image.width())))
+        self.assertGreater(len({image.pixel(x, image.height()//2) for x in range(image.width())}), 2)
+
+    def test_settings_field(self):
+        """Open Settings to exercise the shared stylesheet outside the catalog.
+        The scheme selector must have room for its text and dropdown arrow.
+        """
+        dimensions = []
+
+        def inspect_settings():
+            dialog = self.app.activeModalWidget()
+            try:
+                field = dialog.findChild(QComboBox, "colorScheme")
+                metrics = field.fontMetrics()
+                dimensions.extend([field.font().pixelSize(), field.height()-metrics.height(),
+                                   field.width()-metrics.horizontalAdvance(field.currentText())])
+            finally:
+                dialog.reject()
+
+        QTimer.singleShot(0, inspect_settings)
+        self.window.practice_dialog()
+        size, vertical, horizontal = dimensions
+        self.assertIn(size, (13, 14))
+        self.assertGreaterEqual(vertical, 4)
+        self.assertGreaterEqual(horizontal, 30)
+
+
+class LargeModeTests(CatalogWindowCase):
+    def settings(self, edit, save=True):
+        """Exercise the real modal dialog and propagate callback failures to unittest."""
+        errors = []
+
+        def interact():
+            dialog = self.app.activeModalWidget()
+            try:
+                edit(dialog.findChild(QCheckBox, "largeMode"), dialog)
+            except Exception as error:
+                errors.append(error)
+            finally:
+                dialog.accept() if save and not errors else dialog.reject()
+
+        QTimer.singleShot(0, interact)
+        self.window.practice_dialog()
+        self.settle()
+        if errors:
+            raise errors[0]
+
+    def test_existing_profile_defaults_compact(self):
+        """An existing catalog without size metadata should keep the compact layout.
+        Opening and cancelling Settings must not opt the user into Large mode.
+        """
+        self.settings(lambda box, _: self.assertFalse(box.isChecked()), save=False)
+        self.assertEqual(self.window.table.font().pixelSize(), 14)
+        self.assertEqual(self.window.table.visualItemRect(self.window.rows["new"]).height(), 36)
+        self.assertFalse(self.window.store.get_large_mode())
+
+    def test_large_preview(self):
+        """Check the previous desktop dimensions while Settings is still open.
+        Include painted list items, the table, and the separate shortcut editor.
+        """
+        w = self.window
+        w.resize(1574, 857)
+        self.settle()
+
+        def preview(box, dialog):
+            box.click()
+            self.settle()
+            self.assertEqual(w.table.font().pixelSize(), 18)
+            self.assertEqual(w.app_title.font().pixelSize(), 40)
+            self.assertEqual(w.sidebar.width(), 335)
+            self.assertEqual(w.app_list.sizeHintForRow(0), 50)
+            self.assertEqual(w.table.visualItemRect(w.rows["new"]).height(), 54)
+            self.assertEqual(w.table.itemWidget(w.rows["new"], 7).iconSize().width(), 27)
+            self.assertEqual(w.save_button.height(), 51)
+            self.assertFalse(w.store.get_large_mode())
+
+        self.settings(preview)
+
+    def test_saved_mode_survives_restart(self):
+        """Reopen the on-disk profile through another store connection.
+        The startup path must apply Large mode before the first rows appear.
+        """
+        self.settings(lambda box, _: box.click())
+        path = self.window.store.db.execute("PRAGMA database_list").fetchone()[2]
+        self.window.close()
+        reopened = MainWindow(Store(Path(path)), monitor=False, discover=False)
+        self.addCleanup(reopened.close)
+        reopened.show()
+        self.settle()
+        self.assertEqual(reopened.table.header().height(), 54)
+        self.assertEqual(reopened.table.font().pixelSize(), 18)
+
+    def test_cancel_restores_saved_large_mode(self):
+        """Cancel a compact preview starting from a saved Large preference.
+        Check the live window as well as the preference read by the next launch.
+        """
+        # Narrow windows intentionally cap the heading at 21 px in both modes.
+        self.window.resize(1574, 857)
+        self.settle()
+        self.settings(lambda box, _: box.click())
+        self.settings(lambda box, _: box.click(), save=False)
+        self.assertTrue(self.window.store.get_large_mode())
+        self.assertEqual(self.window.table.header().height(), 54)
+        self.assertEqual(self.window.app_title.font().pixelSize(), 40)
+
+    def test_return_to_compact(self):
+        """Editors reused after toggling twice must fit the smaller rows again.
+        Check keycaps, favorite and action buttons on the originally visible app.
+        """
+        w = self.window
+        self.settings(lambda box, _: box.click())
+        self.settings(lambda box, _: box.click())
+        self.assertFalse(w.store.get_large_mode())
+        self.assertEqual(w.active_app, "Alpha")
+        row = w.rows["new"]
+        self.assertEqual(w.table.visualItemRect(row).height(), 36)
+        self.assertEqual(w.table.itemWidget(row, 1).minimumHeight(), 30)
+        self.assertEqual(w.table.itemWidget(row, 6).findChild(QCheckBox).height(), 30)
+        self.assertEqual(w.table.itemWidget(row, 7).iconSize().width(), 20)
+
+    def test_color_and_practice_independence(self):
+        """Preview a different palette after enlarging the interface.
+        Saving both choices should leave automatic practice configuration intact.
+        """
+        w = self.window
+        before = w.store.get_settings().copy()
+        original = w.theme.scheme
+
+        def change_both(box, dialog):
+            box.click()
+            scheme = dialog.findChild(QComboBox, "colorScheme")
+            scheme.setCurrentIndex((scheme.currentIndex()+1) % scheme.count())
+
+        self.settings(change_both)
+        self.assertNotEqual(w.theme.scheme, original)
+        self.assertEqual(w.table.font().pixelSize(), 18)
+        self.assertEqual(w.store.get_settings(), before)
 
 
 class CatalogLayoutTests(CatalogWindowCase):

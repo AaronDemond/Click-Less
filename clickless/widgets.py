@@ -5,7 +5,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
                               QStyledItemDelegate, QStyleOptionViewItem, QStyle, QFrame, QComboBox, QCheckBox)
 from .windows import key_labels
-from .theme import PALETTES, color, stylesheet
+from .theme import PALETTES, color, stylesheet, large_mode
 
 PATHS = {
     "help": '<circle cx="14" cy="14" r="11.5"/><path d="M10.4 10a3.7 3.7 0 1 1 5.6 3.2c-1.6 1-2 1.6-2 3.1M14 20v.25"/>',
@@ -125,7 +125,7 @@ class KeyCaps(QWidget):
         self.keys = keys
         self.capture = capture
         self.recording = False
-        self.setMinimumHeight(38)
+        self.setMinimumHeight(38 if large_mode() else 30)
         self.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Preferred)
         if capture:
             self.setObjectName("keyCapture")
@@ -171,35 +171,40 @@ class KeyCaps(QWidget):
             painter.setPen(color("accent" if self.recording else "muted"))
             painter.drawText(self.rect(),Qt.AlignCenter,"Press keys…" if self.recording else "Click to record shortcut")
             return
-        font = QFont("Segoe UI"); font.setPixelSize(15); font.setWeight(QFont.DemiBold)
+        large = large_mode()
+        font = QFont("Segoe UI"); font.setPixelSize(15 if large else 13); font.setWeight(QFont.DemiBold)
         painter.setFont(font)
         labels = key_labels(self.keys)
         sequence = self.keys and self.keys[0] == -1
-        widths = [max(34,painter.fontMetrics().horizontalAdvance(label)+18) for label in labels]
-        total = sum(widths)+(12 if sequence else 24)*(len(widths)-1)
-        scale = min(1.15 if self.height()>=50 and not self.capture else 1,(self.width()-12)/max(1,total))
+        minimum, padding = (34, 18) if large else (25, 12)
+        gap = (12 if sequence else 24) if large else (8 if sequence else 17)
+        half_height = 14 if large else 11
+        radius = 5 if large else 4
+        widths = [max(minimum, painter.fontMetrics().horizontalAdvance(label)+padding) for label in labels]
+        total = sum(widths)+gap*(len(widths)-1)
+        maximum = 1.15 if large and self.height() >= 50 and not self.capture else 1
+        scale = min(maximum,(self.width()-12)/max(1,total))
         painter.translate(self.width()/2 if self.capture else 4,self.height()/2)
         painter.scale(scale,scale)
         x = -total/2 if self.capture else 0
         for i,(label,width) in enumerate(zip(labels,widths)):
-            gradient = QLinearGradient(0,-15,0,15)
+            gradient = QLinearGradient(0,-half_height-1,0,half_height+1)
             gradient.setColorAt(0,color("key_top")); gradient.setColorAt(.35,color("key")); gradient.setColorAt(1,color("key_bottom"))
             painter.setBrush(gradient); painter.setPen(QPen(color("key_border"),1))
-            painter.drawRect(QRectF(x,-14,width,28))
-            painter.setPen(color("text")); painter.drawText(QRectF(x,-16,width,30),Qt.AlignCenter,label)
+            painter.drawRoundedRect(QRectF(x,-half_height,width,2*half_height),radius,radius)
+            painter.setPen(color("text")); painter.drawText(QRectF(x,-half_height-1,width,2*half_height+2),Qt.AlignCenter,label)
             x += width
             if i < len(labels)-1:
-                if sequence:
-                    x += 12
-                else:
-                    painter.drawText(QRectF(x,-16,24,30),Qt.AlignCenter,"+"); x +=24
+                if not sequence:
+                    painter.drawText(QRectF(x,-half_height-1,gap,2*half_height+2),Qt.AlignCenter,"+")
+                x += gap
 
 
 class FavoriteBox(QCheckBox):
     def paintEvent(self,event):
         painter=QPainter(self)
         font=QFont("Segoe UI Symbol")
-        font.setPixelSize(35)
+        font.setPixelSize(35 if large_mode() else 25)
         painter.setFont(font)
         role="favorite" if self.isChecked() else "text"
         painter.setPen(color(role if self.isEnabled() else "disabled"))
@@ -249,8 +254,6 @@ class ShortcutDelegate(QStyledItemDelegate):
                 layout.setContentsMargins(0,0,0,0)
                 layout.setAlignment(Qt.AlignCenter)
                 check=QCheckBox() if column==0 else FavoriteBox()
-                if column==6:
-                    check.setFixedSize(36,36)
                 layout.addWidget(check)
                 callback=self.window.toggle_enabled if column==0 else self.window.update_favorite
                 check.toggled.connect(lambda checked:callback(widget.sid,checked))
@@ -262,14 +265,27 @@ class ShortcutDelegate(QStyledItemDelegate):
                 widget.setParent(parent)
                 widget.currentIndexChanged.connect(lambda value:self.window.update_priority(widget.sid,value+1))
             else:
-                widget=icon_button(self.actions[column][0],"",size=27)
+                widget=icon_button(self.actions[column][0],"",size=20)
                 widget.setMaximumSize(16777215,16777215)
                 widget.setMinimumSize(0,0)
                 widget.setParent(parent)
                 callback={9:self.window.open_usage, 7:self.window.open_editor, 8:self.window.delete}[column]
                 widget.clicked.connect(lambda:callback(widget.sid))
         widget.control_column=column
+        self.size_editor(widget)
         return widget
+
+    def size_editor(self, widget):
+        """Apply current dimensions to visible and recycled row controls."""
+        column = widget.control_column
+        if column == 6:
+            size = 36 if large_mode() else 30
+            widget.findChild(FavoriteBox).setFixedSize(size, size)
+        elif column == 1:
+            widget.setMinimumHeight(38 if large_mode() else 30)
+        elif column in self.actions:
+            size = 27 if large_mode() else 20
+            widget.setIconSize(QSize(size, size))
 
     def shortcut(self,index):
         sid=index.siblingAtColumn(0).data(Qt.UserRole)
@@ -346,13 +362,13 @@ class AppDelegate(QStyledItemDelegate):
         app_icon = index.data(Qt.DecorationRole)
         compact=rect.width()<160
         if app_icon:
-            size=20 if compact else 34
-            app_icon.paint(painter,rect.x()+(7 if compact else 24),rect.center().y()-size//2,size,size)
+            size=(20 if compact else 34) if large_mode() else (18 if compact else 22)
+            app_icon.paint(painter,rect.x()+(7 if compact else (24 if large_mode() else 14)),rect.center().y()-size//2,size,size)
         painter.setFont(option.font)
         painter.setPen(color("text"))
         name = index.data(Qt.DisplayRole)
         count = str(index.data(Qt.UserRole+1) or 0)
-        left=31 if compact else 72
+        left=(31 if compact else 72) if large_mode() else (30 if compact else 46)
         available = rect.width()-left-36
         painter.drawText(rect.adjusted(left,0,-36,0),Qt.AlignVCenter,
                          painter.fontMetrics().elidedText(name,Qt.ElideRight,available))
@@ -360,11 +376,11 @@ class AppDelegate(QStyledItemDelegate):
         painter.drawText(rect.adjusted(0,0,-12,0),Qt.AlignRight|Qt.AlignVCenter,count)
         painter.restore()
     def sizeHint(self,option,index):
-        return QSize(0,50)
+        return QSize(0,50 if large_mode() else 36)
 
 
 STYLE_TEMPLATE = '''
-QWidget { color: $text; font-family: 'Segoe UI'; font-size:15px; }
+QWidget { color: $text; font-family: 'Segoe UI'; font-size:13px; }
 QWidget#window { background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $window,stop:0.5 $window_mid,stop:1 $window_end); }
 QFrame#panel { border: 1px solid $divider; border-radius: 11px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $panel,stop:0.5 $panel_mid,stop:1 $panel); }
 QFrame#titlebar { border-bottom: 1px solid $divider; }
@@ -375,28 +391,28 @@ QFrame#groupHeader {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 $group
 QLabel#reminderHeading {font-size:12px; color:$emphasis; font-weight:600;}
 QTextBrowser {background:$surface; border:1px solid $divider; border-radius:8px; padding:12px;}
 QLabel { background: transparent; border: none; }
-QLabel#heading { font-size:19px; font-weight: 600; }
+QLabel#heading { font-size:16px; font-weight: 600; }
 QLabel#mutedText { color: $muted; }
 QLabel#error { color: $error; font-size:10px; }
-QLineEdit, QComboBox, QDoubleSpinBox { border: 1px solid $border; border-radius: 8px; padding: 9px 16px; min-height: 27px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $field_top,stop:1 $field); selection-background-color: $selection; selection-color: $text; }
+QLineEdit, QComboBox, QDoubleSpinBox { border: 1px solid $border; border-radius: 8px; padding: 5px 10px; min-height: 21px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $field_top,stop:1 $field); selection-background-color: $selection; selection-color: $text; }
 QLineEdit:focus,QComboBox:focus,QDoubleSpinBox:focus { border: 1px solid $accent; }
 QComboBox::drop-down { border:none; width:30px; }
 PriorityPicker { margin:4px 8px; min-height:0; padding:0 7px; border-radius:5px; }
 PriorityPicker::drop-down { width:23px; }
 PriorityPicker:hover { border-color:$accent; }
 QComboBox QAbstractItemView { background:$raised; border:1px solid $border; selection-background-color:$menu_selection; selection-color:$text; padding:4px; }
-QPushButton { border: 1px solid $border; border-radius: 8px; padding: 9px 18px; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $button_top,stop:1 $button); }
+QPushButton { border: 1px solid $border; border-radius: 8px; padding: 6px 12px; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $button_top,stop:1 $button); }
 QPushButton:hover { border-color: $accent; background: $hover; }
 QPushButton:pressed { background: $pressed; }
 QPushButton#primary, QPushButton#editorSave, QPushButton:checked { background: $primary; color: $on_primary; border: 1px solid $primary_border; font-weight:600; }
 QPushButton#primary:hover, QPushButton#editorSave:hover { background: $primary_hover; }
 QPushButton:focus { border-color: $accent; }
 QPushButton#editorSave:focus, QPushButton#editorCancel:focus { border:3px solid $focus; }
-QPushButton#add { border: 2px solid $add_border; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $add_edge,stop:0.5 $add_mid,stop:1 $add_edge); font-size:16px; padding:5px 16px; }
+QPushButton#add { border: 2px solid $add_border; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $add_edge,stop:0.5 $add_mid,stop:1 $add_edge); font-size:14px; padding:4px 10px; }
 QPushButton#iconButton { background:transparent; border:none; padding:0; }
 QPushButton#iconButton:hover { background:$hover; border-radius:5px; }
 QListWidget { background:$field; border:1px solid $border; border-radius:8px; outline:none; }
-QListWidget::item { border:none; padding:6px; }
+QListWidget::item { border:none; padding:4px; }
 QListWidget::item:selected {background:$selection; color:$text;}
 QListWidget::item:hover:!selected {background:$row_hover;}
 QTreeWidget { background:$surface; border:1px solid $divider; border-radius:8px; outline:none; }
@@ -404,13 +420,13 @@ QTreeWidget::item { border-bottom:1px solid $row_line; }
 QTreeWidget::item:hover { background:$row_hover; }
 QTreeWidget::item:selected { background:$selection; color:$text; }
 QHeaderView { background:transparent; }
-QHeaderView::section { background:$surface; color:$text; border:none; border-bottom:1px solid $divider; font-size:15px; font-weight:600; height:40px; }
+QHeaderView::section { background:$surface; color:$text; border:none; border-bottom:1px solid $divider; font-size:13px; font-weight:600; height:32px; }
 QScrollBar:vertical { border:none; width:8px; background:$surface; margin:3px 0; }
 QScrollBar::handle:vertical { background:$scroll_thumb; min-height:40px; border-radius:4px; }
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical { height:0; }
 QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical { background:none; }
-QCheckBox { spacing:14px; background:transparent; }
-QCheckBox::indicator { width:21px; height:21px; border:1px solid $border; border-radius:4px; background:$window; }
+QCheckBox { spacing:8px; background:transparent; }
+QCheckBox::indicator { width:15px; height:15px; border:1px solid $border; border-radius:4px; background:$window; }
 QCheckBox::indicator:checked { background:$primary; border:2px solid $primary_border; }
 QCheckBox::indicator:hover { border-color:$accent; }
 QCheckBox::indicator:disabled { border-color:$divider; background:$field; }
@@ -427,6 +443,15 @@ QSizeGrip { width:12px; height:12px; }
 from pathlib import Path
 _assets = Path(__file__).with_name("assets").as_posix()
 STYLE_TEMPLATE += f"""
+QDialog#settingsDialog QComboBox, QDialog#settingsDialog QDoubleSpinBox,
+QDialog#settingsDialog QLineEdit, QDialog#settingsDialog QDialogButtonBox QPushButton {{
+    border-radius:0;
+}}
+QPushButton#settingsSave {{
+    background:{PALETTES["light"]["primary"]}; color:$white;
+    border:1px solid {PALETTES["light"]["primary_border"]}; font-weight:600;
+}}
+QPushButton#settingsSave:hover {{background:{PALETTES["light"]["primary_hover"]};}}
 QComboBox::down-arrow {{ image:url({_assets}/down$arrow_suffix.svg); width:14px; height:9px; }}
 QDoubleSpinBox::up-button {{ subcontrol-origin:border; subcontrol-position:top right; width:27px; border:none; margin-top:8px; margin-right:38px; }}
 QDoubleSpinBox::down-button {{ subcontrol-origin:border; subcontrol-position:bottom right; width:27px; border:none; margin-bottom:8px; margin-right:38px; }}
@@ -439,31 +464,31 @@ STYLE_TEMPLATE += '''
 QFrame#sidebar {background:$window_mid; border-right:1px solid $divider;}
 QFrame#catalog {background:$surface;}
 QFrame#sidebar QPushButton, QFrame#catalog QPushButton {
-    border-radius:0; background:transparent; border:none; padding:11px 16px; font-size:19px; font-weight:600;
+    border-radius:0; background:transparent; border:none; padding:6px 10px; font-size:14px; font-weight:600;
 }
 QFrame#sidebar QPushButton:hover, QFrame#catalog QPushButton:hover {background:$hover;}
 QFrame#sidebar QPushButton:focus, QFrame#catalog QPushButton:focus {border:1px solid $focus;}
 QFrame#sidebar QLineEdit, QFrame#catalog QLineEdit {
-    background:$surface; border-radius:0; padding:7px 9px; font-size:19px;
+    background:$surface; border-radius:0; padding:4px 7px; font-size:14px;
 }
-QFrame#sidebar QPushButton#applications {text-align:left; padding-left:22px; font-weight:bold;}
-QListWidget#appList {background:transparent; border:none; font-size:19px; font-weight:500;}
-QLabel#appTitle {font-size:40px; font-weight:bold;}
-QFrame#catalog QPushButton#addShortcut {border:1px solid $border; padding:10px 24px;}
-QFrame#catalog QPushButton#catalogTab {border-bottom:5px solid transparent; padding:10px 18px;}
+QFrame#sidebar QPushButton#applications {text-align:left; padding-left:14px; font-weight:bold;}
+QListWidget#appList {background:transparent; border:none; font-size:14px; font-weight:500;}
+QLabel#appTitle {font-size:26px; font-weight:bold;}
+QFrame#catalog QPushButton#addShortcut {border:1px solid $border; padding:6px 14px;}
+QFrame#catalog QPushButton#catalogTab {border-bottom:3px solid transparent; padding:6px 12px;}
 QFrame#catalog QPushButton#catalogTab:checked {color:$primary; border-bottom-color:$primary; font-weight:bold;}
-QTreeWidget#catalogTable {border-radius:0; font-size:18px;}
+QTreeWidget#catalogTable {border-radius:0; font-size:14px;}
 QFrame#catalog QPushButton#iconButton {padding:0; border-radius:0;}
-QTreeWidget#catalogTable PriorityPicker {border-radius:0; border:none; background:transparent; margin:5px; padding:0 12px; font-size:17px;}
+QTreeWidget#catalogTable PriorityPicker {border-radius:0; border:none; background:transparent; margin:3px; padding:0 7px; font-size:14px;}
 QTreeWidget#catalogTable PriorityPicker::drop-down {width:19px;}
 QTreeWidget#catalogTable PriorityPicker:hover, QTreeWidget#catalogTable PriorityPicker:focus {border:1px solid $accent;}
-QTreeWidget#catalogTable QCheckBox::indicator {width:21px;height:21px;border-radius:0;}
+QTreeWidget#catalogTable QCheckBox::indicator {width:15px;height:15px;border-radius:0;}
 QFrame#catalogFooter {border-top:1px solid $divider;}
-QLabel#selectionCount {font-weight:bold; font-size:19px;}
-QFrame#catalog QPushButton#clearSelection {color:$primary; text-decoration:underline; padding:2px 16px; border-left:1px solid $divider;}
-QFrame#catalog QPushButton#trainNow {background:$primary; color:$on_primary; padding:13px 35px;}
+QLabel#selectionCount {font-weight:bold; font-size:14px;}
+QFrame#catalog QPushButton#clearSelection {color:$primary; text-decoration:underline; padding:2px 10px; border-left:1px solid $divider;}
+QFrame#catalog QPushButton#trainNow {background:$primary; color:$on_primary; padding:7px 20px;}
 QFrame#catalog QPushButton#trainNow:hover {background:$primary_hover;}
-QFrame#catalog QPushButton#passive {background:$passive; color:$white; padding:13px 29px;}
+QFrame#catalog QPushButton#passive {background:$passive; color:$white; padding:7px 18px;}
 QFrame#catalog QPushButton#passive:hover {background:$passive_hover;}
 QTreeWidget#catalogTable QCheckBox {spacing:0;}
 QFrame#catalog[compact="true"] QPushButton, QFrame#sidebar[compact="true"] QPushButton,
@@ -475,3 +500,30 @@ QFrame#catalog[compact="true"] QLabel#selectionCount {font-size:13px;}
 QFrame#catalog[compact="true"] QLabel#appTitle {font-size:21px;}
 '''
 STYLE = stylesheet(STYLE_TEMPLATE, PALETTES["classic"])
+
+
+# Size overrides only. Color, interaction and narrow-window rules stay shared.
+LARGE_STYLE = '''
+QWidget {font-size:15px;}
+QLabel#heading {font-size:19px;}
+QLineEdit, QComboBox, QDoubleSpinBox {padding:9px 16px; min-height:27px;}
+PriorityPicker {min-height:0; padding:0 7px;}
+QPushButton {padding:9px 18px;}
+QPushButton#add {font-size:16px; padding:5px 16px;}
+QListWidget::item {padding:6px;}
+QHeaderView::section {font-size:15px; height:40px;}
+QCheckBox {spacing:14px;}
+QCheckBox::indicator, QTreeWidget#catalogTable QCheckBox::indicator {width:21px; height:21px;}
+QFrame#sidebar QPushButton, QFrame#catalog QPushButton {padding:11px 16px; font-size:19px;}
+QFrame#sidebar QLineEdit, QFrame#catalog QLineEdit {padding:7px 9px; font-size:19px;}
+QFrame#sidebar QPushButton#applications {padding-left:22px;}
+QListWidget#appList, QLabel#selectionCount {font-size:19px;}
+QLabel#appTitle {font-size:40px;}
+QFrame#catalog QPushButton#addShortcut {padding:10px 24px;}
+QFrame#catalog QPushButton#catalogTab {border-bottom-width:5px; padding:10px 18px;}
+QTreeWidget#catalogTable {font-size:18px;}
+QTreeWidget#catalogTable PriorityPicker {margin:5px; padding:0 12px; font-size:17px;}
+QFrame#catalog QPushButton#clearSelection {padding:2px 16px;}
+QFrame#catalog QPushButton#trainNow {padding:13px 35px;}
+QFrame#catalog QPushButton#passive {padding:13px 29px;}
+'''

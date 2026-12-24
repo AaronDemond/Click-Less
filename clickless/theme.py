@@ -3,7 +3,7 @@ from string import Template
 
 from PySide6.QtCore import QObject, QEvent, Signal
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 
 SCHEMES = {
@@ -148,6 +148,11 @@ _PALETTE_ROLES = {
 }
 
 
+def large_mode():
+    theme = getattr(QApplication.instance(), "shortcut_theme", None)
+    return bool(theme and theme.large_mode)
+
+
 class Theme(QObject):
     changed = Signal()
 
@@ -155,6 +160,7 @@ class Theme(QObject):
         super().__init__(app)
         self.app = app
         self.template = template
+        self.large_mode = False
         # Only legacy custom styles need literal substitution. Keep the normal
         # widget event path free of application-wide Python callbacks.
         self.scheme = None
