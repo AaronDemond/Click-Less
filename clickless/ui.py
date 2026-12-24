@@ -264,7 +264,11 @@ class AppSection(QFrame):
 
     def update_height(self, group):
         self.layout_box.invalidate()
-        group.setSizeHint(0, QSize(1, self.layout_box.sizeHint().height()))
+        height = self.layout_box.sizeHint().height()
+        if not self.first and self.header.isHidden():
+            # Keep the tree's 1 px row divider from shrinking the title when folded.
+            height += 1
+        group.setSizeHint(0, QSize(1, height))
 
 
 class TitleBar(QFrame):
