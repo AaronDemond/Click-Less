@@ -56,7 +56,7 @@ class Trainer:
 
     @staticmethod
     def practice_candidate(shortcut, favorites_only=False):
-        return (shortcut.enabled and not shortcut.muted
+        return (not shortcut.reference_only and shortcut.enabled and not shortcut.muted
                 and (not favorites_only or shortcut.favorite))
 
     def eligible(self, shortcut, foreground, applications):

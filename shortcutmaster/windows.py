@@ -13,8 +13,8 @@ from pathlib import Path
 import subprocess
 import threading
 import time
-from .storage import Application
-from .trainer import Foreground, same_executable
+from .storage import Application, REFERENCE_PREFIX
+from .trainer import Foreground, Trainer, same_executable
 from .interception import PracticeInterception
 from .usage import UsageMatcher
 
@@ -33,6 +33,8 @@ KEY_NAMES.update({44:"Print Screen", 93:"Menu", 144:"Num Lock", 145:"Scroll Lock
 
 
 def key_labels(keys):
+    if keys and keys[0] == REFERENCE_PREFIX:
+        return ["".join(map(chr, keys[1:])) or "Unspecified"]
     if keys and keys[0] == -1:
         return [chr(k) for k in keys[1:]]
     order = {17:0,18:1,16:2,91:3}
@@ -298,7 +300,7 @@ class WindowsObserver:
 
     def configure(self, shortcuts, applications):
         self.usage = UsageMatcher(shortcuts, applications)
-        self.targets = frozenset(frozenset(s.keys) for s in shortcuts if s.enabled and not s.muted)
+        self.targets = frozenset(frozenset(s.keys) for s in shortcuts if Trainer.practice_candidate(s))
 
     def observe_usage(self, keys, foreground, blocked, read_char):
         if blocked or self.training or self.recording:

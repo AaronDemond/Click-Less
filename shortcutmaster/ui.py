@@ -1,5 +1,7 @@
 from __future__ import annotations
+from collections import Counter
 from dataclasses import replace
+from html import escape
 import os
 import random
 import math
@@ -9,7 +11,7 @@ import threading
 import time
 import uuid
 
-from PySide6.QtCore import Qt, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent
+from PySide6.QtCore import Qt, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent, QSaveFile, QIODevice
 from PySide6.QtGui import QAction, QCursor, QIcon, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QLineEdit, QListWidget, QListWidgetItem, QTreeWidget,
@@ -18,8 +20,11 @@ from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBox
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
     QGridLayout, QScrollArea, QColorDialog)
 from .theme import Theme, DEFAULTS
-from .storage import DuplicateShortcut, Store, Shortcut, SYSTEM
+from .storage import (DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATEGORY,
+                      REFERENCE_PREFIX, MAX_AUTO_SEQUENCE)
 from . import finder
+from .backup import format_backup, parse_backup
+from .backup_dialog import BackupDialog
 from .markdown_import import TYPES, mode_for, preview, read_rows
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
@@ -228,7 +233,7 @@ class MainWindow(finder.SearchWindow):
         self.store=store or Store()
         merged=self.store.merge_discovered_apps([])
         self.apps={a.id:a for a in self.store.applications()}
-        self.shortcuts=self.store.shortcuts()
+        self.shortcuts=self.store.shortcuts(include_references=True)
         self.editing_id=None
         self.icons={}
         self.collapsed={s.app_id for s in self.shortcuts}
@@ -290,6 +295,7 @@ class MainWindow(finder.SearchWindow):
         self.search_hotkey.activated.connect(self.focus_app_search)
         self.extra_hotkeys=[]
         for keys,callback in (("Ctrl+I",self.import_markdown),("Ctrl+Shift+I",self.undo_import),
+                              ("Ctrl+E",self.export_backup),
                 ("Ctrl+B",lambda:self.set_practice_running(not self.practice_running)),
                 ("Ctrl+Shift+C",self.customize),("F1",self.show_help),
                 ("Ctrl+Shift+E",lambda:self.set_selected_enabled(True)),
@@ -364,6 +370,12 @@ class MainWindow(finder.SearchWindow):
         search_bar.addWidget(self.search_type)
         search_bar.addWidget(self.table_search,1)
         search_bar.addWidget(clear_search)
+        self.export_button=QPushButton("Export")
+        self.export_button.setToolTip("Back up shortcuts by application (Ctrl+E)")
+        self.export_button.clicked.connect(self.export_backup)
+        for button in (clear_search,self.export_button):
+            button.setStyleSheet("QPushButton {padding:9px 10px;}")
+        search_bar.addWidget(self.export_button)
         center.addLayout(search_bar)
         self.search_type.currentIndexChanged.connect(self.reset_search)
         clear_search.clicked.connect(self.reset_search)
@@ -447,7 +459,14 @@ class MainWindow(finder.SearchWindow):
         self.capture.installEventFilter(self)
         self.capture.clicked.connect(self.start_capture); right.addWidget(self.capture)
         self.sequence_input=QLineEdit(); self.sequence_input.setPlaceholderText("Type sequence, e.g. yT")
-        self.sequence_input.setMaxLength(32); self.sequence_input.hide(); right.addWidget(self.sequence_input)
+        self.sequence_input.hide(); right.addWidget(self.sequence_input)
+        self.original_reference=None
+        self.sequence_override=QCheckBox("Practice as typed sequence")
+        self.sequence_override.setToolTip("Practice every character literally, including spaces and punctuation.")
+        self.sequence_override.hide()
+        right.addWidget(self.sequence_override)
+        self.sequence_input.textChanged.connect(self.sequence_changed)
+        self.sequence_override.toggled.connect(self.update_sequence_category)
         self.shortcut_mode.currentIndexChanged.connect(self.change_shortcut_mode)
         right.addSpacing(27); right.addWidget(QLabel("Action")); right.addSpacing(7)
         self.action=QLineEdit(); self.action.setPlaceholderText("What does this shortcut do?"); self.action.setMaxLength(120)
@@ -640,7 +659,8 @@ class MainWindow(finder.SearchWindow):
         query=self.table_search.text().strip()
         if self.search_type.currentIndex()==0 and query:
             self.search_ids=[s.id for s in self.shortcuts]
-            self.search_actions(query,(s.action for s in self.shortcuts))
+            self.search_actions(query,(s.action for s in self.shortcuts),
+                                tuple(finder.search_label(s) for s in self.shortcuts))
             return
         self.cancel_search()
         matches=None
@@ -670,7 +690,7 @@ class MainWindow(finder.SearchWindow):
                 group.setExpanded(expanded)
                 arrow.setIcon(icon("down" if expanded else "right",size=22))
             self.group_names[app_id].setText(
-                f'{self.apps[app_id].name} <span style="color:#aab5c4;font-weight:400;">({count})</span>')
+                f'{escape(self.apps[app_id].name)} <span style="color:#aab5c4;font-weight:400;">({count})</span>')
         self.empty.setText("No matching shortcuts." if searching else "Click Add Shortcut to create your first shortcut.")
         self.empty.setVisible(not any(counts.values()))
         self.control_timer.start()
@@ -744,7 +764,7 @@ class MainWindow(finder.SearchWindow):
                 row.setTextAlignment(4,Qt.AlignLeft|Qt.AlignVCenter)
                 row.setText(3,s.category)
                 row.setToolTip(3,s.category)
-                row.setToolTip(1," + ".join(key_labels(s.keys)) + (" · Muted" if s.muted else ""))
+                row.setToolTip(1,finder.key_text(s.display_keys).replace("<","&lt;"))
                 additions.append(row)
                 self.rows[s.id]=row
             if additions:
@@ -806,6 +826,8 @@ class MainWindow(finder.SearchWindow):
         self.remove_shortcuts(self.selected_ids())
 
     def add_category(self):
+        if not self.category.isEnabled():
+            return
         app_id=self.app_combo.currentData()
         if not app_id:
             return
@@ -829,8 +851,28 @@ class MainWindow(finder.SearchWindow):
         self.category.blockSignals(True)
         self.category.clear()
         self.category.addItems(self.store.categories(app_id))
-        self.category.setCurrentText("Edit")
+        self.practice_category="Edit"
+        self.category.setCurrentText(self.practice_category if self.category.isEnabled() else REFERENCE_CATEGORY)
         self.category.blockSignals(False)
+
+    def sequence_changed(self):
+        # An override belongs to one expression, not the next one entered in this dialog.
+        self.sequence_override.setChecked(False)
+        self.update_sequence_category()
+
+    def update_sequence_category(self):
+        text=self.sequence_input.text()
+        eligible=self.shortcut_mode.currentIndex()==1 and (
+            len(text)>MAX_AUTO_SEQUENCE or text==self.original_reference)
+        self.sequence_override.setVisible(eligible and bool(text))
+        reference=eligible and not self.sequence_override.isChecked()
+        if reference and self.category.isEnabled():
+            self.practice_category=self.category.currentText()
+            self.category.setCurrentText(REFERENCE_CATEGORY)
+        elif not reference and not self.category.isEnabled():
+            self.category.setCurrentText(self.practice_category)
+        self.category.setEnabled(not reference)
+        self.add_category_button.setEnabled(not reference)
 
     def open_editor(self,shortcut_id):
         shortcut=next((s for s in self.shortcuts if s.id==shortcut_id),None)
@@ -838,9 +880,15 @@ class MainWindow(finder.SearchWindow):
             return
         self.stop_capture()
         self.editing_id=shortcut.id
+        self.original_reference=("".join(map(chr,shortcut.keys[1:]))
+                                 if shortcut.keys[0]==REFERENCE_PREFIX else None)
         self.shortcut_mode.setCurrentIndex(mode_for(shortcut.keys))
         self.sequence_input.setText("".join(chr(k) for k in shortcut.keys[1:]) if self.shortcut_mode.currentIndex()==1 else "")
-        self.capture.set_keys(shortcut.keys); self.action.setText(shortcut.action)
+        self.sequence_override.setChecked(shortcut.sequence_override)
+        self.update_sequence_category()
+        self.capture.set_keys(shortcut.display_keys)
+        self.action.setMaxLength(max(120,len(shortcut.action.encode("utf-16-le"))//2))
+        self.action.setText(shortcut.action)
         self.app_combo.setCurrentIndex(self.app_combo.findData(shortcut.app_id))
         self.update_categories()
         self.category.setCurrentText(shortcut.category)
@@ -849,8 +897,10 @@ class MainWindow(finder.SearchWindow):
     def add_shortcut(self):
         self.stop_capture()
         self.editing_id=None
+        self.original_reference=None
         self.shortcut_mode.setCurrentIndex(0)
         self.sequence_input.clear()
+        self.action.setMaxLength(120)
         self.capture.set_keys(())
         self.action.clear()
         self.update_categories()
@@ -873,6 +923,7 @@ class MainWindow(finder.SearchWindow):
         self.sequence_input.setVisible(index == 1)
         self.capture.set_keys(())
         self.sequence_input.clear()
+        self.sequence_changed()
 
     def start_capture(self):
         self.observer.individual_recording=self.shortcut_mode.currentIndex()==2
@@ -934,9 +985,12 @@ class MainWindow(finder.SearchWindow):
         keys=self.editor_keys()
         if not keys:
             return
-        details=dict(app_id=self.app_combo.currentData(),keys=keys,
+        details=dict(app_id=self.app_combo.currentData(),keys=keys,sequence_override=self.sequence_override.isChecked(),
                      action=self.action.text().strip(),category=self.category.currentText().strip())
+        if previous and previous.reference_only:
+            details.update(enabled=True,muted=False)
         shortcut=replace(previous,**details) if previous else Shortcut(uuid.uuid4().hex,**details)
+        shortcut=shortcut.classified()
         try:
             self.store.save(shortcut)
         except (DuplicateShortcut, ValueError) as error:
@@ -956,6 +1010,8 @@ class MainWindow(finder.SearchWindow):
         mode=self.shortcut_mode.currentIndex()
         if mode==1:
             sequence=self.sequence_input.text()
+            if sequence==self.original_reference and not self.sequence_override.isChecked():
+                return (REFERENCE_PREFIX, *map(ord,sequence))
             if sequence and sequence.isprintable():
                 return (-1, *(ord(c) for c in sequence))
             self.error.setText("Enter one or more printable characters for the typed sequence.")
@@ -1032,6 +1088,7 @@ class MainWindow(finder.SearchWindow):
         self.update_enabled(ids if shortcut_id in ids else {shortcut_id},enabled)
 
     def update_enabled(self,ids,enabled):
+        ids={sid for sid in ids if not self.shortcuts[self.shortcut_index[sid]].reference_only}
         if not ids:
             return
         self.store.set_enabled(ids,enabled)
@@ -1040,7 +1097,7 @@ class MainWindow(finder.SearchWindow):
             check.blockSignals(True)
             check.setChecked(enabled)
             check.blockSignals(False)
-        self.shortcuts=self.store.shortcuts(); self.observer.configure(self.shortcuts,self.apps)
+        self.shortcuts=self.store.shortcuts(include_references=True); self.observer.configure(self.shortcuts,self.apps)
         if not enabled and self.trainer.pending and self.trainer.pending.shortcut.id in ids:
             self.dismiss_reminder()
         noun="shortcut" if len(ids)==1 else "shortcuts"
@@ -1048,7 +1105,7 @@ class MainWindow(finder.SearchWindow):
 
     def reload(self):
         previous=self.shortcuts
-        self.shortcuts=self.store.shortcuts()
+        self.shortcuts=self.store.shortcuts(include_references=True)
         self.observer.configure(self.shortcuts,self.apps)
         self.refresh_table(previous)
 
@@ -1082,7 +1139,7 @@ class MainWindow(finder.SearchWindow):
         self.practice_settings=self.store.get_settings()
         self.trainer.settings=self.practice_settings.copy()
         self.apps={a.id:a for a in self.store.applications()}
-        self.shortcuts=self.store.shortcuts(); self.observer.configure(self.shortcuts,self.apps)
+        self.shortcuts=self.store.shortcuts(include_references=True); self.observer.configure(self.shortcuts,self.apps)
         self.icons.clear(); self.refresh_table()
         self.refresh_apps(remapped.get(current,current))
         self.status.setText(f"{len(self.apps)-1} applications found · Check a row to enable practice")
@@ -1104,16 +1161,73 @@ class MainWindow(finder.SearchWindow):
         menu.addAction("Refresh installed applications",self.discover_apps)
         menu.exec(self.app_combo.mapToGlobal(point))
 
+    def export_backup(self):
+        self.stop_capture()
+        shortcuts=self.store.shortcuts(include_references=True)
+        if not shortcuts:
+            QMessageBox.information(self,"Export backup","There are no shortcuts to back up.")
+            return
+        apps={a.id:a for a in self.store.applications()}
+        counts=Counter(s.app_id for s in shortcuts)
+        dialog=BackupDialog(self,apps.values(),counts)
+        accepted=dialog.exec()
+        selected=dialog.selected_ids()
+        dialog.deleteLater()
+        if not accepted or not selected:
+            return
+        path,_=QFileDialog.getSaveFileName(self,"Export backup","ShortcutMaster backup.md","Markdown (*.md)")
+        if not path:
+            return
+        try:
+            content=format_backup([apps[key] for key in selected],shortcuts).encode("utf-8")
+            output=QSaveFile(path)
+            if not output.open(QIODevice.WriteOnly):
+                raise OSError(output.errorString())
+            if output.write(content)!=len(content) or not output.commit():
+                raise OSError(output.errorString())
+        except (OSError,ValueError) as error:
+            QMessageBox.warning(self,"Export failed",str(error))
+            return
+        total=sum(counts[key] for key in selected)
+        self.status.setText(f"Exported {total:,} shortcuts to {Path(path).name}")
+
+    def import_backup(self,groups,filename):
+        counts={key:len(rows) for key,(_,rows) in groups.items()}
+        dialog=BackupDialog(self,[app for app,_ in groups.values()],counts,restoring=True)
+        accepted=dialog.exec()
+        selected=dialog.selected_ids()
+        dialog.deleteLater()
+        if not accepted or not selected:
+            return
+        try:
+            added=self.store.import_backup([groups[key] for key in selected],filename)
+        except (sqlite3.Error,ValueError) as error:
+            QMessageBox.warning(self,"Import failed",f"No shortcuts imported. {error}")
+            return
+        if added:
+            self.undo_button.show()
+            self.apps={a.id:a for a in self.store.applications()}
+            self.refresh_apps()
+            self.collapsed.difference_update(selected)
+            self.reload()
+        skipped=sum(counts[key] for key in selected)-added
+        self.status.setText(f"{added:,} imported · {skipped:,} duplicates skipped")
+
     def import_markdown(self):
         self.stop_capture()
         path,_=QFileDialog.getOpenFileName(self,"Import shortcuts","","Markdown (*.md *.markdown *.mdown)")
         if not path:
             return
         try:
-            rows=list(read_rows(Path(path).read_text(encoding="utf-8-sig")))
-        except (OSError, UnicodeError) as error:
+            document=Path(path).read_text(encoding="utf-8-sig")
+            backup=parse_backup(document)
+        except (OSError, ValueError) as error:
             QMessageBox.warning(self,"Cannot read Markdown",str(error))
             return
+        if backup is not None:
+            self.import_backup(backup,Path(path).name)
+            return
+        rows=list(read_rows(document))
         if not rows:
             QMessageBox.information(self,"Import shortcuts",
                 "No data rows found. Include a Markdown table with Shortcut, Action and Category headers.")
@@ -1161,7 +1275,7 @@ class MainWindow(finder.SearchWindow):
                 for col in range(1,6):
                     item.setToolTip(col,item.text(col).replace("<","&lt;"))
             references=sum(s.reference_only for s in ready)
-            summary.setText(f"{len(ready)} ready · {references} finder only · {duplicates} duplicates")
+            summary.setText(f"{len(ready)} ready · {references} reference only · {duplicates} duplicates")
             confirm.setEnabled(bool(ready))
 
         destination.currentIndexChanged.connect(refresh)
@@ -1182,11 +1296,10 @@ class MainWindow(finder.SearchWindow):
         self.collapsed.discard(app_id)
         self.reload()
         saved=[s for s in ready if s.id in imported]
-        first=next((s for s in saved if not s.reference_only),None)
-        if first:
-            self.table.setCurrentItem(self.rows[first.id])
+        if saved:
+            self.table.setCurrentItem(self.rows[saved[0].id])
         references=sum(s.reference_only for s in saved)
-        self.status.setText(f"{len(saved)} imported · {references} finder only · {len(rows)-len(saved)} duplicates")
+        self.status.setText(f"{len(saved)} imported · {references} reference only · {len(rows)-len(saved)} duplicates")
 
     def undo_import(self):
         self.stop_capture()
@@ -1229,9 +1342,21 @@ Choose **Add Shortcut**, then select an **Application** or use **Browse** for an
 
 Choose **Individual key** for a single character or named key. Case matters. Tap and release a modifier by itself to record it.
 
+## Reference shortcuts
+
+Typed sequences of four or more characters default to **Reference**. Expressions like `f{char}` appear in one keycap in the table and Shortcut Finder. Search by action, expression or **Reference**. These shortcuts are excluded from training and automatic practice.
+
+To practice a literal sequence, click the pencil, check **Practice as typed sequence**, choose a category and save. Uncheck it to return to **Reference**.
+
+## Back up and restore shortcuts
+
+Choose **Export** or press **Ctrl+E**. Check the applications to include and save one Markdown file. All shortcuts for those apps are included, even disabled and reference entries. The file contains application paths and usage counts.
+
+Choose **Import** and open the unedited backup. Select the apps to restore. Existing keys and actions are skipped. Use **Undo import** to reverse the additions for each app separately.
+
 ## Import Markdown
 
-Rows with unsupported shortcut formatting are imported into **Improper format** as reference-only entries. They appear in Shortcut Finder for the destination app and never enter the main table, training or automatic practice.
+Unsupported imports and existing **Improper format** shortcuts appear under **Reference**.
 
 Use **Undo import** to choose a recorded import and remove its shortcuts and unused new categories, even after restarting. This includes edits and usage counts on those imported rows.
 
@@ -1281,6 +1406,7 @@ These apply while the main ShortcutMaster window is active:
 - **Ctrl+F** — Focus the editor’s application picker
 - **Ctrl+B** — Begin or End automatic practice
 - **Ctrl+I** — Import
+- **Ctrl+E** — Export backup
 - **Ctrl+Shift+I** — Undo import
 - **Ctrl+Shift+C** — Customize colors
 - **F1** — Help
@@ -1451,8 +1577,8 @@ After pressing Begin, minimize ShortcutMaster to keep automatic practice running
         self.status.setText("Automatic practice settings saved")
 
     def training_candidates(self, app_id, category=None, favorites_only=False):
-        return [s for s in self.shortcuts if (app_id == SYSTEM or s.app_id == app_id) and s.enabled and not s.muted
-                and (not favorites_only or s.favorite)
+        return [s for s in self.shortcuts if (app_id == SYSTEM or s.app_id == app_id)
+                and Trainer.practice_candidate(s, favorites_only)
                 and (category is None or s.category.casefold() in category)]
 
     def choose_training(self):

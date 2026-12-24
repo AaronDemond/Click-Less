@@ -75,7 +75,7 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(rows[4].action, "Last | tab")
         self.assertEqual(rows[2].category, "Tabs")
         self.assertTrue(rows[3].shortcut.reference_only)
-        self.assertEqual(rows[3].category,"Improper format")
+        self.assertEqual(rows[3].category,"Reference")
         self.assertIn("key", rows[3].status)
 
     def test_preview_reserves_only_accepted_keys_and_actions(self):
@@ -156,7 +156,7 @@ class ImportTests(unittest.TestCase):
                 all_rows=store.shortcuts(include_references=True)
                 saved=next(s for s in all_rows if s.id==reference.id)
                 self.assertEqual(saved,reference)
-                self.assertNotIn(saved.id,window.rows)
+                self.assertIn(saved.id,window.rows)
                 self.assertEqual(window.training_candidates("app"),[])
                 self.assertNotIn(frozenset(saved.keys),window.observer.targets)
                 fg=Foreground("editor.exe",123456)
@@ -164,7 +164,7 @@ class ImportTests(unittest.TestCase):
                 window.finder.search.setText("special")
                 self.assertEqual(len(window.finder.matches),1)
                 self.assertEqual(window.finder.matches[0].text(1),"Ctrl+Unknown")
-                self.assertIn("Improper format",window.finder.matches[0].text(0))
+                self.assertIn("Reference",window.finder.matches[0].text(0))
                 duplicate=list(preview([(1,"Ctrl+Unknown","Special command","Original")],
                                       "app",all_rows,store.categories("app")))[0]
                 self.assertEqual(duplicate.status,"Duplicate")

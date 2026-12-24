@@ -78,6 +78,14 @@ Results include the active application's shortcuts and System Wide shortcuts, in
 
 You can also describe what you want to do, such as “get my tab back.” Keyword matches appear immediately, followed by related saved actions after a short pause. Finder uses a bundled English MiniLM model that loads in the background at startup. Searches stay on your device, and keyword search remains available if the model cannot load.
 
+## Back up and restore shortcuts
+
+Choose **Export** (**Ctrl+E**). All applications with shortcuts start checked, including **System Wide**. Uncheck any apps you want to leave out, then choose **Export** and save one Markdown file. Searching the list only changes which apps you see.
+
+The file contains a readable table for each selected app and embedded restore data. It preserves key combinations, typed sequences, reference entries, categories, favorites, priority, practice status and usage counts. It also contains local application paths. Keep it private and unedited. Settings and import history are separate from the backup.
+
+Choose **Import** (**Ctrl+I**), open the backup, review the apps and choose **Import**. ShortcutMaster adds missing applications using their saved executable paths. It skips shortcuts whose keys or actions already exist in that application, including the built-in System Wide examples. **Undo import** reverses additions one app at a time.
+
 ## Import shortcuts from Markdown
 
 Choose **Import**, select a UTF-8 Markdown file, choose the destination application, and review the preview.
@@ -96,15 +104,15 @@ The importer reads every Markdown table containing columns named **Shortcut**, *
 
 Use `+` between keys in a combination. Adjacent printable characters form a typed sequence when there is more than one character. A single character or named key is an individual key. Named keys include **Enter**, **Space**, **Right Arrow**, **Num Pad -**, and **F5**.
 
-The import skips rows whose keys or action descriptions match an existing shortcut or an earlier accepted row in the file. Skipped rows leave existing shortcuts unchanged. Valid imported shortcuts start enabled and unmuted, with a priority of **5** and zero uses. Missing categories are created for the destination application.
+The import skips rows whose keys or action descriptions match an existing shortcut or an earlier accepted row in the file. Skipped rows leave existing shortcuts unchanged. Practice shortcuts start enabled and unmuted, with a priority of **5** and zero uses. Missing categories are created for the destination application.
 
-### Entries with unsupported formatting
+### Reference shortcuts
 
-Rows with unsupported shortcut formatting are retained as reference-only entries under **Improper format**, preserving the original shortcut text. The preview explains the formatting issue.
+Typed sequences of four or more characters default to **Reference**. A Vim expression such as `f{char}` appears in a single keycap. Named keys, combinations and sequences up to three characters keep their usual behavior. Existing **Improper format** entries and unsupported imports also appear under **Reference**.
 
-These entries appear only in Shortcut Finder for the destination application. They are excluded from the main shortcut table, training, and automatic practice. To find them, open the destination application, press **Ctrl+Alt+Shift+S**, and search for **Improper format**.
+Reference shortcuts appear in the main table with practice controls disabled. They never appear in Train or automatic practice. From the destination app, press **Ctrl+Alt+Shift+S** and search by action, expression or **Reference**.
 
-The **Improper format** category is reserved for reference-only entries. Importing a row into that category keeps it reference-only even when its keys are recognized.
+To practice a long sequence literally, click the pencil, check **Practice as typed sequence**, choose a category and save. This setting survives restarts. Uncheck it to return the sequence to **Reference**. You can also choose this option when adding a sequence. Importing a row with the category **Reference** or **Improper format** keeps it out of practice by default.
 
 ### Undo an import
 
@@ -128,6 +136,7 @@ Except for the global Finder shortcut, these commands apply within ShortcutMaste
 | Ctrl+T | Open or stop training |
 | Ctrl+B | Begin or end automatic practice |
 | Ctrl+I | Import Markdown |
+| Ctrl+E | Export a backup |
 | Ctrl+Shift+I | Undo an import |
 | Ctrl+S | Open Settings |
 | Ctrl+Shift+C | Customize colors |

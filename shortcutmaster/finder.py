@@ -5,12 +5,13 @@ from threading import Event
 from ctypes import wintypes as W
 
 from PySide6.QtCore import Qt, QEvent, QSize, QTimer
-from PySide6.QtGui import QColor, QCursor, QKeySequence, QShortcut, QPalette
+from PySide6.QtGui import QColor, QCursor, QKeySequence, QShortcut, QPalette, QPainter
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QStyledItemDelegate,
     QStyle, QStyleOptionViewItem)
 
-from .storage import REFERENCE_CATEGORY, SYSTEM
+from .storage import SYSTEM
+from .theme import mapped
 from .search import rank, semantic_matches, worker
 from .trainer import matches_application
 from .windows import key_labels
@@ -18,6 +19,12 @@ from .windows import key_labels
 
 def key_text(keys):
     return ("" if keys[0] == -1 else " + ").join(key_labels(keys))
+
+
+def search_label(shortcut):
+    if shortcut.reference_only:
+        return f"{shortcut.action} {shortcut.category} {key_text(shortcut.display_keys)}".casefold()
+    return shortcut.action.casefold()
 
 
 class ResultDelegate(QStyledItemDelegate):
@@ -33,8 +40,10 @@ class ResultDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index):
         width = self.parent().columnWidth(index.column())
+        if index.data(Qt.UserRole):
+            width -= 18
         _, height = self.text_layout(option.fontMetrics, width, index.data())
-        return QSize(width, max(39, height + 12))
+        return QSize(width, max(39, height + (20 if index.data(Qt.UserRole) else 12)))
 
     def paint(self, painter, option, index):
         style = QStyleOptionViewItem(option)
@@ -44,6 +53,17 @@ class ResultDelegate(QStyledItemDelegate):
         role = QPalette.HighlightedText if style.state & QStyle.State_Selected else QPalette.Text
         painter.save()
         painter.setFont(style.font)
+        if index.data(Qt.UserRole):
+            # Keep the entire expression in one keycap, including wrapped lines.
+            cap = style.rect.adjusted(5, 4, -5, -4)
+            cap.setLeft(max(cap.left(), cap.right() - style.fontMetrics.horizontalAdvance(text) - 18))
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(mapped(QColor("#777f85")))
+            painter.setBrush(mapped(QColor("#1c2125")))
+            painter.drawRoundedRect(cap, 6, 6)
+            style.rect = cap.adjusted(4, 0, -4, 0)
+            style.displayAlignment = Qt.AlignCenter
+            role = QPalette.Text
         painter.setPen(style.palette.color(role))
         wrap, _ = self.text_layout(style.fontMetrics, style.rect.width(), text)
         painter.drawText(style.rect.adjusted(5, 0, -5, 0),
@@ -187,18 +207,17 @@ class ShortcutFinder(SearchWindow):
             if s.reference_only:
                 has_references = True
                 label = f"{s.action} · {s.category}"
-                text = "".join(map(chr, s.keys[1:])) or "Unspecified"
-            else:
-                text = key_text(s.keys)
+            text = key_text(s.display_keys)
             item = QTreeWidgetItem(self.results, [label, text])
+            item.setData(1, Qt.UserRole, s.reference_only)
             item.setToolTip(0, label.replace("<", "&lt;"))
             item.setToolTip(1, text.replace("<", "&lt;"))
             item.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
             item.setForeground(1, QColor("#ffb454"))
-            self.rows.append((label.casefold(), item))
+            self.rows.append((search_label(s), item))
             self.actions.append(s.action)
         self.search.setPlaceholderText(
-            f"Search by action or type “{REFERENCE_CATEGORY}”…" if has_references else "Search by action…")
+            "Search by action, expression or “Reference”…" if has_references else "Search by action…")
         self.filter_rows("")
         screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         area = screen.availableGeometry()
@@ -257,7 +276,8 @@ class ShortcutFinder(SearchWindow):
         self.empty.setText("No matching actions" if self.rows else "No shortcuts saved for this application")
         if n:
             metrics = self.results.fontMetrics()
-            self.results.key_width = max(metrics.horizontalAdvance(item.text(1)) for item in self.matches) + 12
+            self.results.key_width = max(metrics.horizontalAdvance(item.text(1)) +
+                                         (32 if item.data(1, Qt.UserRole) else 12) for item in self.matches)
             self.results.update_columns()
             if selected in self.matches:
                 self.results.setCurrentItem(selected)

@@ -1,0 +1,128 @@
+"""Versioned Markdown backups. Ordinary Markdown still uses the table importer."""
+from collections import defaultdict
+from dataclasses import asdict
+import json
+from pathlib import PureWindowsPath
+import uuid
+
+from .storage import Application, Shortcut, SYSTEM, REFERENCE_PREFIX, long_sequence
+from .windows import key_labels
+
+
+TITLE = "# ShortcutMaster backup"
+MARKER = "<!-- ShortcutMaster backup v1\n"
+END = "\n-->"
+
+
+def _cell(text):
+    """Keep user text inside one table cell, even for Markdown or raw HTML."""
+    return "".join(f"&#{ord(c)};" if c in "\\|*_\x60[]<>~&\r\n" else c for c in text)
+
+
+def format_backup(apps, shortcuts):
+    """Only include the requested apps. Keep exact key codes for ambiguous labels."""
+    grouped = defaultdict(list)
+    for row in shortcuts:
+        grouped[row.app_id].append(row)
+    lines = [TITLE, "", "Use **Import** in ShortcutMaster to restore this file.", ""]
+    records = []
+    for app in apps:
+        if not grouped[app.id]:
+            continue
+        lines.extend([f"## {_cell(app.name)}", "",
+                      "| Shortcut | Action | Category | Enabled | Favorite | Priority | Times used |",
+                      "| --- | --- | --- | --- | --- | ---: | ---: |"])
+        rows = []
+        for row in grouped[app.id]:
+            keys = ("" if row.keys[0] == -1 else "+").join(key_labels(row.display_keys))
+            values = (keys, row.action, row.category, "Yes" if row.enabled else "No",
+                      "Yes" if row.favorite else "No", str(row.priority), str(row.uses))
+            lines.append("| " + " | ".join(map(_cell, values)) + " |")
+            data = asdict(row)
+            del data["id"], data["app_id"]
+            rows.append(data)
+        lines.append("")
+        records.append(dict(id=app.id, name=app.name, executable=app.executable,
+                            aliases=app.aliases, shortcuts=rows))
+    if not records:
+        raise ValueError("Select at least one application with shortcuts.")
+    # A Markdown comment keeps the restore data out of rendered views. Escape
+    # hyphens in strings so even a literal '-->' cannot close it prematurely.
+    payload = json.dumps(records, ensure_ascii=False).replace("--", r"\u002d\u002d")
+    return "\n".join(lines) + "\n" + MARKER + payload + END + "\n"
+
+
+def _text(value):
+    if not isinstance(value, str) or not value.strip() or "\0" in value:
+        raise ValueError
+    value.encode("utf-8")
+    return value
+
+
+def _path(value):
+    # Imported executable paths feed the Windows shell icon provider. Do not
+    # let a document direct it to a network share or device namespace.
+    path = PureWindowsPath(_text(value))
+    if path.suffix.lower() != ".exe" or value.startswith(("\\", "/")):
+        raise ValueError
+    return value
+
+
+def _shortcut(app_id, data):
+    keys = data["keys"]
+    if not isinstance(keys, list) or not keys or any(type(k) is not int for k in keys):
+        raise ValueError
+    if keys[0] in (-1, REFERENCE_PREFIX):
+        text = "".join(map(chr, keys[1:]))
+        text.encode("utf-8")
+        if keys[0] == -1 and not text:
+            raise ValueError
+    elif any(not 1 <= k <= 255 for k in keys):
+        raise ValueError
+    for field in ("enabled", "muted", "favorite", "sequence_override"):
+        if type(data[field]) is not bool:
+            raise ValueError
+    if data["sequence_override"] and not long_sequence(keys):
+        raise ValueError
+    if type(data["priority"]) is not int or not 1 <= data["priority"] <= 10:
+        raise ValueError
+    if type(data["uses"]) is not int or not 0 <= data["uses"] < 2**63:
+        raise ValueError
+    _text(data["action"])
+    _text(data["category"])
+    return Shortcut(uuid.uuid4().hex, app_id, **dict(data, keys=tuple(keys))).classified()
+
+
+def parse_backup(document):
+    """Return app/shortcut pairs or None for an ordinary Markdown document.
+
+    Never fall back to a single destination for a broken multi-app file.
+    Validate all entries before the user can confirm an import.
+    """
+    document = document.strip()
+    if document.partition("\n")[0] != TITLE and "<!-- ShortcutMaster backup" not in document:
+        return None
+    if not document.startswith(TITLE + "\n") or MARKER not in document or not document.endswith(END):
+        raise ValueError("Incomplete or unsupported ShortcutMaster backup.")
+    try:
+        records = json.loads(document.split(MARKER, 1)[1][:-len(END)])
+        if not isinstance(records, list) or not records:
+            raise ValueError
+        result = {}
+        for record in records:
+            app_id = _text(record["id"])
+            if app_id in result or not isinstance(record["aliases"], list):
+                raise ValueError
+            if app_id == SYSTEM:
+                app = Application(SYSTEM, "System Wide")
+            else:
+                executable = "" if record["executable"] == "" else _path(record["executable"])
+                app = Application(app_id, _text(record["name"]), executable, executable,
+                                  tuple(map(_path, record["aliases"])))
+            rows = record["shortcuts"]
+            if not isinstance(rows, list) or not rows:
+                raise ValueError
+            result[app_id] = (app, [_shortcut(app_id, row) for row in rows])
+        return result
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as error:
+        raise ValueError("Invalid ShortcutMaster backup data. Choose an intact export.") from error

@@ -7,13 +7,24 @@ import sqlite3
 import uuid
 from collections import Counter
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 SYSTEM = "system"
 DEFAULT_PRIORITY = 5
-REFERENCE_CATEGORY = "Improper format"
+REFERENCE_CATEGORY = "Reference"
+LEGACY_REFERENCE_CATEGORY = "Improper format"
 REFERENCE_PREFIX = -3
+MAX_AUTO_SEQUENCE = 3
+
+
+def is_reference_category(name):
+    return name.strip().casefold() in (REFERENCE_CATEGORY.casefold(), LEGACY_REFERENCE_CATEGORY.casefold())
+
+
+def long_sequence(keys):
+    # The -1 sequence marker is not a character.
+    return len(keys) > MAX_AUTO_SEQUENCE + 1 and keys[0] == -1
 
 class DuplicateShortcut(sqlite3.IntegrityError):
     """A key combination or action is already taken in this application."""
@@ -53,10 +64,22 @@ class Shortcut:
     uses: int = 0
     priority: int = DEFAULT_PRIORITY
     favorite: bool = False
+    sequence_override: bool = False
 
     @property
     def reference_only(self):
-        return bool(self.keys and self.keys[0] == REFERENCE_PREFIX)
+        return self.keys[:1] == (REFERENCE_PREFIX,) or (long_sequence(self.keys) and not self.sequence_override)
+
+    @property
+    def display_keys(self):
+        if self.reference_only:
+            return (REFERENCE_PREFIX, *self.keys[1:])
+        return self.keys
+
+    def classified(self):
+        if self.reference_only:
+            return replace(self, category=REFERENCE_CATEGORY, enabled=False, muted=False, sequence_override=False)
+        return self
 
 
 def data_directory() -> Path:
@@ -113,12 +136,25 @@ class Store:
         if "favorite" not in columns:
             self.db.execute("""ALTER TABLE shortcuts ADD COLUMN favorite INTEGER NOT NULL
                 DEFAULT 0 CHECK(favorite IN (0,1))""")
+        if "sequence_override" not in columns:
+            self.db.execute("""ALTER TABLE shortcuts ADD COLUMN sequence_override INTEGER NOT NULL
+                DEFAULT 0 CHECK(sequence_override IN (0,1))""")
         self.upsert_apps([Application(SYSTEM, "System Wide")])
         with self.db:
             # Previous versions counted practice responses. Reset once per database.
             if self.db.execute("INSERT OR IGNORE INTO metadata VALUES('organic_usage_v1','1')").rowcount:
                 self.db.execute("UPDATE shortcuts SET uses=0")
-            self.db.execute("UPDATE shortcuts SET enabled=0, muted=0 WHERE muted=1 AND keys NOT LIKE '[-3,%'")
+            self.db.execute("UPDATE shortcuts SET enabled=0, muted=0 WHERE muted=1")
+            # Keep the original key encoding, IDs and import history intact. An explicit
+            # override survives future launches even when the row is temporarily disabled.
+            self.db.execute("""UPDATE shortcuts SET category=?, enabled=0
+                WHERE (category<>? OR enabled<>0) AND
+                (json_extract(keys,'$[0]')=? OR (json_extract(keys,'$[0]')=-1
+                 AND json_array_length(keys)>? AND sequence_override=0))""",
+                (REFERENCE_CATEGORY,REFERENCE_CATEGORY,REFERENCE_PREFIX,MAX_AUTO_SEQUENCE+1))
+            self.db.execute("DELETE FROM categories WHERE name=?", (LEGACY_REFERENCE_CATEGORY,))
+            self.db.execute("""INSERT OR IGNORE INTO categories(app_id,name)
+                SELECT app_id,category FROM shortcuts WHERE category=?""", (REFERENCE_CATEGORY,))
         if not self.db.execute("SELECT 1 FROM metadata WHERE key='initialized'").fetchone():
             # Examples start disabled; checking a row starts practice.
             for keys, action, category in [((17,67),"Copy","Edit"), ((17,86),"Paste","Edit"),
@@ -216,7 +252,8 @@ class Store:
 
     def shortcuts(self, include_references=False):
         rows = (Shortcut(r['id'],r['app_id'],tuple(json.loads(r['keys'])),r['action'],r['category'],
-                         bool(r['muted']),bool(r['enabled']),r['uses'],r['priority'],bool(r['favorite']))
+                         bool(r['muted']),bool(r['enabled']),r['uses'],r['priority'],bool(r['favorite']),
+                         bool(r['sequence_override']))
                 for r in self.db.execute("SELECT * FROM shortcuts ORDER BY rowid"))
         return [s for s in rows if include_references or not s.reference_only]
 
@@ -225,15 +262,14 @@ class Store:
         custom = [r[0] for r in self.db.execute(
             "SELECT name FROM categories WHERE app_id=? ORDER BY name COLLATE NOCASE", (app_id,))]
         seen = {name.casefold() for name in defaults}
-        seen.add(REFERENCE_CATEGORY.casefold())
-        return defaults + [name for name in custom if name.casefold() not in seen]
+        return defaults + [name for name in custom if name.casefold() not in seen and not is_reference_category(name)]
 
     def add_category(self, app_id, name):
         name = name.strip()
         if not name:
             raise ValueError("Enter a category name.")
-        if name.casefold() == REFERENCE_CATEGORY.casefold():
-            raise ValueError(f"{REFERENCE_CATEGORY} is reserved for Shortcut Finder imports.")
+        if is_reference_category(name):
+            raise ValueError("Reference is reserved for shortcuts excluded from practice.")
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) VALUES(?,?)", (app_id,name))
         return next(item for item in self.categories(app_id) if item.casefold() == name.casefold())
@@ -259,38 +295,56 @@ class Store:
             for shortcut in shortcuts:
                 if shortcut.app_id not in references:
                     references[shortcut.app_id] = self._reference_keys(shortcut.app_id)
-                self._write_shortcut(shortcut, references[shortcut.app_id])
+                self._write_shortcut(shortcut.classified(), references[shortcut.app_id])
 
     def import_shortcuts(self, shortcuts, filename):
         if not shortcuts:
             return None
-        app_id = shortcuts[0].app_id
         with self._shortcut_transaction():
-            existing = {r[0].casefold() for r in self.db.execute(
-                "SELECT name FROM categories WHERE app_id=?", (app_id,))}
-            added = []
-            created = set()
-            references = self._reference_keys(app_id)
-            for s in shortcuts:
-                if s.app_id != app_id:
-                    raise ValueError("An import must contain shortcuts for one application.")
-                if self.db.execute("SELECT 1 FROM shortcuts WHERE id=?", (s.id,)).fetchone():
-                    continue
-                try:
-                    self._write_shortcut(s, references)
-                except DuplicateShortcut:
-                    continue
-                added.append(s.id)
-                category = s.category.strip() or "General"
-                if category.casefold() not in existing:
-                    created.add(category)
-                    existing.add(category.casefold())
-            if not added:
-                return None
-            batch = self.db.execute(
-                "INSERT INTO imports(app_id,filename,new_categories) VALUES(?,?,?)",
-                (app_id, filename, json.dumps(sorted(created)))).lastrowid
-            self.db.executemany("INSERT INTO imported_rows VALUES(?,?)", ((sid,batch) for sid in added))
+            return self._import_batch(shortcuts[0].app_id, shortcuts, filename)
+
+    def import_backup(self, groups, filename):
+        """Commit all selected apps together, keeping one undo entry per app."""
+        imported = 0
+        with self._shortcut_transaction():
+            for app, shortcuts in groups:
+                created = self.db.execute("INSERT OR IGNORE INTO applications VALUES(?,?,?,?)",
+                    (app.id, app.name, app.executable, app.icon_path)).rowcount
+                if created:
+                    self.db.executemany("INSERT OR IGNORE INTO app_aliases VALUES(?,?)",
+                                        ((app.id, path) for path in app.aliases))
+                batch = self._import_batch(app.id, shortcuts, filename)
+                if batch is not None:
+                    imported += len(self.imported_ids(batch))
+        return imported
+
+    def _import_batch(self, app_id, shortcuts, filename):
+        existing = {r[0].casefold() for r in self.db.execute(
+            "SELECT name FROM categories WHERE app_id=?", (app_id,))}
+        added = []
+        created = set()
+        references = self._reference_keys(app_id)
+        for s in shortcuts:
+            s = s.classified()
+            if s.app_id != app_id:
+                raise ValueError("An import must contain shortcuts for one application.")
+            if self.db.execute("SELECT 1 FROM shortcuts WHERE id=?", (s.id,)).fetchone():
+                continue
+            try:
+                self._write_shortcut(s, references)
+            except DuplicateShortcut:
+                continue
+            added.append(s.id)
+            category = s.category.strip() or "General"
+            if category.casefold() not in existing:
+                created.add(category)
+                existing.add(category.casefold())
+        if not added:
+            return None
+        batch = self.db.execute(
+            "INSERT INTO imports(app_id,filename,new_categories) VALUES(?,?,?)",
+            (app_id, filename, json.dumps(sorted(created)))).lastrowid
+        self.db.executemany("INSERT INTO imported_rows VALUES(?,?)", ((sid,batch) for sid in added))
         return batch
 
     def imported_ids(self, batch):
@@ -329,8 +383,8 @@ class Store:
     def _write_shortcut(self, shortcut, references):
         if not shortcut.keys or not shortcut.action.strip():
             raise ValueError("Record a shortcut and enter an action.")
-        if not shortcut.reference_only and shortcut.category.strip().casefold() == REFERENCE_CATEGORY.casefold():
-            raise ValueError(f"{REFERENCE_CATEGORY} is reserved for Shortcut Finder imports.")
+        if not shortcut.reference_only and is_reference_category(shortcut.category):
+            raise ValueError("Choose a different category for a practice shortcut.")
         if type(shortcut.priority) is not int or not 1 <= shortcut.priority <= 10:
             raise ValueError("Priority must be a whole number from 1 to 10.")
         combination = canonical_keys(shortcut.keys)
@@ -351,15 +405,16 @@ class Store:
         if shortcut.reference_only:
             references[combination] = shortcut.id
         self.db.execute('''INSERT INTO shortcuts
-                (id,app_id,keys,action,category,muted,enabled,uses,priority,favorite)
-                VALUES(?,?,?,?,?,?,?,?,?,?)
+                (id,app_id,keys,action,category,muted,enabled,uses,priority,favorite,sequence_override)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET app_id=excluded.app_id, keys=excluded.keys,
                 action=excluded.action, category=excluded.category,
                 muted=excluded.muted, enabled=excluded.enabled, priority=excluded.priority,
-                favorite=excluded.favorite''',
+                favorite=excluded.favorite, sequence_override=excluded.sequence_override''',
                 (shortcut.id,app_id,keys,action,
                  shortcut.category.strip() or "General",int(shortcut.muted),
-                 int(shortcut.enabled),shortcut.uses,shortcut.priority,int(shortcut.favorite)))
+                 int(shortcut.enabled),shortcut.uses,shortcut.priority,int(shortcut.favorite),
+                 int(shortcut.sequence_override and long_sequence(shortcut.keys))))
         self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) VALUES(?,?)",
                             (shortcut.app_id, shortcut.category.strip() or "General"))
 
@@ -372,7 +427,8 @@ class Store:
 
     def set_enabled(self, ids, enabled):
         with self.db:
-            self.db.executemany("UPDATE shortcuts SET enabled=? WHERE id=?", ((int(enabled),sid) for sid in ids))
+            self.db.executemany("UPDATE shortcuts SET enabled=? WHERE id=? AND category<>?",
+                                ((int(enabled),sid,REFERENCE_CATEGORY) for sid in ids))
 
     def get_settings(self):
         defaults={"chance":0.5,"interval":5.0,"apps":None,"seconds":30,"visibility":"show"}

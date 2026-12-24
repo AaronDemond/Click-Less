@@ -184,8 +184,6 @@ class ShortcutDelegate(QStyledItemDelegate):
             layout.setAlignment(Qt.AlignCenter)
             check=QCheckBox()
             layout.addWidget(check)
-            check.setToolTip("Enable practice for this shortcut" if column==0 else
-                             "Include in Favorites only when enabled")
             callback=self.window.toggle_enabled if column==0 else self.window.update_favorite
             check.toggled.connect(lambda checked:callback(widget.sid,checked))
         elif column==1:
@@ -211,13 +209,18 @@ class ShortcutDelegate(QStyledItemDelegate):
         column=index.column()
         s=self.shortcut(index)
         widget.sid=s.id
+        if column in (0,5,6):
+            widget.setEnabled(not s.reference_only)
         if column in (0,6):
             check=widget.findChild(QCheckBox)
+            check.setToolTip("Reference only. Edit to allow practice." if s.reference_only else
+                             "Enable practice for this shortcut" if column==0 else
+                             "Include in Favorites only when enabled")
             check.setAccessibleName(f"Enable {s.action}" if column==0 else f"Favorite {s.action}")
             with QSignalBlocker(check):
                 check.setChecked(s.enabled if column==0 else s.favorite)
         elif column==1:
-            widget.set_keys(s.keys)
+            widget.set_keys(s.display_keys)
         elif column==5:
             widget.setAccessibleName(f"Priority {s.action}")
             with QSignalBlocker(widget):
@@ -311,6 +314,8 @@ QCheckBox { spacing:14px; background:transparent; }
 QCheckBox::indicator { width:21px; height:21px; border:1px solid #c5c9cc; border-radius:4px; background:#0c1114; }
 QCheckBox::indicator:checked { background:#ff9100; border:2px solid #ffb33b; }
 QCheckBox::indicator:hover { border-color:#ff9100; }
+QCheckBox::indicator:disabled { border-color:#464d51; background:#171b1e; }
+PriorityPicker:disabled { color:#777f85; border-color:#464d51; }
 QToolTip { color:#f5f5f5; background:#242b30; border:1px solid #606971; padding:7px; font-size:10px; }
 QMenu { background:#161c20; border:1px solid #525a61; padding:5px; }
 QMenu::item { padding:9px 24px; }

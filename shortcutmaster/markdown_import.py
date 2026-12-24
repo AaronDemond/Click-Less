@@ -5,7 +5,8 @@ import uuid
 
 from markdown_it import MarkdownIt
 
-from .storage import REFERENCE_CATEGORY, REFERENCE_PREFIX, Shortcut, canonical_keys
+from .storage import (REFERENCE_CATEGORY, REFERENCE_PREFIX, Shortcut, canonical_keys,
+                      is_reference_category, long_sequence)
 from .windows import KEY_NAMES, MODIFIERS
 
 
@@ -22,6 +23,8 @@ for symbol in "0123456789*+-./":
 
 
 def mode_for(keys):
+    if keys[0] == REFERENCE_PREFIX:
+        return 1
     if keys[0] == -1:
         return 2 if len(keys) == 2 else 1
     return 2 if len(keys) == 1 else 0
@@ -107,23 +110,25 @@ def preview(rows, app_id, existing, categories):
             keys = parse_keys(text)
             if not action or not category:
                 raise ValueError("Missing action or category")
-            if category.casefold() == REFERENCE_CATEGORY.casefold():
+            if is_reference_category(category):
                 raise ValueError("Reference category")
-            row.status = "Ready"
+            if long_sequence(keys):
+                row.category = REFERENCE_CATEGORY
+                row.status = "Reference · More than 3 characters"
+            else:
+                row.status = "Ready"
         except ValueError as error:
             keys = (REFERENCE_PREFIX, *map(ord, text))
             action = action or text or "Unspecified action"
             row.category = REFERENCE_CATEGORY
-            row.status = f"Finder only · {error}"
+            row.status = f"Reference · {error}"
         combination = canonical_keys(keys)
         if combination in seen_keys or action in seen_actions:
             row.status = "Duplicate"
         else:
             seen_keys.add(combination)
             seen_actions.add(action)
-            reference = keys[0] == REFERENCE_PREFIX
-            if not reference:
+            if row.category != REFERENCE_CATEGORY:
                 row.category = names.setdefault(category.casefold(), category)
-            row.shortcut = Shortcut(uuid.uuid4().hex, app_id, keys, action, row.category,
-                                    muted=reference, enabled=not reference)
+            row.shortcut = Shortcut(uuid.uuid4().hex, app_id, keys, action, row.category).classified()
         yield row
