@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBox
     QTreeWidgetItem, QHeaderView, QComboBox, QDoubleSpinBox, QCheckBox, QFileIconProvider,
     QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QAbstractItemView,
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
-    QGridLayout, QScrollArea, QColorDialog, QSizePolicy)
+    QGridLayout, QScrollArea, QColorDialog, QSizePolicy, QSpacerItem)
 from .theme import Theme, DEFAULTS, SCHEMES, color, custom_colors, editable_colors, selected_scheme
 from .storage import (DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATEGORY,
                       REFERENCE_PREFIX, MAX_AUTO_SEQUENCE)
@@ -179,6 +179,7 @@ class AppSection(QFrame):
     def __init__(self, window, app_id, first):
         super().__init__()
         self.setObjectName("appSection")
+        self.app_id = app_id
         self.first = first
         self.layout_box = QVBoxLayout(self)
         self.layout_box.setContentsMargins(0, 0, 0, 0)
@@ -197,7 +198,8 @@ class AppSection(QFrame):
             self.disclosure = app_disclosure(title, lambda: window.toggle_app_table(app_id))
             self.top_edge = line("tableEdge")
             self.layout_box.addWidget(self.top_edge)
-            self.layout_box.addSpacing(32 if window.theme.large_mode else 24)
+            self.title_gap = QSpacerItem(0, 0)
+            self.layout_box.addSpacerItem(self.title_gap)
             self.layout_box.addLayout(title)
             self.tab_strip = QWidget()
             strip = QVBoxLayout(self.tab_strip)
@@ -233,6 +235,7 @@ class AppSection(QFrame):
     def sync_columns(self, window):
         if not self.first:
             self.picture.setFixedSize(window.app_picture.size())
+            self.sync_title_gap(window)
         source = window.table.header()
         self.header.large = source.large
         self.header.setFixedHeight(window.row_height)
@@ -242,6 +245,13 @@ class AppSection(QFrame):
                 self.header.resizeSection(column, source.sectionSize(column))
         self.header.position_check()
         self.header.viewport().update()
+
+    def sync_title_gap(self, window):
+        gap = 32 if window.theme.large_mode else 24
+        # The first heading sits outside the tree, which already adds this space.
+        if window.multi_app and self.app_id == window.selected_apps[1] and window.active_app in window.folded_apps:
+            gap -= window.content.spacing() + window.table.frameWidth()
+        self.title_gap.changeSize(0, gap)
 
     def show_count(self, group, count, enabled, folded):
         self.header.setVisible(not folded)
@@ -628,7 +638,13 @@ class MainWindow(finder.SearchWindow):
         self.content.setContentsMargins(12,6,12,0)
         self.content.setSpacing(10)
         center.addLayout(self.content,1)
-        title=QHBoxLayout()
+        self.title_bar = QHBoxLayout()
+        self.app_heading = QWidget()
+        title = QHBoxLayout(self.app_heading)
+        title.setContentsMargins(0, 0, 0, 0)
+        title.setSpacing(10)
+        self.title_bar.addWidget(self.app_heading)
+        self.title_bar.addStretch()
         self.app_picture=QLabel()
         title.addWidget(self.app_picture)
         self.app_title = AppTitle()
@@ -638,14 +654,14 @@ class MainWindow(finder.SearchWindow):
         self.settings_button=icon_button("settings","Settings (Ctrl+S)")
         self.help_button.clicked.connect(self.show_help)
         self.settings_button.clicked.connect(self.practice_dialog)
-        title.addWidget(self.help_button)
-        title.addWidget(self.settings_button)
+        self.title_bar.addWidget(self.help_button)
+        self.title_bar.addWidget(self.settings_button)
         self.add_button=QPushButton("Add shortcut")
         self.add_button.setObjectName("addShortcut")
         set_icon(self.add_button,"plus")
         self.add_button.clicked.connect(self.add_shortcut)
-        title.addWidget(self.add_button)
-        self.content.addLayout(title)
+        self.title_bar.addWidget(self.add_button)
+        self.content.addLayout(self.title_bar)
 
         self.filters=QGridLayout()
         self.filters.setSpacing(0)
@@ -957,6 +973,7 @@ class MainWindow(finder.SearchWindow):
         vertical_transfer=self.sidebar.width() < (245 if large else 205)
         if getattr(self,"layout_mode",None)!=(narrow,stacked,vertical_transfer):
             self.layout_mode=narrow,stacked,vertical_transfer
+            self.position_app_heading()
             self.transfer.addWidget(self.export_button,2 if vertical_transfer else 1,0 if vertical_transfer else 1)
             self.filters.addWidget(self.search_container,1 if stacked else 0,0 if stacked else 4,1,5 if stacked else 1)
             self.search_layout.setContentsMargins(0,4 if stacked else 0,0,(8 if stacked else 10) if large else (4 if stacked else 5))
@@ -1037,8 +1054,20 @@ class MainWindow(finder.SearchWindow):
                     item.setSelected(False)
         self.apply_filter(self.catalog_matches)
 
+    def position_app_heading(self):
+        if self.multi_app and self.active_app in self.folded_apps:
+            # When search takes a whole row, keep the heading below it.
+            stacked = self.layout_mode[1] if getattr(self, "layout_mode", None) else False
+            row = 2 if stacked else 0
+            index = self.filters.indexOf(self.app_heading)
+            if index < 0 or self.filters.getItemPosition(index)[0] != row:
+                self.filters.addWidget(self.app_heading, row, 0, 1, 5 if stacked else 4)
+        elif self.title_bar.indexOf(self.app_heading) < 0:
+            self.title_bar.insertWidget(0, self.app_heading)
+
     def update_app_disclosures(self):
         folded = self.active_app in self.folded_apps and not self.grouped
+        self.position_app_heading()
         self.disclosure.setVisible(not self.grouped)
         update_disclosure(self.disclosure, self.app_title.full_text, folded, self.theme.large_mode)
         for button in self.tabs.buttons():
@@ -1048,6 +1077,7 @@ class MainWindow(finder.SearchWindow):
         self.table.setVisible(not folded or self.multi_app)
         for previous, key in zip(self.selected_apps, self.selected_apps[1:]):
             section = self.sections[key]
+            section.sync_title_gap(self)
             section.top_edge.setVisible(previous not in self.folded_apps)
             update_disclosure(section.disclosure, self.apps[key].name,
                               key in self.folded_apps, self.theme.large_mode)
