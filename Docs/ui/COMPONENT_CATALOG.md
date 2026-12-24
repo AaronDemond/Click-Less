@@ -7,6 +7,8 @@
 | Show theme-aware icon action | [icon_button / set_icon](../../clickless/widgets.py) | Main UI and row actions | Accessible tooltip/name; refresh artwork on theme changes. |
 | Show long title without losing full text | [ElidingLabel](../../clickless/widgets.py) | Reminder and UsageDialog | Plain text, retained full text, resized elision. |
 | Reuse row controls while scrolling | [ShortcutDelegate](../../clickless/widgets.py) | Main table | Binds current ID; blocks value signals during refresh. |
+| Sort catalog columns | [CatalogHeader](../../clickless/ui.py) | Main table | Paints the active column with accent; sectionClicked → `sort_by_header`. |
+| Drag application groups | [GroupDragOverlay](../../clickless/ui.py) plus `QFrame#groupHeader` | Main table | Overlay is mouse-transparent; header OpenHandCursor; commit through `save_app_order`. |
 | Draw application rows | [AppDelegate](../../clickless/widgets.py) | Application picker | App text/icon presentation. |
 | Present practice prompt | [Reminder](../../clickless/ui.py) | Automatic practice and Train | Shared geometry; does not accept keyboard focus; specialized lifetime. |
 | Browse ranked lookup results | [ResultsTree / ResultDelegate](../../clickless/finder.py) | ShortcutFinder | Wrapped action/key text, reference keycaps, main input retains focus. |

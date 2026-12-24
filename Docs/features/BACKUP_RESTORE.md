@@ -34,7 +34,7 @@ The v2 payload carries application ID, name, executable and aliases, and each sh
 | `uses` | Lifetime Times Used total |
 | `usage_history` | Stored `{day, uses}` rows only; unused gap days are omitted |
 
-Restore generates new shortcut IDs. An app's icon path is not exported separately; parsed non-System apps use the executable as icon path. Categories are recreated from restored shortcut category names for that application only. Empty unused category names are not exported as a separate list. A restored application therefore receives only names used by the restored rows.
+Restore generates new shortcut IDs. An app's icon path is not exported separately; parsed non-System apps use the executable as icon path. Categories are recreated from restored shortcut category names for that application only. Empty unused category names are not exported as a separate list. A restored application therefore receives only names used by the restored rows. Catalog `app_order` is not part of the backup payload, so restore does not reproduce dragged group sequence.
 
 Settings, custom colors, reminder geometry and prior import history remain outside the backup. Restore creates new import batches rather than copying original import membership.
 

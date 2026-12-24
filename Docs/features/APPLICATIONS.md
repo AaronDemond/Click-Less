@@ -25,7 +25,7 @@ This is the owning page for application merges and the practice-duplicate cleanu
 
 Related same-name launcher/client paths can merge when their installation relationship matches. Same-name unrelated installations must not be merged merely for sharing a name. Version identity uses package-family, versioned-directory or product metadata where available; preferred candidates rank installed executables and versions. Startup calls `merge_discovered_apps([])` before the catalog is shown. Later discovery calls it again only when the scan contains a new application ID.
 
-A merge keeps the preferred application record. Shortcuts, categories and import batches move to that app, and saved practice selections are remapped. Related launcher/client merges keep the donor executable as an alias. Version merges do not keep the older executable as an alias.
+A merge keeps the preferred application record. Shortcuts, categories and import batches move to that app, and saved practice selections and `app_order` IDs are remapped. Related launcher/client merges keep the donor executable as an alias. Version merges do not keep the older executable as an alias.
 
 ### Practice identity
 
@@ -68,7 +68,7 @@ Usage updates, donor deletion, import remapping and cleanup share one immediate 
 | Two leftover practice duplicates in an already-merged app | Highest `rowid` remains | Cleanup winner is the newest stored row. |
 | Related launcher and client with conflicting practice rows | Apps merge and one practice identity remains | Related-app merges no longer skip conflicts. |
 
-After a merge, the UI remaps current selection, collapsed groups and the current training app, reloads shortcuts and reconfigures observation. A same-ID metadata refresh reloads applications and reconfigures observation without remapping IDs. Prior-version executables are not automatically retained as launcher aliases; matching executable filenames among old aliases are cleaned up.
+After a merge, the UI reloads `app_order` from Store, remaps current selection, collapsed groups and the current training app, reloads shortcuts and reconfigures observation. A same-ID metadata refresh reloads applications and reconfigures observation without remapping IDs. Prior-version executables are not automatically retained as launcher aliases; matching executable filenames among old aliases are cleaned up.
 
 ## Failure, lifetime and constraints
 

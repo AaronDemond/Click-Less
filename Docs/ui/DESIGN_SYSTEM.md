@@ -29,6 +29,8 @@ See [theme behavior](../features/THEMES.md) for commit/cancel and persistence. U
 
 MainWindow's minimum is 480×400; it chooses an initial size and adapts toolbar columns/widths and table columns on resize. Shortcut editor is a separate dialog with scrolling. Reminder can be dragged/resized and fitted to available screen geometry. Finder caps its size to the current screen's available area, wraps long action/key text and limits its key column relative to viewport width.
 
+Catalog group drag paints `GroupDragOverlay` with the `surface` role and snapshots of each visible group. The lifted header snapshot temporarily sets `QFrame#groupHeader` to `surface` with no border. `CatalogHeader` fills the active sort column with mixed `surface`/`accent` (0.22) and a 3 px accent underline, using DemiBold accent text instead of Qt's sort indicator. Theme.changed repaints the header viewport. Viewport grabs during drag are not a verified high-DPI contract.
+
 These are code-observed layout mechanisms. They do not establish a verified support matrix across DPI scales, multi-monitor transitions or screen readers.
 
 ## Verification

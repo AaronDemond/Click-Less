@@ -23,7 +23,7 @@ Bindings live in [MainWindow.__init__/build_ui](../../clickless/ui.py), [Shortcu
 | Ctrl+Shift+N | Add category / add_category | Editor QShortcut |
 | Alt+S / Alt+C | Save / cancel | Editor |
 | Enter on Save | save_button.click | Focused editor Save, explicit event filter |
-| Escape | clear_main_focus | Main window; specialized capture contexts below |
+| Escape | `_cancel_group_drag` then `clear_main_focus` | Main window. During an application-group drag the event filter consumes Escape and does not clear focus. |
 | Ctrl+Alt+Shift+S | Finder invocation | Global Windows hotkey with hook fallback |
 | Up/Down | Browse matches | Finder search field |
 | Escape | dismiss | Finder |
@@ -31,7 +31,7 @@ Bindings live in [MainWindow.__init__/build_ui](../../clickless/ui.py), [Shortcu
 
 ## Context-sensitive Escape and capture
 
-Editor combination recording uses Escape to cancel; Individual key mode can record Escape. Main-table performed search captures Escape as the searched shortcut and moves focus to search type. Train consumes Escape to skip only when the active prompt does not itself expect Escape and the event is in the prompt's app/time window. If Escape is the answer, use the Skip button to skip.
+Editor combination recording uses Escape to cancel; Individual key mode can record Escape. An in-progress catalog group drag consumes Escape and restores the previous group order. Main-table performed search captures Escape as the searched shortcut and moves focus to search type. Train consumes Escape to skip only when the active prompt does not itself expect Escape and the event is in the prompt's app/time window. If Escape is the answer, use the Skip button to skip. There is no keyboard binding that moves an application group.
 
 These routes cross Qt shortcut handling and the native hook; consult [event routing](../patterns/EVENT_HANDLING.md) before changing precedence. Text fields, modal dialogs and other windows may have their own standard Qt bindings. The table above is registration evidence, not a complete native conflict audit.
 

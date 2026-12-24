@@ -24,7 +24,7 @@ Import duplicates are intentional partial acceptance. Store records accepted IDs
 
 ## Limits and diagnostics
 
-Practice enable/disable uses the same caught-error recovery as priority and favorite. Deletion and settings saves do not. Do not describe all persistence errors as recoverable in place. Startup migrations also are not an all-encompassing user-visible recovery workflow.
+Practice enable/disable uses the same caught-error recovery as priority and favorite. Deletion, settings saves and `save_app_order` from `_commit_group_order` do not. Do not describe all persistence errors as recoverable in place. Startup migrations also are not an all-encompassing user-visible recovery workflow.
 
 Semantic exceptions use Python logging; there is no documented application-specific rotating log/redaction system. User dialogs can include exception text and paths. Use synthetic paths and payloads in bug reports; do not paste live catalogs or personal data as diagnostics.
 

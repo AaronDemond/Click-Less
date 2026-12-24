@@ -27,7 +27,9 @@ The hook ignores injected input. On nonmodifier key-down, Finder handling preced
 
 Standalone modifiers are detected on release by `SoloModifier`. Their handling is distinct from nonmodifier key-down; do not infer identical suppression for every key type without native verification. Character translation uses the foreground keyboard layout, while chord comparison uses normalized virtual modifiers.
 
-Finder can be refocused without replacing its query. Escape is context-specific: main-window focus clearing, recording cancellation or individual-key input, performed-search query, Finder dismissal, or Train skip/answer. See [keyboard inventory](../ui/KEYBOARD_SHORTCUTS.md).
+Finder can be refocused without replacing its query. Escape is context-specific: canceling an in-progress catalog group drag (application event filter, consumed), main-window focus clearing, recording cancellation or individual-key input, performed-search query, Finder dismissal, or Train skip/answer. See [keyboard inventory](../ui/KEYBOARD_SHORTCUTS.md).
+
+While a group drag is active, the same filter also consumes left-button move and release so the overlay keeps the pointer after it leaves the header. Close calls `_cancel_group_drag` before tearing down the table.
 
 ## Prevent duplicate writes and stale controls
 

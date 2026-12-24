@@ -28,7 +28,7 @@ A 140 ms debounce submits semantic comparison to a single process-wide executor.
 
 New query, new Finder scope or hiding Finder cancels the prior request using timer stops, a cancellation Event and future cancellation. Closing the main window also cancels the table search through `MainWindow.closeEvent`, then closes Finder. Hide-to-tray leaves the main window process alive and does not cancel that table search. Losing focus of the main search field does not cancel action/semantic search. Running encoding is cooperative; checks occur between batches and before returning. Model-load failure is logged and cached as unavailable; keyword results remain. Search exceptions retain immediate results.
 
-Finder displays ranked order and preserves an explicitly navigated selection if it survives. Main-table action search uses the same returned matches as a set, preserving grouped catalog order instead of reordering by relevance.
+Finder displays ranked order and preserves an explicitly navigated selection if it survives. Main-table action search uses the same returned matches as a set, preserving grouped catalog order (saved `app_order`, then column sort inside each group) instead of reordering by relevance.
 
 ## Performed-key search
 

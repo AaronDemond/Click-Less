@@ -29,6 +29,18 @@ Evidence: [UiTests.test_duplicate_validation_preserves_data](../../tests/test_ui
 
 Sources: `MainWindow.update_enabled` in [ui.py](../../clickless/ui.py) and `Store.set_enabled` in [storage.py](../../clickless/storage.py). Recovery text and retained state are specified in [error handling](../patterns/ERROR_HANDLING.md). Evidence: the `test_practice_persistence_*` methods in [UiTests](../../tests/test_ui.py).
 
+## Reorder catalog groups
+
+| Step | Sender → receiver | Payload and validation | Result |
+| --- | --- | --- | --- |
+| 1 | Group header mouse move past start-drag distance → `_group_header_event` | `group_app_id` on the header | Install an application event filter, closed-hand cursor, grab visible groups into `GroupDragOverlay`. |
+| 2 | Mouse move → `_move_group_drag` | Global position | Edge auto-scroll. Other groups animate around a gap. Overlay follows the pointer. |
+| 3 | Escape → `_cancel_group_drag` | Key press, not auto-repeat | Drop visuals, restore cursor, no Store write. |
+| 4 | Left-button release in a new slot → `_finish_group_drag` | Drop index among visible groups | Queue `_commit_group_order` on the next timer turn so the header is not reparented during the release. |
+| 5 | UI → `Store.save_app_order` then `place_groups` | List of application IDs | Persist `metadata.app_order` and restack groups without deleting shortcut rows. `_commit_group_order` does not catch a failed write. |
+
+Column-header clicks stay in the UI: `sort_by_header` → `apply_column_sort`. They do not call Store. Details are on [catalog table order](../features/CATALOG.md#table-order).
+
 ## Import and undo
 
 `MainWindow.import_markdown` reads UTF-8 text with optional BOM, attempts backup detection, and otherwise parses Markdown tables. `read_rows` binds a table to a `## appname` heading only when that heading is followed by exactly one blank line and then the table. `resolve_destination` sends that table to the matching application, or creates an application named by the heading; tables without that heading layout import into System Wide. There is no destination picker. Preview lists each row's resolved application and compares it with Store rows for that app only.

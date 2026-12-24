@@ -15,6 +15,8 @@
 | Train score, app, category, last shortcut, hard mode | MainWindow | Current process/training session | Not stored as usage; timer and candidate selection read these fields. |
 | Editor draft | Dialog widgets, `editing_id` and `practice_category` | Until save/reject | Saving creates/replaces Shortcut; cancelled draft is discarded. `practice_category` remembers the practice name while the row is classified as Reference in the editor. |
 | Table rows, selection, collapse and mounted controls | MainWindow / ShortcutDelegate | Window lifetime | Derived from snapshots; row controls are recycled and rebound. |
+| Catalog group order | Store `metadata.app_order` and `MainWindow.app_order` | Drag commit through `save_app_order`; merge remaps IDs | Survives restart. Apps missing from the list follow System Wide then name. Not part of backup. |
+| Catalog column sort | `MainWindow.sort_column` / `sort_order` | Header click; `resort_sorted_column` after usage, priority or favorite writes | Window lifetime only. Default Action, ascending. Groups stay in app order. |
 | Query, pending future, cancellation and timers | Each SearchWindow | Per main window or Finder instance; close cancels the owning window's request | Transient; no shared query state. |
 | Encoder/cache | [search.worker](../../clickless/search.py) and cached `load_model` | Process-wide single executor | Bundled model files; in-memory embeddings only. |
 | Theme | QApplication-owned Theme and module palette | App-wide preview and commit | Scheme/custom colors in metadata; cancel restores prior appearance. |

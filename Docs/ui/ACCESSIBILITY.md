@@ -12,19 +12,21 @@ Current evidence is control-level: accessible names, keyboard handlers, focus po
 | Finder | Search focus/retries, Up/Down navigation, Escape dismissal | [ShortcutFinder](../../clickless/finder.py); [Finder tests](../../tests/test_finder.py) |
 | Reminder | Nonactivating popup avoids taking keyboard focus | [Reminder](../../clickless/ui.py); [test_popup_cannot_accept_keyboard_focus](../../tests/test_ui.py) |
 | Row controls | Accessible names refreshed with current action/ID | [ShortcutDelegate](../../clickless/widgets.py) |
+| Catalog group order | Mouse drag on the group header; collapse is the header button; Escape cancels an in-progress drag | [MainWindow.add_group / `_group_header_event`](../../clickless/ui.py) |
+| Catalog column sort | Clickable header labels with sort-direction tooltips; enable/edit/delete columns are not sortable | [CatalogHeader](../../clickless/ui.py), `sort_by_header` |
 | Icon buttons | Tooltip and accessible name supplied | widgets.icon_button |
 | Long content | ElidingLabel retains full text; Finder wraps columns | [widgets.py](../../clickless/widgets.py), Finder ResultDelegate |
 | Chart | Accessible name “Uses per day”; range buttons and textual footer | [DailyChart / UsageDialog](../../clickless/usage_dialog.py) |
 
 ## Limits
 
-An accessible name alone does not verify screen-reader role/value announcements. DailyChart's per-point detail is driven by mouse hover; a keyboard-equivalent point-navigation contract is not established. Reminder's nonfocus behavior helps keep typing in the target app but is not evidence that all its actions are accessible through assistive technology.
+An accessible name alone does not verify screen-reader role/value announcements. DailyChart's per-point detail is driven by mouse hover; a keyboard-equivalent point-navigation contract is not established. Catalog group reorder is the same: there is no keyboard command to move a group, and `GroupDragOverlay` is mouse-transparent with no accessible name. Reminder's nonfocus behavior helps keep typing in the target app but is not evidence that all its actions are accessible through assistive technology.
 
 Theme tests compare selected role pairs and rendering changes. They do not certify every state, custom palette or OS high-contrast setting. Main-window sizing and popup clamping likewise do not certify all DPI configurations.
 
 ## Manual review recipe
 
-Use synthetic catalog data. Record Windows version, scaling, input device and assistive software. Walk the main toolbar, editor, row actions, Finder, Settings and chart using keyboard only; inspect tab/reverse-tab order, focus visibility and exit behavior. Check that recycled rows announce the current action and that modal rejection returns focus somewhere usable.
+Use synthetic catalog data. Record Windows version, scaling, input device and assistive software. Walk the main toolbar, editor, row actions, Finder, Settings and chart using keyboard only; inspect tab/reverse-tab order, focus visibility and exit behavior. Check that recycled rows announce the current action and that modal rejection returns focus somewhere usable. Confirm that application groups cannot be reordered from the keyboard, that Escape cancels a drag, and that sortable headers remain reachable with a pointing device.
 
 Repeat long labels and compact layouts at the scales under review. Test empty results, disabled reference controls and validation feedback. For screen readers, verify names, roles, values and changes rather than relying on visual labels.
 

@@ -11,7 +11,7 @@
 | Import | `upsert_apps`, `import_shortcuts`, `import_backup` | Markdown import may create heading-named apps, then `import_shortcuts` groups by `app_id` with one undo batch per app in one transaction; conflicts skipped, accepted IDs recorded; backup restore also writes validated daily rows for inserted IDs; non-duplicate failures roll back transaction. |
 | Delete / bulk enable | `delete_many`, `set_enabled` | Transactional batches; `delete_many` also drops a category name for that app when no remaining shortcut uses it; reference category protected from bulk enable. |
 | Usage | `increment`, `stored_usage`, `usage_history` | Total/day increment together; `stored_usage` returns saved dates without gap filling; graph reads fill date gaps. |
-| Preferences | `save_settings`, `save_color_scheme`, geometry/color helpers | JSON or scalar metadata; separate calls do not form a global UI transaction. |
+| Preferences | `save_settings`, `save_color_scheme`, `save_app_order`, geometry/color helpers | JSON or scalar metadata; separate calls do not form a global UI transaction. |
 
 SQLite enables foreign keys and WAL. `_shortcut_transaction` uses BEGIN IMMEDIATE when not already in a transaction so duplicate checks and writes are kept together across connections. `DuplicateShortcut` is a specialized integrity error; imports catch it to skip practice conflicts, while unexpected errors abort the enclosing transaction.
 
@@ -28,13 +28,13 @@ This is the owning page for how shortcuts and metadata are stored. Merge behavio
 | `categories` | Per-app category names | Names compare case-insensitively. A new application has none until a shortcut is saved or `add_category` inserts a name. `categories(app_id)` omits Reference. There is no shared default list. |
 | `imports` | Import batch ID, app, filename, timestamp, created categories | Survives after member shortcuts are deleted. |
 | `imported_rows` | Shortcut ID to import batch | Cascades when the shortcut is deleted. |
-| `metadata` | Named JSON or marker values | Practice settings, colors, geometry, initialization and one-time migrations. |
+| `metadata` | Named JSON or marker values | Practice settings, colors, geometry, catalog `app_order`, initialization and one-time migrations. |
 
 Each `shortcuts` row stores `id`, `app_id`, `keys`, `action`, `category`, `muted`, `enabled`, `uses`, `priority`, `favorite` and `sequence_override`. `keys` is a JSON list of integers. Practice chords are stored as canonical sorted virtual keys. Typed sequences begin with `-1`. Explicit Reference text begins with `-3`. `_write_shortcut` keeps an existing row's `uses`; usage changes go through `increment` or merge transfer.
 
 Practice uniqueness is enforced in Python by `_practice_conflict`, not by a SQLite unique constraint. Store initialization rebuilds an older `shortcuts` table when it still has `UNIQUE(app_id, keys)`, so identical Reference encodings can coexist. Reference rows skip `_practice_conflict` and are omitted from ordinary usage matching, so they do not record Times Used. `shortcuts_by_action` remains an index only.
 
-`metadata` is a key/value table. Store reads JSON blobs such as `practice_settings` and color preferences, and uses insert-once markers such as `initialized`, `organic_usage_v1` and `shortcut_usage_v1`.
+`metadata` is a key/value table. Store reads JSON blobs such as `practice_settings`, color preferences and `app_order`, and uses insert-once markers such as `initialized`, `organic_usage_v1` and `shortcut_usage_v1`. `app_order` is a list of application ID strings. `app_order()` ignores a missing, non-list or invalid JSON value. Version merge remaps IDs in that list and drops duplicates. Backup does not export it.
 
 Existing-row updates preserve uses instead of replacing them from the passed Shortcut. Backup restore inserts the payload total on a new row, then writes that shortcut's validated `shortcut_usage` dates when the v2 history is present. Skipped duplicates keep their existing totals and dates. Foreign-key cascades remove import membership and daily history when shortcuts are deleted. Category names are not cascaded from `shortcuts`. `delete_many` drops a name when a deleted shortcut used it and no remaining shortcut in that app still uses it. `undo_import` drops unused names recorded on that batch. `add_category` can leave a name that no shortcut uses; deleting unrelated rows does not remove it.
 

@@ -7,6 +7,7 @@ Use consistent terms for concepts that affect behavior or persisted data. Keep i
 | Click Less / Learning Shortcuts | This Windows desktop shortcut application | Project/skill names refer to the same checkout | [README](../README.md) |
 | Catalog / shortcut library | User-saved app/category/shortcut records | User-maintained library records | [Catalog](features/CATALOG.md) |
 | Application | A stored identity with executable and possible aliases | Name alone does not determine runtime scope | [Applications](features/APPLICATIONS.md) |
+| App order | Saved list of application IDs for catalog group sequence | Drag of a group header persists it; column sort of shortcut rows does not | [Catalog table order](features/CATALOG.md#table-order) |
 | Category | Per-application name on shortcut rows and in the `categories` table | The same spelling in another application is a different category. A new application starts with none. Reference is reserved and is not offered for practice. | [Catalog](features/CATALOG.md) |
 | System Wide | Special application ID `system` | Global usage/Finder scope; practice scope still has mode-specific filtering | [Automatic practice](features/AUTOMATIC_PRACTICE.md), [Train](features/TRAIN.md) |
 | Enabled | Eligible for practice subject to other filters | Disabled rows can still accumulate ordinary usage | [Usage](features/USAGE_TRACKING.md) |
