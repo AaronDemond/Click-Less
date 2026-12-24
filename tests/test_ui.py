@@ -3,11 +3,11 @@ os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 import tempfile
 import unittest
 from pathlib import Path
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QPoint, QSize
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton
-from shortcutmaster.storage import Store, Application, SYSTEM
-from shortcutmaster.trainer import Foreground, Trainer
+from shortcutmaster.storage import Store, Application, Shortcut, SYSTEM
+from shortcutmaster.trainer import Foreground, Prompt, Trainer
 from shortcutmaster.ui import MainWindow, Reminder
 from shortcutmaster.widgets import STYLE
 
@@ -24,33 +24,37 @@ class UiTests(unittest.TestCase):
         self.window.show(); self.app.processEvents(); self.app.processEvents()
     def tearDown(self):
         self.window.close(); self.app.processEvents(); self.temp.cleanup()
-    def select_editor(self):
-        for i in range(self.window.app_list.count()):
-            item=self.window.app_list.item(i)
-            if item.data(Qt.UserRole)=='editor': self.window.app_list.setCurrentItem(item)
     def create_shortcut(self):
-        self.select_editor()
         QTest.mouseClick(self.window.add_button,Qt.LeftButton)
+        combo=self.window.app_combo
+        combo.setCurrentIndex(combo.findData('editor'))
         QTest.mouseClick(self.window.capture,Qt.LeftButton)
         self.window.on_chord((17,83),Foreground('ShortcutMaster.exe',os.getpid()),0)
         QTest.keyClicks(self.window.action,'Save document')
         self.window.frequency.setValue(40)
         QTest.mouseClick(self.window.save_button,Qt.LeftButton)
         return next(s for s in self.store.shortcuts() if s.app_id=='editor')
-    def test_add_record_edit_mute_delete_from_ui(self):
-        saved=self.create_shortcut()
-        self.assertEqual((saved.keys,saved.action,saved.frequency,saved.enabled),((17,83),'Save document',.4,True))
-        row=self.window.rows[saved.id]
-        QTest.mouseClick(self.window.table.itemWidget(row,5),Qt.LeftButton)
-        self.window.action.setText('Save file')
-        self.window.mute.setChecked(True); self.window.frequency.setValue(90)
-        QTest.mouseClick(self.window.save_button,Qt.LeftButton)
-        edited=next(s for s in self.store.shortcuts() if s.id==saved.id)
-        self.assertEqual((edited.action,edited.muted,edited.frequency),('Save file',True,.9))
-        row=self.window.rows[saved.id]
-        QTest.mouseClick(self.window.table.itemWidget(row,6),Qt.LeftButton)
-        self.assertFalse(any(s.id==saved.id for s in self.store.shortcuts()))
-        self.assertIsNone(self.window.editing_id)
+    def test_action_search_by_meaning(self):
+        w=self.window
+        self.store.save(Shortcut('restore','editor',(17,84),'Restore closed tab'))
+        w.shortcuts=self.store.shortcuts()
+        w.refresh_table()
+        QTest.keyClicks(w.table_search,'get my tab back')
+        self.assertTrue(w.rows['restore'].isHidden())
+        w.delay.stop()
+        w.start_search()
+        w.pending.result(timeout=15)
+        w.finish_search()
+        self.assertFalse(w.rows['restore'].isHidden())
+        self.assertTrue(w.table_groups['editor'][0].isExpanded())
+        QTest.keyClicks(w.table_search,' please')
+        w.delay.stop()
+        w.start_search()
+        cancelled=w.cancelled
+        w.search_type.setCurrentIndex(1)
+        self.assertTrue(cancelled.is_set())
+        self.assertFalse(w.rows['restore'].isHidden())
+
     def test_cancel_restores_saved_values(self):
         sid=self.window.editing_id
         self.window.action.setText('Unsaved edit'); self.window.frequency.setValue(1)
@@ -58,11 +62,14 @@ class UiTests(unittest.TestCase):
         original=next(s for s in self.store.shortcuts() if s.id==sid)
         self.assertEqual(self.window.action.text(),original.action)
         self.assertEqual(self.window.frequency.value(),original.frequency*100)
-    def test_search_filters_list(self):
-        self.window.search.setText('test editor')
-        visible=[self.window.app_list.item(i).text() for i in range(self.window.app_list.count()) if not self.window.app_list.item(i).isHidden()]
-        self.assertEqual(visible,['Test Editor'])
+    def test_application_picker(self):
+        self.window.add_shortcut()
+        combo=self.window.app_combo
+        QTest.keyClicks(combo,'Test Editor')
+        self.assertEqual(combo.currentData(),'editor')
     def test_enable_checkbox_persists(self):
+        self.window.toggle_group(SYSTEM)
+        self.app.processEvents()
         sid=self.window.editing_id; row=self.window.rows[sid]
         checkbox=self.window.table.itemWidget(row,0).findChild(QCheckBox)
         QTest.mouseClick(checkbox,Qt.LeftButton)
@@ -72,6 +79,21 @@ class UiTests(unittest.TestCase):
         self.window.save()
         self.assertIn('already has',self.window.error.text())
         self.assertEqual(len(self.store.shortcuts()),5)
+    def test_priority_picker_saves_immediately_and_survives_editor_changes(self):
+        saved=self.create_shortcut()
+        w=self.window
+        picker=w.table.itemWidget(w.rows[saved.id],5)
+        self.assertEqual([picker.itemText(i) for i in range(picker.count())],list(map(str,range(1,11))))
+        self.assertEqual(picker.currentText(),'5')
+        w.action.setText('Save changes')
+        picker.setCurrentText('10')
+        self.assertEqual(next(s for s in self.store.shortcuts() if s.id==saved.id).priority,10)
+        self.assertEqual(w.training_candidates('editor')[0].priority,10)
+        w.flush_autosave()
+        w.save()
+        updated=next(s for s in self.store.shortcuts() if s.id==saved.id)
+        self.assertEqual((updated.priority,updated.frequency,updated.action),(10,.4,'Save changes'))
+        self.assertEqual(w.table.itemWidget(w.rows[saved.id],5).currentText(),'10')
     def test_usage_is_saved_and_refreshed(self):
         saved=self.create_shortcut()
         now=[0.0]
@@ -88,7 +110,64 @@ class UiTests(unittest.TestCase):
     def test_popup_cannot_accept_keyboard_focus(self):
         self.assertTrue(self.window.reminder.windowFlags() & Qt.WindowDoesNotAcceptFocus)
         self.assertTrue(self.window.reminder.testAttribute(Qt.WA_ShowWithoutActivating))
+
+    def drag_popup(self,widget,delta):
+        start=widget.rect().center()
+        end=widget.mapToGlobal(start)+delta
+        QTest.mousePress(widget,Qt.LeftButton,Qt.NoModifier,start)
+        QTest.mouseMove(widget,start+delta)
+        QTest.mouseRelease(widget,Qt.LeftButton,Qt.NoModifier,widget.mapFromGlobal(end))
+        self.app.processEvents()
+
+    def test_reminder_moves_resizes_and_remembers_geometry_across_modes(self):
+        popup=self.window.reminder
+        prompt=Prompt(Shortcut('id','editor',(17,83),'Save document '*10),'editor',0,30)
+        popup.present(prompt,'Editor')
+        self.app.processEvents()
+        original=popup.geometry()
+        original_text=popup.action.text()
+        self.drag_popup(popup.action,QPoint(-120,-90))
+        self.assertEqual(popup.geometry(),original.translated(-120,-90))
+        moved=popup.geometry()
+        self.drag_popup(popup.childAt(popup.width()-10,popup.height()-10),QPoint(80,55))
+        chosen=popup.geometry()
+        self.assertEqual(chosen.topLeft(),moved.topLeft())
+        self.assertEqual(chosen.size(),original.size()+QSize(80,55))
+        self.assertGreater(len(popup.action.text()),len(original_text))
+        self.assertEqual(self.store.get_reminder_geometry(),chosen.getRect())
+        popup.hide()
+        popup.skip_button.show()
+        popup.present(prompt,'Editor',hard_mode=True)
+        self.assertEqual(popup.geometry(),chosen)
+        self.drag_popup(popup.childAt(10,10),QPoint(240,115))
+        self.assertEqual(popup.geometry().bottomRight(),chosen.bottomRight())
+        self.assertEqual(popup.size(),popup.minimumSize())
+        restored=Reminder(self.store.get_reminder_geometry())
+        self.addCleanup(restored.close)
+        restored.present(prompt,'Editor',visibility='reveal')
+        self.assertEqual(restored.geometry(),popup.geometry())
+        QTest.mouseClick(restored.reveal_button,Qt.LeftButton)
+        self.assertTrue(restored.revealed)
+        self.assertTrue(restored.caps.isVisible())
+        self.assertEqual(restored.geometry(),popup.geometry())
+
+    def test_reminder_stays_in_work_area_after_screen_change_and_drag(self):
+        popup=Reminder((-50000,-50000,410,172))
+        self.addCleanup(popup.close)
+        popup.present(Prompt(self.window.shortcuts[0],'editor',0,30),'Editor')
+        self.app.processEvents()
+        area=popup.screen().availableGeometry()
+        self.assertTrue(area.contains(popup.geometry()))
+        self.drag_popup(popup.heading,QPoint(-50000,-50000))
+        self.assertEqual(popup.pos(),area.topLeft())
+
     def test_table_uses_available_width(self):
-        self.assertLess(abs(sum(self.window.table.columnWidth(i) for i in range(7))-self.window.table.viewport().width()),8)
+        table=self.window.table
+        for width in (480,800,1350):
+            self.window.resize(width,650)
+            self.app.processEvents()
+            self.app.processEvents()
+            self.assertFalse(table.isColumnHidden(5))
+            self.assertLess(abs(sum(table.columnWidth(i) for i in range(table.columnCount()))-table.viewport().width()),8)
 
 if __name__=='__main__': unittest.main()

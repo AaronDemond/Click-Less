@@ -19,6 +19,11 @@ class Prompt:
     deadline: float
 
 
+def priority_weight(priority):
+    # Normalize to 1 at priority 5. At 10 the linear factor is 2, so 2 × 1.625 = 3.25.
+    return (priority / 5) * 1.625 ** ((priority - 5) / 5)
+
+
 def matches_application(app, executable):
     return any(same_executable(path,executable) for path in (app.executable, *app.aliases))
 
@@ -41,18 +46,23 @@ class Trainer:
         self.stable_since = self.clock()
         self.last_app = None
         self.paused = False
+        self.favorites_only = False
         self.sequence_buffer = ""
-        self.app_filter = None
         self.settings={"chance":0.5,"interval":5.0,"apps":None,"seconds":30,"visibility":"show"}
 
     def configure(self, settings):
         self.settings=settings.copy()
         self.next_check=self.clock()+self.settings["interval"]*60
 
+    @staticmethod
+    def practice_candidate(shortcut, favorites_only=False):
+        return (shortcut.enabled and not shortcut.muted and shortcut.frequency > 0
+                and (not favorites_only or shortcut.favorite))
+
     def eligible(self, shortcut, foreground, applications):
         if self.paused or not foreground or foreground.pid == self.own_pid or not foreground.executable:
             return False
-        if not shortcut.enabled or shortcut.muted or shortcut.frequency <= 0:
+        if not self.practice_candidate(shortcut, self.favorites_only):
             return False
         app = applications.get(shortcut.app_id)
         return shortcut.app_id == SYSTEM or bool(app and matches_application(app, foreground.executable))
@@ -60,6 +70,20 @@ class Trainer:
     def cancel(self):
         self.pending = None
         self.sequence_buffer = ""
+
+    def choose_training_shortcut(self, candidates, last_id=None, skipped=False):
+        if len(candidates) == 1:
+            return candidates[0]
+        weights = [priority_weight(s.priority) for s in candidates]
+        # Remove the same amount of repeat weight whichever shortcut was last.
+        # This preserves long-run priority ratios and avoids repeats for equal ratings.
+        if last_id is not None:
+            reduction = min(weights)
+            for i, shortcut in enumerate(candidates):
+                if shortcut.id == last_id:
+                    weights[i] = 0 if skipped else weights[i] - reduction
+                    break
+        return self.rng.choices(candidates, weights=weights, k=1)[0]
 
     def tick(self, foreground, shortcuts, applications):
         now = self.clock()
@@ -83,15 +107,12 @@ class Trainer:
         if selected is not None and not any(a.id in selected and a.id != SYSTEM and
                 matches_application(a,foreground.executable) for a in applications.values()):
             return None
-        if self.app_filter is not None and not any(a.id in self.app_filter and
-                matches_application(a,foreground.executable) for a in applications.values()):
-            return None
         candidates = [s for s in shortcuts if self.eligible(s, foreground, applications)
-                      and (selected is None or s.app_id == SYSTEM or s.app_id in selected)
-                      and (self.app_filter is None or s.app_id == SYSTEM or s.app_id in self.app_filter)]
+                      and (selected is None or s.app_id == SYSTEM or s.app_id in selected)]
         if not candidates or self.rng.random() >= self.settings["chance"]:
             return None
-        shortcut=self.rng.choices(candidates,weights=[s.frequency for s in candidates],k=1)[0]
+        weights = [s.frequency * priority_weight(s.priority) for s in candidates]
+        shortcut = self.rng.choices(candidates, weights=weights, k=1)[0]
         self.pending=Prompt(shortcut,foreground.executable,now,now+self.settings["seconds"])
         return self.pending
 

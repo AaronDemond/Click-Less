@@ -5,7 +5,7 @@ import uuid
 
 from markdown_it import MarkdownIt
 
-from .storage import Shortcut
+from .storage import REFERENCE_CATEGORY, REFERENCE_PREFIX, Shortcut
 from .windows import KEY_NAMES, MODIFIERS
 
 
@@ -101,6 +101,8 @@ def preview(rows, app_id, existing, categories):
             keys = parse_keys(text)
             if not action or not category:
                 raise ValueError("Missing action or category")
+            if category.casefold() == REFERENCE_CATEGORY.casefold():
+                raise ValueError("Reference category")
             if keys in seen:
                 row.status = "Duplicate"
             else:
@@ -109,5 +111,14 @@ def preview(rows, app_id, existing, categories):
                 row.shortcut = Shortcut(uuid.uuid4().hex, app_id, keys, action, row.category)
                 row.status = "Ready"
         except ValueError as error:
-            row.status = str(error)
+            keys = (REFERENCE_PREFIX, *map(ord, text))
+            row.category = REFERENCE_CATEGORY
+            if keys in seen:
+                row.status = "Duplicate"
+            else:
+                seen.add(keys)
+                row.shortcut = Shortcut(uuid.uuid4().hex, app_id, keys,
+                    action or text or "Unspecified action", row.category,
+                    frequency=0, muted=True, enabled=False)
+                row.status = f"Finder only · {error}"
         yield row

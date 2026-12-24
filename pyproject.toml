@@ -7,7 +7,8 @@ name = "shortcutmaster"
 version = "1.0.0"
 description = "A Windows desktop trainer for application keyboard shortcuts"
 requires-python = ">=3.10"
-dependencies = ["PySide6-Essentials>=6.8,<7", "markdown-it-py>=4.3,<5"]
+dependencies = ["PySide6-Essentials>=6.8,<7", "markdown-it-py>=4.3,<5",
+    "numpy==2.2.6", "onnxruntime==1.23.2", "tokenizers==0.21.4", "rapidfuzz==3.14.3"]
 
 [project.gui-scripts]
 shortcutmaster = "shortcutmaster.__main__:main"
@@ -16,4 +17,4 @@ shortcutmaster = "shortcutmaster.__main__:main"
 include = ["shortcutmaster*"]
 
 [tool.setuptools.package-data]
-shortcutmaster = ["assets/*.svg"]
+shortcutmaster = ["assets/*"]

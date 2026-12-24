@@ -1,2 +1,6 @@
 PySide6-Essentials==6.12.1
 markdown-it-py==4.3.0
+numpy==2.2.6
+onnxruntime==1.23.2
+tokenizers==0.21.4
+rapidfuzz==3.14.3

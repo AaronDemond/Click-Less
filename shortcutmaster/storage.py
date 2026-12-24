@@ -5,10 +5,14 @@ import os
 import re
 import sqlite3
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 SYSTEM = "system"
+DEFAULT_PRIORITY = 5
+REFERENCE_CATEGORY = "Improper format"
+REFERENCE_PREFIX = -3
 
 @dataclass(frozen=True)
 class Application:
@@ -29,6 +33,12 @@ class Shortcut:
     muted: bool = False
     enabled: bool = True
     uses: int = 0
+    priority: int = DEFAULT_PRIORITY
+    favorite: bool = False
+
+    @property
+    def reference_only(self):
+        return bool(self.keys and self.keys[0] == REFERENCE_PREFIX)
 
 
 def data_directory() -> Path:
@@ -66,8 +76,26 @@ class Store:
             INSERT OR IGNORE INTO categories(app_id,name)
                 SELECT app_id,category FROM shortcuts WHERE length(trim(category)) > 0;
             CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS imports (
+                id INTEGER PRIMARY KEY, app_id TEXT NOT NULL REFERENCES applications(id),
+                filename TEXT NOT NULL, created TEXT DEFAULT (datetime('now','localtime')),
+                new_categories TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS imported_rows (
+                shortcut_id TEXT PRIMARY KEY REFERENCES shortcuts(id) ON DELETE CASCADE,
+                batch INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE
+            );
         ''')
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(shortcuts)")}
+        if "priority" not in columns:
+            self.db.execute(f"""ALTER TABLE shortcuts ADD COLUMN priority INTEGER NOT NULL
+                DEFAULT {DEFAULT_PRIORITY} CHECK(typeof(priority) = 'integer' AND priority BETWEEN 1 AND 10)""")
+        if "favorite" not in columns:
+            self.db.execute("""ALTER TABLE shortcuts ADD COLUMN favorite INTEGER NOT NULL
+                DEFAULT 0 CHECK(favorite IN (0,1))""")
         self.upsert_apps([Application(SYSTEM, "System Wide")])
+        with self.db:
+            self.db.execute("UPDATE shortcuts SET enabled=0, muted=0 WHERE muted=1 AND keys NOT LIKE '[-3,%'")
         if not self.db.execute("SELECT 1 FROM metadata WHERE key='initialized'").fetchone():
             # Examples start disabled; checking a row starts practice.
             for keys, action, category in [((17,67),"Copy","Edit"), ((17,86),"Paste","Edit"),
@@ -98,25 +126,52 @@ class Store:
         return stem(pa)==stem(pb)
 
     def merge_discovered_apps(self, apps):
-        # Merge only when doing so cannot overwrite distinct shortcut records.
+        from .windows import product_version
         self.upsert_apps(apps)
         existing=self.applications()
+        names=Counter(Path(a.executable).name.casefold() for a in existing)
+        identities={a.id:product_version(a) for a in existing
+                    if a.executable and names[Path(a.executable).name.casefold()]>1}
+        existing.sort(key=lambda a: identities[a.id][1] if a.id in identities else (False,(),""),
+                      reverse=True)
         remapped={}
         with self.db:
             for i, a in enumerate(existing):
                 if a.id in remapped: continue
                 for b in existing[i+1:]:
-                    if b.id in remapped or not self._related_apps(a,b): continue
-                    conflict=self.db.execute("SELECT 1 FROM shortcuts x JOIN shortcuts y ON x.keys=y.keys WHERE x.app_id=? AND y.app_id=? LIMIT 1",(a.id,b.id)).fetchone()
-                    if conflict: continue
-                    paths=[b.executable]+[r[0] for r in self.db.execute("SELECT executable FROM app_aliases WHERE app_id=?",(b.id,))]
+                    if b.id in remapped: continue
+                    versions=(a.id in identities and b.id in identities and
+                              identities[a.id][0]==identities[b.id][0])
+                    if not versions and (a.name.casefold()!=b.name.casefold() or not self._related_apps(a,b)): continue
+                    conflicts=self.db.execute("""SELECT y.* FROM shortcuts x JOIN shortcuts y ON x.keys=y.keys
+                        WHERE x.app_id=? AND y.app_id=?""",(a.id,b.id)).fetchall()
+                    if conflicts and not versions: continue
+                    for old in conflicts:
+                        # The current installation wins. Retain the old row and
+                        # its import membership for recovery without activating it.
+                        self.db.execute("""CREATE TABLE IF NOT EXISTS retired_shortcuts(
+                            id TEXT PRIMARY KEY, executable TEXT, original TEXT, batch INTEGER)""")
+                        self.db.execute("""INSERT OR REPLACE INTO retired_shortcuts VALUES(?,?,?,
+                            (SELECT batch FROM imported_rows WHERE shortcut_id=?))""",
+                            (old["id"],b.executable,json.dumps(dict(old)),old["id"]))
+                        self.db.execute("DELETE FROM shortcuts WHERE id=?",(old["id"],))
+                    paths=[] if versions else [b.executable,*b.aliases]
+                    if versions:
+                        self.db.execute("DELETE FROM app_aliases WHERE app_id=? AND executable=?",(a.id,b.executable))
                     self.db.executemany("INSERT OR IGNORE INTO app_aliases(app_id,executable) VALUES(?,?)",[(a.id,p) for p in paths if p])
                     self.db.execute("UPDATE shortcuts SET app_id=? WHERE app_id=?",(a.id,b.id))
+                    self.db.execute("UPDATE imports SET app_id=? WHERE app_id=?",(a.id,b.id))
                     self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) SELECT ?,name FROM categories WHERE app_id=?",(a.id,b.id))
                     self.db.execute("DELETE FROM categories WHERE app_id=?",(b.id,))
                     self.db.execute("DELETE FROM app_aliases WHERE app_id=?",(b.id,))
                     self.db.execute("DELETE FROM applications WHERE id=?",(b.id,))
                     remapped[b.id]=a.id
+            # Older builds kept prior versions as aliases. A same-name
+            # executable in a different version directory is not a launcher.
+            for app in existing:
+                for alias in app.aliases:
+                    if Path(alias).name.casefold()==Path(app.executable).name.casefold():
+                        self.db.execute("DELETE FROM app_aliases WHERE app_id=? AND executable=?",(app.id,alias))
             row=self.db.execute("SELECT value FROM metadata WHERE key='practice_settings'").fetchone()
             if row:
                 settings=json.loads(row[0]); selected=settings.get('apps')
@@ -135,22 +190,26 @@ class Store:
         rows=self.db.execute("SELECT * FROM applications ORDER BY CASE WHEN id='system' THEN 0 ELSE 1 END, name COLLATE NOCASE").fetchall()
         return [Application(**dict(r), aliases=tuple(x[0] for x in self.db.execute("SELECT executable FROM app_aliases WHERE app_id=?",(r['id'],)))) for r in rows]
 
-    def shortcuts(self):
-        return [Shortcut(r['id'],r['app_id'],tuple(json.loads(r['keys'])),r['action'],r['category'],
-                         r['frequency'],bool(r['muted']),bool(r['enabled']),r['uses'])
-                for r in self.db.execute("SELECT * FROM shortcuts ORDER BY rowid")]
+    def shortcuts(self, include_references=False):
+        rows = (Shortcut(r['id'],r['app_id'],tuple(json.loads(r['keys'])),r['action'],r['category'],
+                         r['frequency'],bool(r['muted']),bool(r['enabled']),r['uses'],r['priority'],bool(r['favorite']))
+                for r in self.db.execute("SELECT * FROM shortcuts ORDER BY rowid"))
+        return [s for s in rows if include_references or not s.reference_only]
 
     def categories(self, app_id):
         defaults = ["Edit", "Window", "Commands", "View", "File", "Navigation", "General"]
         custom = [r[0] for r in self.db.execute(
             "SELECT name FROM categories WHERE app_id=? ORDER BY name COLLATE NOCASE", (app_id,))]
         seen = {name.casefold() for name in defaults}
+        seen.add(REFERENCE_CATEGORY.casefold())
         return defaults + [name for name in custom if name.casefold() not in seen]
 
     def add_category(self, app_id, name):
         name = name.strip()
         if not name:
             raise ValueError("Enter a category name.")
+        if name.casefold() == REFERENCE_CATEGORY.casefold():
+            raise ValueError(f"{REFERENCE_CATEGORY} is reserved for Shortcut Finder imports.")
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) VALUES(?,?)", (app_id,name))
         return next(item for item in self.categories(app_id) if item.casefold() == name.casefold())
@@ -163,24 +222,84 @@ class Store:
             for shortcut in shortcuts:
                 self._write_shortcut(shortcut)
 
+    def import_shortcuts(self, shortcuts, filename):
+        app_id = shortcuts[0].app_id
+        with self.db:
+            existing = {r[0].casefold() for r in self.db.execute(
+                "SELECT name FROM categories WHERE app_id=?", (app_id,))}
+            created = sorted({s.category for s in shortcuts if s.category.casefold() not in existing})
+            batch = self.db.execute(
+                "INSERT INTO imports(app_id,filename,new_categories) VALUES(?,?,?)",
+                (app_id, filename, json.dumps(created))).lastrowid
+            for s in shortcuts:
+                if s.app_id != app_id or self.db.execute("SELECT 1 FROM shortcuts WHERE id=?", (s.id,)).fetchone():
+                    raise ValueError("An import must contain new shortcuts for one application.")
+                self._write_shortcut(s)
+                self.db.execute("INSERT INTO imported_rows VALUES(?,?)", (s.id,batch))
+        return batch
+
+    def import_history(self):
+        return self.db.execute("""SELECT i.*, a.name, count(r.shortcut_id) AS remaining
+            FROM imports i JOIN applications a ON a.id=i.app_id
+            LEFT JOIN imported_rows r ON r.batch=i.id GROUP BY i.id ORDER BY i.id DESC""").fetchall()
+
+    def undo_import(self, batch):
+        with self.db:
+            info = self.db.execute("SELECT * FROM imports WHERE id=?", (batch,)).fetchone()
+            if not info:
+                raise ValueError("This import has already been reverted.")
+            removed = self.db.execute("""DELETE FROM shortcuts WHERE id IN
+                (SELECT shortcut_id FROM imported_rows WHERE batch=?)""", (batch,)).rowcount
+            for category in json.loads(info["new_categories"]):
+                args = (info["app_id"], category)
+                # Keep categories still used by other rows. If another import shares
+                # one, let that import clean it up when the last user is removed.
+                shared = self.db.execute("""SELECT i.id,i.new_categories FROM shortcuts s
+                    JOIN imported_rows r ON r.shortcut_id=s.id JOIN imports i ON i.id=r.batch
+                    WHERE s.app_id=? AND s.category=? COLLATE NOCASE AND i.app_id=s.app_id LIMIT 1""", args).fetchone()
+                if shared:
+                    names = json.loads(shared["new_categories"])
+                    if category not in names:
+                        self.db.execute("UPDATE imports SET new_categories=? WHERE id=?",
+                                        (json.dumps(names+[category]), shared["id"]))
+                else:
+                    self.db.execute("""DELETE FROM categories WHERE app_id=? AND name=?
+                        AND NOT EXISTS (SELECT 1 FROM shortcuts WHERE app_id=? AND category=? COLLATE NOCASE)""", args+args)
+            self.db.execute("DELETE FROM imports WHERE id=?", (batch,))
+        return removed
+
     def _write_shortcut(self, shortcut):
         if not shortcut.keys or not shortcut.action.strip():
             raise ValueError("Record a shortcut and enter an action.")
+        if not shortcut.reference_only and shortcut.category.strip().casefold() == REFERENCE_CATEGORY.casefold():
+            raise ValueError(f"{REFERENCE_CATEGORY} is reserved for Shortcut Finder imports.")
         if not 0 <= shortcut.frequency <= 1:
             raise ValueError("Frequency must be between 0 and 100%.")
-        self.db.execute('''INSERT INTO shortcuts VALUES(?,?,?,?,?,?,?,?,?)
+        if type(shortcut.priority) is not int or not 1 <= shortcut.priority <= 10:
+            raise ValueError("Priority must be a whole number from 1 to 10.")
+        self.db.execute('''INSERT INTO shortcuts
+                (id,app_id,keys,action,category,frequency,muted,enabled,uses,priority,favorite)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET app_id=excluded.app_id, keys=excluded.keys,
                 action=excluded.action, category=excluded.category, frequency=excluded.frequency,
-                muted=excluded.muted, enabled=excluded.enabled''',
-                (shortcut.id,shortcut.app_id,json.dumps(list(shortcut.keys) if shortcut.keys[0] == -1 else sorted(shortcut.keys)),shortcut.action.strip(),
+                muted=excluded.muted, enabled=excluded.enabled, priority=excluded.priority,
+                favorite=excluded.favorite''',
+                (shortcut.id,shortcut.app_id,json.dumps(shortcut.keys if shortcut.keys[0] == -1 or shortcut.reference_only else sorted(shortcut.keys)),shortcut.action.strip(),
                  shortcut.category.strip() or "General",shortcut.frequency,int(shortcut.muted),
-                 int(shortcut.enabled),shortcut.uses))
+                 int(shortcut.enabled),shortcut.uses,shortcut.priority,int(shortcut.favorite)))
         self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) VALUES(?,?)",
                             (shortcut.app_id, shortcut.category.strip() or "General"))
 
     def delete(self, shortcut_id):
+        self.delete_many([shortcut_id])
+
+    def delete_many(self, ids):
         with self.db:
-            self.db.execute("DELETE FROM shortcuts WHERE id=?", (shortcut_id,))
+            self.db.executemany("DELETE FROM shortcuts WHERE id=?", ((sid,) for sid in ids))
+
+    def set_enabled(self, ids, enabled):
+        with self.db:
+            self.db.executemany("UPDATE shortcuts SET enabled=? WHERE id=?", ((int(enabled),sid) for sid in ids))
 
     def get_settings(self):
         defaults={"chance":0.5,"interval":5.0,"apps":None,"seconds":30,"visibility":"show"}
@@ -189,6 +308,29 @@ class Store:
             try: defaults.update(json.loads(row[0]))
             except (ValueError, TypeError): pass
         return defaults
+
+    def get_reminder_geometry(self):
+        row=self.db.execute("SELECT value FROM metadata WHERE key='reminder_geometry'").fetchone()
+        if row:
+            try:
+                x,y,width,height=json.loads(row[0])
+                if all(type(v) is int and abs(v)<1000000 for v in (x,y,width,height)) and width>0 and height>0:
+                    return x,y,width,height
+            except (ValueError, TypeError):
+                pass
+        return None
+
+    def save_reminder_geometry(self, geometry):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO metadata VALUES('reminder_geometry',?)",(json.dumps(geometry),))
+
+    def get_colors(self):
+        row=self.db.execute("SELECT value FROM metadata WHERE key='colors'").fetchone()
+        return json.loads(row[0]) if row else {}
+
+    def save_colors(self, colors):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO metadata VALUES('colors',?)",(json.dumps(colors),))
 
     def save_settings(self, settings):
         with self.db:

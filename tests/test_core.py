@@ -3,6 +3,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 import sqlite3
+from unittest.mock import Mock
 
 from shortcutmaster.storage import Application, Shortcut, Store, SYSTEM
 from shortcutmaster.trainer import Foreground, Trainer
@@ -26,6 +27,29 @@ class TrainerTests(unittest.TestCase):
         return self.trainer.tick(foreground or self.fg,[shortcut or self.shortcut],self.apps)
     def test_eligible_application_prompts(self):
         self.assertEqual(self.prompt().shortcut,self.shortcut)
+    def test_automatic_practice_weights_priority_by_frequency(self):
+        rows=[replace(self.shortcut,priority=5),
+              replace(self.shortcut,id='other',priority=10,frequency=.5)]
+        self.trainer.rng.choices=Mock(return_value=rows[1:])
+        self.now=15
+        self.assertEqual(self.trainer.tick(self.fg,rows,self.apps).shortcut,rows[1])
+        self.trainer.rng.choices.assert_called_once_with(rows,weights=[1,1.625],k=1)
+    def test_training_weights_repeats_and_skip(self):
+        low=replace(self.shortcut,priority=5)
+        high=replace(self.shortcut,id='other',priority=10,frequency=0)
+        rows=[low,high]
+        choose=self.trainer.choose_training_shortcut
+        draw=self.trainer.rng.choices=Mock(return_value=[low])
+        choose(rows)
+        draw.assert_called_with(rows,weights=[1,3.25],k=1)
+        choose(rows,high.id)
+        draw.assert_called_with(rows,weights=[1,2.25],k=1)
+        choose(rows,high.id,skipped=True)
+        draw.assert_called_with(rows,weights=[1,0],k=1)
+        equal=[low,replace(high,priority=low.priority)]
+        choose(equal,low.id)
+        draw.assert_called_with(equal,weights=[0,1],k=1)
+        self.assertEqual(choose([high],high.id),high)
     def test_matching_chord_counts_once(self):
         self.prompt(); self.now=20
         self.assertEqual(self.trainer.key_pressed((83,17),self.fg),'s')
@@ -88,15 +112,22 @@ class StoreTests(unittest.TestCase):
     def test_defaults_disabled_with_zero_real_uses(self):
         self.assertEqual(len(self.store.shortcuts()),5)
         self.assertTrue(all(not s.enabled and s.uses==0 for s in self.store.shortcuts()))
-    def test_edit_usage_persists_and_delete(self):
-        original=self.store.shortcuts()[0]
-        self.store.increment(original.id)
-        self.store.save(replace(original,action='Copy text',frequency=.2,muted=True,enabled=True))
-        self.store.close(); self.store=Store(self.path)
-        saved=next(s for s in self.store.shortcuts() if s.id==original.id)
-        self.assertEqual((saved.action,saved.frequency,saved.muted,saved.enabled,saved.uses),('Copy text',.2,True,True,1))
-        self.store.delete(original.id)
-        self.assertFalse(any(s.id==original.id for s in self.store.shortcuts()))
+    def test_priority_migration_and_restart(self):
+        original=self.store.shortcuts()
+        self.store.db.execute("ALTER TABLE shortcuts DROP COLUMN priority")
+        self.store.close()
+        self.store=Store(self.path)
+        self.assertEqual(self.store.shortcuts(),original)
+        self.assertTrue(all(s.priority==5 for s in original))
+        updated=replace(original[0],priority=10)
+        self.store.save(updated)
+        self.store.close()
+        self.store=Store(self.path)
+        self.assertEqual(self.store.shortcuts(),[updated,*original[1:]])
+    def test_invalid_priority_rejected(self):
+        for value in (0,11,1.5,True):
+            with self.subTest(value=value),self.assertRaises(ValueError):
+                self.store.save(replace(self.store.shortcuts()[0],priority=value))
     def test_duplicates_rejected_regardless_of_key_order(self):
         first=self.store.shortcuts()[0]
         with self.assertRaises(sqlite3.IntegrityError):

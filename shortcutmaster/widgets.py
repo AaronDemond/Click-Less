@@ -3,8 +3,13 @@ from PySide6.QtCore import Qt, QRectF, QSize, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QLinearGradient, QFont
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-                              QStyledItemDelegate, QStyle, QFrame)
+                              QStyledItemDelegate, QStyle, QFrame, QComboBox)
 from .windows import key_labels
+from .theme import mapped
+
+_QColor=QColor
+def QColor(value):
+    return _QColor(mapped(value))
 
 ORANGE = "#ff9100"
 PATHS = {
@@ -18,6 +23,7 @@ PATHS = {
     "close": '<path d="m6 6 16 16M22 6 6 22"/>',
     "min": '<path d="M5 14h18"/>',
     "max": '<rect x="6" y="6" width="16" height="16" rx="2"/>',
+    "resize": '<path d="M5 23 23 5M15 23l8-8"/>',
     "info": '<circle cx="14" cy="14" r="11"/><path d="M14 12v8M14 7v1"/>',
     "bolt": '<path fill="#ff9100" stroke="none" d="M13 1 4 16h8l-3 11L25 11h-9L22 1Z"/>',
     "check": '<path d="m5 14 6 6L24 6"/>',
@@ -25,6 +31,7 @@ PATHS = {
 }
 
 def icon(name, color="#f5f5f5", size=28):
+    color=mapped(color)
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" fill="none" stroke="{color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{PATHS[name]}</svg>'
     pix = QPixmap(size*2,size*2)
     pix.fill(Qt.transparent)
@@ -33,6 +40,20 @@ def icon(name, color="#f5f5f5", size=28):
     painter.end()
     pix.setDevicePixelRatio(2)
     return QIcon(pix)
+
+
+class PriorityPicker(QComboBox):
+    def __init__(self, shortcut):
+        super().__init__()
+        self.setAccessibleName(f"Priority for {shortcut.action}")
+        self.setToolTip("Higher priorities appear more often in automatic practice and Train. 10 is highest.")
+        self.addItems([str(value) for value in range(1, 11)])
+        self.setCurrentText(str(shortcut.priority))
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    def wheelEvent(self, event):
+        # Scrolling the table should never change a saved priority.
+        event.ignore()
 
 
 def icon_button(name, tooltip, color="#f5f5f5", size=28):
@@ -45,6 +66,24 @@ def icon_button(name, tooltip, color="#f5f5f5", size=28):
     button.setAccessibleName(tooltip)
     button.setCursor(Qt.PointingHandCursor)
     return button
+
+
+class ElidingLabel(QLabel):
+    """Keep the full text available when the reminder is widened again."""
+    def __init__(self, mode=Qt.ElideRight):
+        super().__init__()
+        self.mode = mode
+        self.full_text = ""
+        self.setTextFormat(Qt.PlainText)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+
+    def set_full_text(self, text):
+        self.full_text = text
+        self.setText(self.fontMetrics().elidedText(text, self.mode, self.contentsRect().width()))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.set_full_text(self.full_text)
 
 
 class KeyCaps(QWidget):
@@ -165,6 +204,9 @@ QLabel#error { color: #ffb454; font-size:10px; }
 QLineEdit, QComboBox, QDoubleSpinBox { border: 1px solid #697078; border-radius: 8px; padding: 9px 16px; min-height: 27px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #1d2226,stop:1 #15191c); selection-background-color: #995000; }
 QLineEdit:focus,QComboBox:focus,QDoubleSpinBox:focus { border: 1px solid #ff9100; }
 QComboBox::drop-down { border:none; width:30px; }
+PriorityPicker { margin:4px 8px; min-height:0; padding:0 7px; border-radius:5px; }
+PriorityPicker::drop-down { width:23px; }
+PriorityPicker:hover { border-color:#ff9100; }
 QComboBox QAbstractItemView { background:#171d21; border:1px solid #59626a; selection-background-color:#70400f; padding:4px; }
 QPushButton { border: 1px solid #727a81; border-radius: 8px; padding: 9px 18px; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #242a2e,stop:1 #191e22); }
 QPushButton:hover { border-color: #ff9100; background: #332414; }
@@ -176,10 +218,17 @@ QPushButton#iconButton { background:transparent; border:none; padding:0; }
 QPushButton#iconButton:hover { background:#47301a; border-radius:5px; }
 QListWidget { background:transparent; border:none; outline:none; }
 QListWidget::item { border:none; }
-QTreeWidget { background:transparent; border:1px solid #30373c; border-radius:8px; outline:none; }
+QTabWidget#compactTabs::pane { border:none; background:#0c1013; }
+QTabWidget#compactTabs QTabBar::tab { background:transparent; color:#aab5c4; padding:6px 16px; border-bottom:2px solid transparent; font-size:13px; font-weight:600; }
+QTabWidget#compactTabs QTabBar::tab:hover { color:#f4f4f5; background:#182026; }
+QTabWidget#compactTabs QTabBar::tab:selected { color:#ffad38; border-bottom-color:#ff9100; }
+QTabWidget#compactTabs QTreeWidget { font-size:14px; }
+QTabWidget#compactTabs QHeaderView::section { height:32px; font-size:13px; color:#bcc8d2; }
+QTabWidget#compactTabs QTreeWidget QCheckBox::indicator { width:16px; height:16px; }
+QTreeWidget { background:#101619; border:1px solid #30373c; border-radius:8px; outline:none; }
 QTreeWidget::item { border-bottom:1px solid #272e33; }
-QTreeWidget::item:selected { background:#3f2b18; color:white; }
-QTreeWidget::item:hover { background:#211c15; }
+QTreeWidget::item:hover { background:#1b252d; }
+QTreeWidget::item:selected { background:#293946; color:#f4f4f5; }
 QHeaderView { background:transparent; }
 QHeaderView::section { background:#101619; color:#f4f4f5; border:none; border-bottom:1px solid #41484d; font-size:15px; font-weight:600; height:40px; }
 QScrollBar:vertical { border:none; width:8px; background:#12191d; margin:3px 0; }

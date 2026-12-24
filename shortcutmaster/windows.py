@@ -1,7 +1,6 @@
 """Windows application discovery and non-blocking keyboard observation.
 
-No typed text is collected or stored. Only configured chords (or a chord being
-explicitly recorded in the editor) are delivered to the UI.
+Shortcut search captures keys only while its field has focus in the foreground window.
 """
 from __future__ import annotations
 import ctypes
@@ -9,6 +8,7 @@ from ctypes import wintypes as W
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import threading
@@ -42,6 +42,67 @@ def app_from_path(path, name=None, icon_path=None):
     path = os.path.normpath(os.path.expandvars(path.strip('" ')))
     digest = hashlib.sha256(os.path.normcase(path).encode()).hexdigest()[:24]
     return Application(digest, name or Path(path).stem, path, icon_path or path)
+
+
+def _version_data(path):
+    """Read the fixed file version, without loading or launching the executable."""
+    if os.name != "nt" or not path or not os.path.isabs(path):
+        return ""
+    api = ctypes.windll.version
+    size = api.GetFileVersionInfoSizeW(path, None)
+    if not 0 < size <= 4 * 1024 * 1024:
+        return ""
+    data = ctypes.create_string_buffer(size)
+    return data if api.GetFileVersionInfoW(path, 0, size, data) else None
+
+
+def executable_version(path):
+    data = _version_data(path)
+    block = ctypes.POINTER(W.DWORD)()
+    length = W.UINT()
+    if (data and ctypes.windll.version.VerQueryValueW(data, "\\", ctypes.byref(block), ctypes.byref(length))
+            and length.value >= 16 and block[0] == 0xFEEF04BD):
+        return ".".join(str(n) for v in block[2:4] for n in (v >> 16, v & 65535))
+    return ""
+
+
+def product_version(app):
+    """Identify packages by family, other programs by publisher/product or versioned path."""
+    path = Path(app.executable)
+    exe = path.name.casefold()
+    installed = path.is_file()
+    def rank(version):
+        parts = tuple(int(v) for v in version.split(".")) if version else ()
+        return installed, parts, app.id
+
+    for directory in path.parents:
+        package = re.fullmatch(r"(.+)_(\d+\.\d+\.\d+\.\d+)_[^_]+_[^_]*_([^_]+)",directory.name)
+        if package and directory.parent.name.casefold() == "windowsapps":
+            family, version, publisher = package.groups()
+            return (exe, family.casefold(), publisher.casefold()), rank(version)
+
+    version = executable_version(app.executable)
+    folder = re.search(r"(?:^|[\\/ _-])(?:app-|v)?(\d+(?:\.\d+){1,4})(?=[\\/]|$)",
+                       str(path.parent), re.I)
+    if folder:
+        root = str(path.parent).casefold()
+        root = root[:folder.start(1)]+"*"+root[folder.end(1):]
+        return (exe, root), rank(version or folder[1])
+    data = _version_data(app.executable) if installed else None
+    if data:
+        query = ctypes.windll.version.VerQueryValueW
+        lang = ctypes.POINTER(W.WORD)()
+        length = W.UINT()
+        if query(data,r"\VarFileInfo\Translation",ctypes.byref(lang),ctypes.byref(length)) and length.value >= 4:
+            info = []
+            for field in ("CompanyName","ProductName"):
+                key = f"\\StringFileInfo\\{lang[0]:04x}{lang[1]:04x}\\{field}"
+                value = ctypes.c_wchar_p()
+                if query(data,key,ctypes.byref(value),ctypes.byref(length)) and value.value:
+                    info.append(value.value.strip().casefold())
+            if len(info)==2 and all(info):
+                return (exe, *info), rank(version)
+    return (exe, os.path.normcase(app.executable)), rank(version)
 
 
 def discover_applications():
@@ -147,6 +208,7 @@ class WindowsObserver:
         self.recording = False
         self.skip_prompt = None
         self.on_find = None
+        self.search_capture = None
         self.individual_recording = False
         self.sequence_listening = False
         self.interception = PracticeInterception()
@@ -179,7 +241,11 @@ class WindowsObserver:
     def foreground(self):
         if os.name != "nt":
             return None
-        hwnd = self.user.GetForegroundWindow()
+        return self.window_process(self.user.GetForegroundWindow())
+
+    def window_process(self, hwnd):
+        if not hwnd:
+            return None
         pid = W.DWORD()
         self.user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
         handle = self.kernel.OpenProcess(0x1000,False,pid.value)
@@ -219,6 +285,12 @@ class WindowsObserver:
         length = self.user.ToUnicodeEx(vk, scan_code, state, buffer, len(buffer), 4, layout)
         text = buffer.value if length > 0 else ""
         return text if len(text) == 1 and text.isprintable() else ""
+
+    def foreground_layout(self):
+        if os.name != "nt":
+            return 0
+        thread = self.user.GetWindowThreadProcessId(self.user.GetForegroundWindow(), None)
+        return (self.user.GetKeyboardLayout(thread) or 0) & 0xffff
 
     def configure(self, shortcuts):
         self.targets = frozenset(frozenset(s.keys) for s in shortcuts if s.enabled and not s.muted)
@@ -263,8 +335,17 @@ class WindowsObserver:
                                     if self.user.GetAsyncKeyState(physical) & 0x8000}
                             keys = frozenset(mods | {vk})
                             if self.on_find and keys == {16,17,18,83}:
+                                if finder_registered:
+                                    return self.user.CallNextHookEx(None,code,message,address)
                                 suppressed.add(vk)
-                                self.on_find(self.foreground(), self.user.GetForegroundWindow())
+                                hwnd = self.user.GetForegroundWindow()
+                                self.on_find(self.window_process(hwnd), hwnd)
+                                return 1
+                            search = self.search_capture
+                            if search and self.user.GetForegroundWindow() == search[0]:
+                                char = self.typed_character(vk,event.scanCode,mods)
+                                search[1](tuple(sorted(keys)),char)
+                                suppressed.add(vk)
                                 return 1
                             observed=time.monotonic()
                             foreground=self.foreground()
@@ -297,7 +378,10 @@ class WindowsObserver:
                     elif message in (0x101,0x105):
                         down.discard(vk)
                         key = solo.release(vk)
-                        if key and ((self.recording and self.individual_recording) or (
+                        search = self.search_capture
+                        if key and search and self.user.GetForegroundWindow() == search[0]:
+                            search[1](key,"")
+                        elif key and ((self.recording and self.individual_recording) or (
                                 not self.recording and not self.sequence_listening
                                 and frozenset(key) in self.targets)):
                             self.on_chord(key, self.foreground(), time.monotonic())
@@ -309,15 +393,25 @@ class WindowsObserver:
         msg = W.MSG()
         self.user.PeekMessageW(ctypes.byref(msg),None,0,0,0)  # Create message queue for shutdown.
         hook = self.user.SetWindowsHookExW(13,callback,self.kernel.GetModuleHandleW(None),0)
+        # A Windows hotkey gives the receiving process permission to take foreground.
+        # Keep the hook fallback if another program has reserved the chord.
+        finder_registered = hook and self.on_find and self.user.RegisterHotKey(
+            None, 1, 0x4000 | 0x0007, ord("S"))  # NOREPEAT | SHIFT | CONTROL | ALT
         self.ready.set()
         if not hook:
             self.on_error(f"Keyboard listener could not start (Windows error {ctypes.get_last_error()}).")
             return
         try:
             while not self.stopping.is_set() and self.user.GetMessageW(ctypes.byref(msg),None,0,0) > 0:
+                if finder_registered and msg.message == 0x0312 and msg.wParam == 1:  # WM_HOTKEY
+                    hwnd = self.user.GetForegroundWindow()
+                    self.on_find(self.window_process(hwnd), hwnd)
+                    continue
                 self.user.TranslateMessage(ctypes.byref(msg))
                 self.user.DispatchMessageW(ctypes.byref(msg))
         finally:
+            if finder_registered:
+                self.user.UnregisterHotKey(None, 1)
             self.user.UnhookWindowsHookEx(hook)
 
     def stop(self):

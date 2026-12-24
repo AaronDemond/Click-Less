@@ -1,10 +1,26 @@
-# Click Less — quick start
+# ShortcutMaster
 
-Click Less is a Windows app for learning keyboard shortcuts through reminders and training sessions. For full details, see [README.md](README.md).
+Learn keyboard shortcuts while you work. ShortcutMaster is a Windows desktop app that combines occasional practice prompts, focused training sessions, and a searchable shortcut reference.
 
-## Set up and run
+Build your own library or import shortcuts from Markdown. Organize them by application and category, choose what to practice, and look up an action whenever you need it.
 
-Requires 64-bit Windows 10 or 11, Python 3.10 or newer with `pip` and `venv`, and internet access to install packages. In PowerShell, open the cloned repository folder and run:
+## Get started
+
+### Run the executable
+
+Open `ShortcutMaster.exe` on a 64-bit Windows 10 or Windows 11 computer. The packaged app runs without a separate Python installation.
+
+1. Choose **Add Shortcut**, select an application, and save a shortcut and its action. Use **Browse** for an unlisted application, or **System Wide** for shortcuts that work across applications.
+2. Add more shortcuts manually or use **Import** to load a Markdown table.
+3. Press **Begin**, choose **All eligible shortcuts** or **Favorites only**, select your applications, and press **Start**.
+
+Automatic practice starts stopped each time you open the app. Keep ShortcutMaster running to receive prompts. Minimize the window to continue working; closing the window exits the app. The system tray menu also lets you begin or end practice and quit.
+
+### Run from source
+
+You need 64-bit Windows 10 or 11, Python 3.10 or newer, PowerShell, and internet access to install dependencies.
+
+From the project directory, run:
 
 ```powershell
 py -3 -m venv .venv
@@ -12,12 +28,61 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m shortcutmaster
 ```
 
-If `py` is unavailable, use `python -m venv .venv`. For later runs, use the last command only.
+If the `py` launcher is unavailable, use `python -m venv .venv` for the first command. After setup, only the last command is needed to start the app.
 
-## Import shortcuts
+## Manage your shortcut library
 
-Click **Import** next to **Add Shortcut**, open a UTF-8 Markdown file, and choose one destination application. Review the preview and click **Import** to save the ready rows. Cancel leaves your shortcuts unchanged.
+Each shortcut belongs to an application and a category. The editor supports three input types:
 
+| Type | What to record | Examples |
+| --- | --- | --- |
+| Key combination | Keys pressed together | `Ctrl+C`, `Alt+Tab` |
+| Typed sequence | Characters typed in order; case-sensitive | `g$`, `tY` |
+| Individual key | One character, named key, or modifier | `x`, `F5`, `Right Arrow`, `Shift` |
+
+To record a modifier on its own, press and release it without another key.
+
+Select a row's pencil icon to edit it. Changes to existing shortcuts save automatically; new shortcuts use **Save**. Use the plus button beside **Category** to create a category for the selected application, and the trash icon to delete a shortcut.
+
+The leftmost checkbox enables or disables a shortcut for practice. Check **Favorite** to include it in favorites-only sessions. Favorites save immediately and stay marked when you restart the app. Marking a favorite leaves the enable checkbox unchanged.
+
+Choose **Priority** directly in the table from **1** (lowest) to **10** (highest). Changes save immediately. Existing, new, and imported shortcuts start at **5**.
+
+Higher priorities appear more often in automatic practice and Train. Priority 10 carries **3.25 times** the weight of priority 5. Automatic practice multiplies that weight by **Frequency**, so **0%** excludes a shortcut from automatic practice. Train uses priority alone.
+
+For bulk changes, use **Ctrl+click** to select separate rows or **Shift+click** to select a range. Then choose **Check**, **Uncheck**, or **Delete** below the table. Deleting multiple rows asks for confirmation.
+
+## Practice while you work
+
+Press **Begin** and choose **All eligible shortcuts** or **Favorites only** for this session. Leave **All applications** checked, or select individual applications. Press **Start** to begin and **End** to stop. The application picker remembers your last confirmed choice. System Wide shortcuts follow the same favorites filter within the applications you select.
+
+In **Settings**, configure the prompt chance, interval in minutes, response time, and shortcut display mode. When an eligible application is active, ShortcutMaster may display a small, always-on-top prompt.
+
+A correct response within the time limit adds one to **Times Used**. Disabled shortcuts and shortcuts with a frequency of zero are excluded. During automatic practice, the successful shortcut is consumed so the active application does not perform its action.
+
+## Train in a focused session
+
+Choose **Train** and optionally check **Favorites only** to limit the session to enabled favorites. Select **Random app** or **Choose app**, choose one or more categories, set the response time, and optionally enable **Hard mode** to hide the shortcut keys. Switch to the selected application to begin.
+
+Each correct response advances to another shortcut. Use **Skip** or **Escape** to skip the current prompt without adding to your score. Training does not change **Times Used**.
+
+**Training performs real actions in the active application**, including actions such as closing tabs or files.
+
+## Find a shortcut
+
+With ShortcutMaster running, press **Ctrl+Alt+Shift+S** from another application to open **Shortcut Finder**. The search field is focused immediately. Type part of an action, browse results with the arrow keys, and press **Escape** to close the finder.
+
+Results include the active application's shortcuts and System Wide shortcuts, including entries that are disabled or muted for practice.
+
+You can also describe what you want to do, such as “get my tab back.” Keyword matches appear immediately, followed by related saved actions after a short pause. Finder uses a bundled English MiniLM model that loads in the background at startup. Searches stay on your device, and keyword search remains available if the model cannot load.
+
+## Import shortcuts from Markdown
+
+Choose **Import**, select a UTF-8 Markdown file, choose the destination application, and review the preview.
+
+The importer reads every Markdown table containing columns named **Shortcut**, **Action**, and **Category**. Column order and capitalization do not matter. Extra columns and content outside those tables are ignored.
+
+```markdown
 | Shortcut | Action | Category |
 | --- | --- | --- |
 | Ctrl+Shift+T | Restore closed tab | Navigation |
@@ -25,33 +90,78 @@ Click **Import** next to **Add Shortcut**, open a UTF-8 Markdown file, and choos
 | X | Restore tab | Navigation |
 | g$ | Switch to last tab | Tab Management |
 | F5 | Refresh | Navigation |
+```
 
-Every Markdown table with these three headers counts. Header order and capitalization do not matter. Extra columns, unrelated tables, prose and fenced code blocks are ignored.
+Use `+` between keys in a combination. Adjacent printable characters form a typed sequence when there is more than one character. A single character or named key is an individual key. Named keys include **Enter**, **Space**, **Right Arrow**, **Num Pad -**, and **F5**.
 
-- **Key combination** uses a plus between keys, such as `Ctrl+C` or `Alt + Tab`.
-- **Typed sequence** uses consecutive characters, such as `g$` or `tY`, up to 32 characters.
-- **Individual key** uses a single character or named key such as `Enter`, `Space`, `Shift`, `Right Arrow` or `Num Pad -`. Case matters. Tap and release a modifier by itself to record or practice it. Use `\|` for a literal pipe inside a table.
+Duplicate shortcuts are skipped. Valid imported shortcuts start enabled and unmuted, with a frequency of **75%** and zero uses. Missing categories are created for the destination application.
 
-The preview explains invalid rows. The first valid occurrence wins and existing shortcuts keep their usage counts and settings. New categories belong to the destination app. Imported shortcuts start enabled and unmuted, with 75% frequency and zero uses.
+### Entries with unsupported formatting
+
+Rows with unsupported shortcut formatting are retained as reference-only entries under **Improper format**, preserving the original shortcut text. The preview explains the formatting issue.
+
+These entries appear only in Shortcut Finder for the destination application. They are excluded from the main shortcut table, training, and automatic practice. To find them, open the destination application, press **Ctrl+Alt+Shift+S**, and search for **Improper format**.
+
+The **Improper format** category is reserved for reference-only entries. Importing a row into that category keeps it reference-only even when its keys are recognized.
+
+### Undo an import
+
+Choose **Undo import** to remove the remaining shortcuts from a recorded import, including subsequent edits and practice scores. Unused categories created by that import are also removed. Unrelated shortcuts and skipped duplicates remain.
+
+Import history is available for imports made since the history feature was added.
+
+## Customize the appearance
+
+Press **Ctrl+Shift+C** to preview and save background, text, accent, and border colors. **Cancel** restores the previous colors; **Reset colors** restores the defaults. Saved colors persist between launches.
+
+The window supports standard Windows dragging, resizing, and snapping. At narrow widths, the interface uses **Shortcuts** and **Edit** tabs with a scrollable editor.
+
+## Keyboard reference
+
+Except for the global Finder shortcut, these commands apply within ShortcutMaster.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+A | Add a shortcut |
+| Ctrl+T | Open or stop training |
+| Ctrl+B | Begin or end automatic practice |
+| Ctrl+I | Import Markdown |
+| Ctrl+Shift+I | Undo an import |
+| Ctrl+S | Open Settings |
+| Ctrl+Shift+C | Customize colors |
+| F1 | Open Help |
+| Ctrl+F | Focus the editor's application picker |
+| Ctrl+O | Browse for an application executable |
+| Ctrl+Shift+N | Add a category |
+| Ctrl+Shift+E | Check selected shortcuts |
+| Ctrl+Shift+D | Uncheck selected shortcuts |
+| Ctrl+Shift+Delete | Delete selected shortcuts |
+| Alt+S / Alt+C | Save / cancel a new shortcut |
+| Enter on the focused Save button | Save a new shortcut |
+| Escape | Remove focus in the main window |
+| Ctrl+Alt+Shift+S | Open Shortcut Finder from another application |
+
+In the editor's application picker, type the beginning of an application's name to select it.
+
+## Local data and application access
+
+Shortcut data, categories, settings, import history, and usage counts are stored in:
+
+```text
+%LOCALAPPDATA%\ShortcutMaster\shortcuts.sqlite3
+```
+
+Some elevated or protected applications cannot be monitored unless ShortcutMaster runs with matching privileges. For applications started through a launcher, you may need to select the executable that is actually running. Keyboard monitoring is Windows-specific.
 
 ## Build the executable
 
-After setup, run:
+After setting up the source environment, install PyInstaller and run the build script from the project directory:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install pyinstaller
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Double-click the resulting `ShortcutMaster.exe`. Close the app before rebuilding. The executable, `.venv`, and temporary build files are not included in Git.
+The script verifies the bundled search model assets and replaces `ShortcutMaster.exe` in the project root. Close the app before rebuilding.
 
-## Use the app
-
-Press **Ctrl+Alt+Shift+S** in any application while ShortcutMaster is running to open **Shortcut finder**. Type any part of an action to narrow the list, use **↑** and **↓** to browse, and press **Esc** to return. The search ignores capitalization and includes all saved shortcuts for the active application and System Wide, regardless of practice settings.
-
-- Select an application, then click **Add Shortcut**. Record a key combination or enter a typed sequence, describe its action, select a category, and save. Use **+** to add a category. Existing shortcuts save edits automatically.
-- Enable shortcuts with their row checkboxes. Use **Settings** to choose reminder frequency, apps, response time, and whether the shortcut is shown. Revealing an answer forfeits the point.
-- Choose **Train** for a timed session. Pick an application and categories, and optionally enable **Hard mode** to hide the shortcut. **Training executes real actions in the active app**, such as closing a tab. Automatic practice blocks the prompted shortcut. Training scores do not change the table's usage counts.
-- Keep the app running for reminders. Minimize it or use the tray menu; closing the window exits.
-
-Settings and usage counts are stored locally in `%LOCALAPPDATA%\ShortcutMaster\shortcuts.sqlite3`. Some protected or elevated apps cannot be monitored, and some launchers require selecting the actual running executable. See the full README for details.
+Keep a single compiled copy of the app in the project root. `.venv`, `build`, `dist`, and generated executable files are local build outputs and should not be committed.

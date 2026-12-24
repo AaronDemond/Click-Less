@@ -7,6 +7,7 @@ from PySide6.QtCore import QLockFile, QTimer, Qt, QRectF
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QMessageBox, QProxyStyle, QStyle, QPushButton
 from .storage import Store, data_directory
+from .search import worker, load_model
 from .ui import MainWindow
 from .widgets import STYLE
 
@@ -52,6 +53,7 @@ def main():
         QMessageBox.critical(None,"ShortcutMaster",f"Could not start ShortcutMaster:\n{error}")
         raise
     window.show()
+    QTimer.singleShot(0, lambda: worker.submit(load_model))
     if args.screenshot:
         def capture():
             args.screenshot.parent.mkdir(parents=True,exist_ok=True)

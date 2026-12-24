@@ -1,0 +1,9 @@
+Offline Finder uses sentence-transformers/all-MiniLM-L6-v2 (Apache 2.0)
+https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+onnx/model_quint8_avx2.onnx (renamed minilm.onnx) and tokenizer.json
+
+Hugging Face Tokenizers (Apache 2.0)
+https://github.com/huggingface/tokenizers
+
+See Apache-2.0.txt and the bundled licenses directory for ONNX Runtime,
+NumPy and RapidFuzz licenses and third-party notices.
