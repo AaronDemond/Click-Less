@@ -34,7 +34,7 @@ Offscreen UI fixtures disable monitoring/discovery. Direct matcher/interception 
 
 ## Error recovery is not uniform
 
-Editor save and import paths catch selected errors, and priority/favorite restore controls. Other Store callers do not all expose the same recovery behavior. Settings parsing is not comprehensive schema validation. No common logging/redaction or database-repair service is established.
+Editor save and import paths catch selected errors. Practice enable/disable, priority, and favorite restore their controls after a failed save. Other Store callers, including deletion and settings saves, do not all expose the same recovery behavior. Settings parsing is not comprehensive schema validation. No common logging/redaction or database-repair service is established.
 
 This is a boundary description, not evidence of observed data loss. Future changes should test their actual error path rather than borrow guarantees from another handler. See [error handling](patterns/ERROR_HANDLING.md).
 

@@ -1119,7 +1119,18 @@ class MainWindow(finder.SearchWindow):
         ids={sid for sid in ids if not self.shortcuts[self.shortcut_index[sid]].reference_only}
         if not ids:
             return
-        self.store.set_enabled(ids,enabled)
+        try:
+            self.store.set_enabled(ids,enabled)
+        except (ValueError,sqlite3.Error) as error:
+            # The clicked box has already flipped. Put every affected box back
+            # before the catalog or the practice observer is touched.
+            for sid in ids & self.mounted:
+                check=self.table.itemWidget(self.rows[sid],0).findChild(QCheckBox)
+                check.blockSignals(True)
+                check.setChecked(self.shortcuts[self.shortcut_index[sid]].enabled)
+                check.blockSignals(False)
+            self.status.setText(f"Could not save practice: {error}")
+            return
         for sid in ids & self.mounted:
             check=self.table.itemWidget(self.rows[sid],0).findChild(QCheckBox)
             check.blockSignals(True)

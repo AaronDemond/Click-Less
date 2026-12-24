@@ -7,7 +7,8 @@ Error handling is boundary-specific. There is no single global error service or 
 | Startup exception | [main](../../clickless/__main__.py) catches initialization error, then re-raises | Critical dialog | No successful launch claimed. |
 | Duplicate/invalid editor value | Store raises; `MainWindow.save` catches | Inline editor text | Draft remains open; correct fields and save again. |
 | SQLite editor save failure | `MainWindow.save` | Could not save | Transaction rollback; draft retained. |
-| Priority/favorite failure | Inline handlers catch ValueError/SQLite errors | Status message | Prior control restored with signals blocked. |
+| Priority or favorite failure | `update_priority` / `update_favorite` catch `ValueError` and `sqlite3.Error` | Status names the field and the exception | Prior control restored with signals blocked. |
+| Practice enable/disable failure | [`update_enabled`](../../clickless/ui.py) catches `ValueError` and `sqlite3.Error` from [`Store.set_enabled`](../../clickless/storage.py) | Status text is `Could not save practice:` followed by the exception | Each mounted checkbox returns to that shortcut's saved enabled value, with signals blocked. The handler returns before replacing the shortcut snapshot, calling `observer.configure`, or dismissing a reminder. |
 | Unreadable/malformed import | `import_markdown` catches file/parse error | Cannot read Markdown | No import commit. |
 | Import/restore commit failure | Store transaction and UI catch | Import failed | Non-duplicate failure rolls back selected operation. |
 | Export open/write/commit failure | QSaveFile path in `export_backup` | Export failed | No successful export reported; atomic commit mechanism used. |
@@ -23,12 +24,12 @@ Import duplicates are intentional partial acceptance. Store records accepted IDs
 
 ## Limits and diagnostics
 
-Some mutation paths, including selected bulk/category/settings operations, do not have the same local exception handling as editor save. Do not describe all persistence errors as recoverable in place. Startup migrations also are not an all-encompassing user-visible recovery workflow.
+Practice enable/disable uses the same caught-error recovery as priority and favorite. Deletion and settings saves do not. Do not describe all persistence errors as recoverable in place. Startup migrations also are not an all-encompassing user-visible recovery workflow.
 
 Semantic exceptions use Python logging; there is no documented application-specific rotating log/redaction system. User dialogs can include exception text and paths. Use synthetic paths and payloads in bug reports; do not paste live catalogs or personal data as diagnostics.
 
 ## Evidence and verification
 
-[UiTests.test_duplicate_validation_preserves_data](../../tests/test_ui.py) asserts a validation failure preserves saved data. [ImportTests.test_atomic_save](../../tests/test_import.py) asserts rollback. [SchemeTests.test_invalid_preferences](../../tests/test_color_schemes.py) covers selected theme metadata failures.
+[UiTests.test_duplicate_validation_preserves_data](../../tests/test_ui.py) asserts a validation failure preserves saved data. [UiTests.test_practice_persistence_failure_restores_checkbox](../../tests/test_ui.py), `test_practice_persistence_failure_restores_mixed_selection`, `test_practice_persistence_failure_keeps_prompt`, and `test_practice_persistence_failure_then_retry` assert that a failed practice write restores each visible checkbox to its own saved value, leaves the pending prompt and observer targets in place, and does not write again while restoring. `test_practice_persistence_success_updates_targets` asserts that a successful disable still updates the row and practice targets. [ImportTests.test_atomic_save](../../tests/test_import.py) asserts rollback. [SchemeTests.test_invalid_preferences](../../tests/test_color_schemes.py) covers selected theme metadata failures.
 
 A controlled approved failure check should assert both feedback and persisted state, not only the raised exception. Check retry behavior against unchanged synthetic data. Coverage for disk failure, native hook failure and loader exceptions must not be inferred from unrelated successful-path tests. See [coverage gaps](../KNOWN_ISSUES.md).

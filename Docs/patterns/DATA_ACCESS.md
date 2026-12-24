@@ -48,7 +48,7 @@ Daily-usage migration can still clear leftover legacy aggregate tables; [KNOWN_I
 
 ## Failure and recovery
 
-Transactions provide rollback for their own writes. UI recovery differs by caller: editor save shows an inline error, import/backup shows a warning, and priority/favorite restores controls. Other writes do not all have equivalent local exception handling. Do not claim that every disk-full/read-only failure is handled gracefully.
+Transactions provide rollback for their own writes. `set_enabled` updates the batch inside one transaction and skips the Reference category. UI recovery differs by caller: editor save shows an inline error, import/backup shows a warning, and practice enable/disable, priority, and favorite restore controls. Other writes do not all have equivalent local exception handling. Do not claim that every disk-full/read-only failure is handled gracefully. See [error handling](ERROR_HANDLING.md).
 
 Settings JSON errors are partly tolerated, but `get_settings` is not a full schema/type validator. Geometry and theme helpers perform their own normalization. Validation at one input boundary must not be assumed to cover all metadata.
 

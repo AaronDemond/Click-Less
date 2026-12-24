@@ -8,9 +8,9 @@ Check the [component catalog](../ui/COMPONENT_CATALOG.md) before adding controls
 
 The delegate pools persistent editors by column. MainWindow mounts controls for visible rows; scrolling and deletion release them to the pool. `setEditorData` assigns the current shortcut ID, updates accessible labels and sets values with signals blocked. `destroyEditor` uses the widget's stored column because a deleted index may already be invalid.
 
-Callbacks read current `widget.sid`. Do not close over the original Shortcut in a recycled editor. Reference rows disable practice-related controls; rebinding must reset enabled state as well as value. PriorityPicker ignores wheel events so table scrolling cannot accidentally persist a new priority.
+Callbacks read current `widget.sid`. Do not close over the original Shortcut in a recycled editor. Reference rows disable practice-related controls; rebinding must reset enabled state as well as value. A failed practice save restores only mounted enable checkboxes, from the current snapshot and with signals blocked. A row that is not mounted is left alone and shows that snapshot value when `setEditorData` runs. PriorityPicker ignores wheel events so table scrolling cannot accidentally persist a new priority.
 
-Evidence: [UiTests.test_scrolling_rebinds_controls_and_keeps_offscreen_changes](../../tests/test_ui.py), `test_delete_preserves_unaffected_row_and_controls`.
+Evidence: [UiTests.test_scrolling_rebinds_controls_and_keeps_offscreen_changes](../../tests/test_ui.py), `test_delete_preserves_unaffected_row_and_controls`, and `test_practice_persistence_failure_then_retry`.
 
 ## Theme-aware controls
 
