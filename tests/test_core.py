@@ -156,7 +156,35 @@ class StoreTests(unittest.TestCase):
     def test_duplicates_rejected_regardless_of_key_order(self):
         first=self.store.shortcuts()[0]
         with self.assertRaises(sqlite3.IntegrityError):
-            self.store.save(replace(first,id='other',keys=tuple(reversed(first.keys))))
+            self.store.save(replace(first,id='other',keys=tuple(reversed(first.keys)),action='Other'))
+    def test_exact_action_conflicts_on_add_edit_and_move(self):
+        original=self.store.shortcuts()
+        first,second=original[:2]
+        with self.assertRaisesRegex(sqlite3.IntegrityError,'action description'):
+            self.store.save(Shortcut('new',SYSTEM,(112,),f' {first.action} ','Another category'))
+        with self.assertRaisesRegex(sqlite3.IntegrityError,'action description'):
+            self.store.save(replace(second,action=first.action))
+        self.assertEqual(self.store.shortcuts(),original)
+        self.store.upsert_apps([Application('editor','Editor')])
+        other=Shortcut('new','editor',(112,),first.action)
+        self.store.save(other)
+        with self.assertRaisesRegex(sqlite3.IntegrityError,'action description'):
+            self.store.save(replace(other,app_id=SYSTEM))
+        self.store.save(replace(first,category='New category'))
+        self.store.save(replace(other,app_id=SYSTEM,action=first.action.lower()))
+        self.assertEqual(self.store.shortcuts()[-1].action,'copy')
+    def test_existing_repeated_actions_survive_upgrade(self):
+        first,second=self.store.shortcuts()[:2]
+        with self.store.db:
+            self.store.db.execute('UPDATE shortcuts SET action=? WHERE id=?',(first.action,second.id))
+        self.store.close()
+        self.store=Store(self.path)
+        self.store.save(replace(first,favorite=True))
+        self.assertEqual(sum(s.action==first.action for s in self.store.shortcuts()),2)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.save(Shortcut('new',SYSTEM,(112,),first.action))
+        self.store.save(second)
+        self.assertEqual(sum(s.action==first.action for s in self.store.shortcuts()),1)
     def test_same_chord_permitted_in_different_apps(self):
         self.store.upsert_apps([Application('editor','Editor','editor.exe')])
         self.store.save(replace(self.store.shortcuts()[0],id='other',app_id='editor'))

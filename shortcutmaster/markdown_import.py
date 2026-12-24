@@ -5,7 +5,7 @@ import uuid
 
 from markdown_it import MarkdownIt
 
-from .storage import REFERENCE_CATEGORY, REFERENCE_PREFIX, Shortcut
+from .storage import REFERENCE_CATEGORY, REFERENCE_PREFIX, Shortcut, canonical_keys
 from .windows import KEY_NAMES, MODIFIERS
 
 
@@ -93,9 +93,15 @@ class PreviewRow:
 
 
 def preview(rows, app_id, existing, categories):
-    seen = {s.keys for s in existing if s.app_id == app_id}
+    seen_keys = set()
+    seen_actions = set()
+    for s in existing:
+        if s.app_id == app_id:
+            seen_keys.add(canonical_keys(s.keys))
+            seen_actions.add(s.action.strip())
     names = {c.casefold(): c for c in categories}
     for line, text, action, category in rows:
+        action = action.strip()
         row = PreviewRow(line, text, action, category, "")
         try:
             keys = parse_keys(text)
@@ -103,22 +109,21 @@ def preview(rows, app_id, existing, categories):
                 raise ValueError("Missing action or category")
             if category.casefold() == REFERENCE_CATEGORY.casefold():
                 raise ValueError("Reference category")
-            if keys in seen:
-                row.status = "Duplicate"
-            else:
-                seen.add(keys)
-                row.category = names.setdefault(category.casefold(), category)
-                row.shortcut = Shortcut(uuid.uuid4().hex, app_id, keys, action, row.category)
-                row.status = "Ready"
+            row.status = "Ready"
         except ValueError as error:
             keys = (REFERENCE_PREFIX, *map(ord, text))
+            action = action or text or "Unspecified action"
             row.category = REFERENCE_CATEGORY
-            if keys in seen:
-                row.status = "Duplicate"
-            else:
-                seen.add(keys)
-                row.shortcut = Shortcut(uuid.uuid4().hex, app_id, keys,
-                    action or text or "Unspecified action", row.category,
-                    muted=True, enabled=False)
-                row.status = f"Finder only · {error}"
+            row.status = f"Finder only · {error}"
+        combination = canonical_keys(keys)
+        if combination in seen_keys or action in seen_actions:
+            row.status = "Duplicate"
+        else:
+            seen_keys.add(combination)
+            seen_actions.add(action)
+            reference = keys[0] == REFERENCE_PREFIX
+            if not reference:
+                row.category = names.setdefault(category.casefold(), category)
+            row.shortcut = Shortcut(uuid.uuid4().hex, app_id, keys, action, row.category,
+                                    muted=reference, enabled=not reference)
         yield row

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBox
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
     QGridLayout, QScrollArea, QColorDialog)
 from .theme import Theme, DEFAULTS
-from .storage import Store, Shortcut, SYSTEM
+from .storage import DuplicateShortcut, Store, Shortcut, SYSTEM
 from . import finder
 from .markdown_import import TYPES, mode_for, preview, read_rows
 from .trainer import Trainer, Prompt, same_executable, matches_application
@@ -939,9 +939,7 @@ class MainWindow(finder.SearchWindow):
         shortcut=replace(previous,**details) if previous else Shortcut(uuid.uuid4().hex,**details)
         try:
             self.store.save(shortcut)
-        except sqlite3.IntegrityError:
-            self.error.setText("This application already has that shortcut. Edit the existing row."); return
-        except ValueError as error:
+        except (DuplicateShortcut, ValueError) as error:
             self.error.setText(str(error)); return
         except sqlite3.Error as error:
             self.error.setText(f"Could not save: {error}"); return
@@ -1173,18 +1171,22 @@ class MainWindow(finder.SearchWindow):
         if not result or not ready:
             return
         try:
-            self.store.import_shortcuts(ready,Path(path).name)
+            batch=self.store.import_shortcuts(ready,Path(path).name)
+            imported=self.store.imported_ids(batch)
         except (sqlite3.Error, ValueError) as error:
             QMessageBox.warning(self,"Import failed",f"No shortcuts imported. {error}")
             return
-        self.undo_button.show()
+        if batch is not None:
+            self.undo_button.show()
         app_id=ready[0].app_id
         self.collapsed.discard(app_id)
         self.reload()
-        first=next((s for s in ready if not s.reference_only),None)
+        saved=[s for s in ready if s.id in imported]
+        first=next((s for s in saved if not s.reference_only),None)
         if first:
             self.table.setCurrentItem(self.rows[first.id])
-        self.status.setText(summary.text().replace(" ready"," imported"))
+        references=sum(s.reference_only for s in saved)
+        self.status.setText(f"{len(saved)} imported · {references} finder only · {len(rows)-len(saved)} duplicates")
 
     def undo_import(self):
         self.stop_capture()

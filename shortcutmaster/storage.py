@@ -6,6 +6,7 @@ import re
 import sqlite3
 import uuid
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +14,24 @@ SYSTEM = "system"
 DEFAULT_PRIORITY = 5
 REFERENCE_CATEGORY = "Improper format"
 REFERENCE_PREFIX = -3
+
+class DuplicateShortcut(sqlite3.IntegrityError):
+    """A key combination or action is already taken in this application."""
+
+
+def canonical_keys(keys):
+    if keys and keys[0] == REFERENCE_PREFIX:
+        # A missing category can make a recognizable combination Finder-only.
+        # Match it by the actual keys without changing the original display text.
+        from .markdown_import import parse_keys
+        try:
+            return parse_keys("".join(map(chr, keys[1:])))
+        except ValueError:
+            return tuple(keys)
+    if keys and keys[0] == -1:
+        return tuple(keys)
+    return tuple(sorted(keys))
+
 
 @dataclass(frozen=True)
 class Application:
@@ -67,6 +86,7 @@ class Store:
                 muted INTEGER NOT NULL, enabled INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(app_id, keys)
             );
+            CREATE INDEX IF NOT EXISTS shortcuts_by_action ON shortcuts(app_id, action);
             CREATE TABLE IF NOT EXISTS categories (
                 app_id TEXT NOT NULL REFERENCES applications(id), name TEXT COLLATE NOCASE NOT NULL,
                 PRIMARY KEY(app_id, name)
@@ -146,8 +166,9 @@ class Store:
                     versions=(a.id in identities and b.id in identities and
                               identities[a.id][0]==identities[b.id][0])
                     if not versions and (a.name.casefold()!=b.name.casefold() or not self._related_apps(a,b)): continue
-                    conflicts=self.db.execute("""SELECT y.* FROM shortcuts x JOIN shortcuts y ON x.keys=y.keys
-                        WHERE x.app_id=? AND y.app_id=?""",(a.id,b.id)).fetchall()
+                    conflicts=self.db.execute("""SELECT y.* FROM shortcuts y WHERE y.app_id=?
+                        AND EXISTS (SELECT 1 FROM shortcuts x WHERE x.app_id=?
+                            AND (x.keys=y.keys OR x.action=y.action))""",(b.id,a.id)).fetchall()
                     if conflicts and not versions: continue
                     for old in conflicts:
                         # The current installation wins. Retain the old row and
@@ -220,26 +241,60 @@ class Store:
     def save(self, shortcut: Shortcut):
         self.save_many([shortcut])
 
-    def save_many(self, shortcuts):
+    def _reference_keys(self, app_id):
+        rows = self.db.execute("SELECT id,keys FROM shortcuts WHERE app_id=? AND keys LIKE '[-3,%'", (app_id,))
+        return {canonical_keys(json.loads(r["keys"])): r["id"] for r in rows}
+
+    @contextmanager
+    def _shortcut_transaction(self):
         with self.db:
+            # Keep the duplicate checks and writes together, including across connections.
+            if not self.db.in_transaction:
+                self.db.execute("BEGIN IMMEDIATE")
+            yield
+
+    def save_many(self, shortcuts):
+        with self._shortcut_transaction():
+            references = {}
             for shortcut in shortcuts:
-                self._write_shortcut(shortcut)
+                if shortcut.app_id not in references:
+                    references[shortcut.app_id] = self._reference_keys(shortcut.app_id)
+                self._write_shortcut(shortcut, references[shortcut.app_id])
 
     def import_shortcuts(self, shortcuts, filename):
+        if not shortcuts:
+            return None
         app_id = shortcuts[0].app_id
-        with self.db:
+        with self._shortcut_transaction():
             existing = {r[0].casefold() for r in self.db.execute(
                 "SELECT name FROM categories WHERE app_id=?", (app_id,))}
-            created = sorted({s.category for s in shortcuts if s.category.casefold() not in existing})
+            added = []
+            created = set()
+            references = self._reference_keys(app_id)
+            for s in shortcuts:
+                if s.app_id != app_id:
+                    raise ValueError("An import must contain shortcuts for one application.")
+                if self.db.execute("SELECT 1 FROM shortcuts WHERE id=?", (s.id,)).fetchone():
+                    continue
+                try:
+                    self._write_shortcut(s, references)
+                except DuplicateShortcut:
+                    continue
+                added.append(s.id)
+                category = s.category.strip() or "General"
+                if category.casefold() not in existing:
+                    created.add(category)
+                    existing.add(category.casefold())
+            if not added:
+                return None
             batch = self.db.execute(
                 "INSERT INTO imports(app_id,filename,new_categories) VALUES(?,?,?)",
-                (app_id, filename, json.dumps(created))).lastrowid
-            for s in shortcuts:
-                if s.app_id != app_id or self.db.execute("SELECT 1 FROM shortcuts WHERE id=?", (s.id,)).fetchone():
-                    raise ValueError("An import must contain new shortcuts for one application.")
-                self._write_shortcut(s)
-                self.db.execute("INSERT INTO imported_rows VALUES(?,?)", (s.id,batch))
+                (app_id, filename, json.dumps(sorted(created)))).lastrowid
+            self.db.executemany("INSERT INTO imported_rows VALUES(?,?)", ((sid,batch) for sid in added))
         return batch
+
+    def imported_ids(self, batch):
+        return {r[0] for r in self.db.execute("SELECT shortcut_id FROM imported_rows WHERE batch=?", (batch,))}
 
     def import_history(self):
         return self.db.execute("""SELECT i.*, a.name, count(r.shortcut_id) AS remaining
@@ -271,13 +326,30 @@ class Store:
             self.db.execute("DELETE FROM imports WHERE id=?", (batch,))
         return removed
 
-    def _write_shortcut(self, shortcut):
+    def _write_shortcut(self, shortcut, references):
         if not shortcut.keys or not shortcut.action.strip():
             raise ValueError("Record a shortcut and enter an action.")
         if not shortcut.reference_only and shortcut.category.strip().casefold() == REFERENCE_CATEGORY.casefold():
             raise ValueError(f"{REFERENCE_CATEGORY} is reserved for Shortcut Finder imports.")
         if type(shortcut.priority) is not int or not 1 <= shortcut.priority <= 10:
             raise ValueError("Priority must be a whole number from 1 to 10.")
+        combination = canonical_keys(shortcut.keys)
+        keys = json.dumps(shortcut.keys if shortcut.reference_only else combination)
+        action = shortcut.action.strip()
+        app_id = shortcut.app_id
+        # Check only changed fields so legacy duplicates can still be managed.
+        previous = self.db.execute("SELECT keys,action FROM shortcuts WHERE id=? AND app_id=?",
+                                   (shortcut.id, app_id)).fetchone()
+        if not previous or previous["keys"] != keys:
+            if ((combination in references and references[combination] != shortcut.id) or
+                    self.db.execute("SELECT 1 FROM shortcuts WHERE app_id=? AND keys=? AND id<>?",
+                                    (app_id, json.dumps(combination), shortcut.id)).fetchone()):
+                raise DuplicateShortcut("This application already has that key combination.")
+        if (not previous or previous["action"] != action) and self.db.execute(
+                "SELECT 1 FROM shortcuts WHERE app_id=? AND action=?", (app_id, action)).fetchone():
+            raise DuplicateShortcut("This application already has that action description.")
+        if shortcut.reference_only:
+            references[combination] = shortcut.id
         self.db.execute('''INSERT INTO shortcuts
                 (id,app_id,keys,action,category,muted,enabled,uses,priority,favorite)
                 VALUES(?,?,?,?,?,?,?,?,?,?)
@@ -285,7 +357,7 @@ class Store:
                 action=excluded.action, category=excluded.category,
                 muted=excluded.muted, enabled=excluded.enabled, priority=excluded.priority,
                 favorite=excluded.favorite''',
-                (shortcut.id,shortcut.app_id,json.dumps(shortcut.keys if shortcut.keys[0] == -1 or shortcut.reference_only else sorted(shortcut.keys)),shortcut.action.strip(),
+                (shortcut.id,app_id,keys,action,
                  shortcut.category.strip() or "General",int(shortcut.muted),
                  int(shortcut.enabled),shortcut.uses,shortcut.priority,int(shortcut.favorite)))
         self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) VALUES(?,?)",

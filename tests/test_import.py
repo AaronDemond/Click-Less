@@ -78,6 +78,57 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(rows[3].category,"Improper format")
         self.assertIn("key", rows[3].status)
 
+    def test_preview_reserves_only_accepted_keys_and_actions(self):
+        existing = [Shortcut("1", "app", (67,17), "Copy"), Shortcut("2", "other", (112,), "Help")]
+        rows = list(preview([
+            (1, "F1", " Copy ", "Skipped"),
+            (2, "Control+C", "Help", "Skipped"),
+            (3, "F1", "Help", "Keep"),
+            (4, "F2", "Help", "Skipped"),
+            (5, "F2", "help", "Keep"),
+            (6, "Ctrl+Unknown", "Copy", "Skipped"),
+            (7, "Ctrl+Unknown", "Special", "Reference"),
+            (8, "F3", "Special", "Skipped"),
+            (9, "Ctrl+C", "Missing category", ""),
+        ], "app", existing, []))
+        self.assertEqual([r.line for r in rows if r.shortcut], [3, 5, 7])
+        self.assertTrue(rows[6].shortcut.reference_only)
+        self.assertTrue(all(r.status == "Duplicate" for r in rows if not r.shortcut))
+
+    def test_import_rechecks_conflicts_and_tracks_only_added_rows(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        original = store.shortcuts()
+        entries = [
+            Shortcut("a", SYSTEM, (67,17), "Help", "Skipped"),
+            Shortcut("b", SYSTEM, (112,), "Copy", "Skipped"),
+            Shortcut("c", SYSTEM, (112,), "Help", "Keep"),
+            Shortcut("d", SYSTEM, (113,), "Help", "Skipped"),
+            Shortcut("e", SYSTEM, (112,), "Rename", "Skipped"),
+            Shortcut("f", SYSTEM, (113,), "Rename", "Keep"),
+        ]
+        batch = store.import_shortcuts(entries, "mixed.md")
+        self.assertEqual(store.imported_ids(batch), {"c", "f"})
+        self.assertEqual(store.shortcuts(), original + [entries[2], entries[5]])
+        self.assertNotIn("Skipped", store.categories(SYSTEM))
+        self.assertIsNone(store.import_shortcuts(entries, "again.md"))
+        self.assertEqual(len(store.import_history()), 1)
+        self.assertEqual(store.undo_import(batch), 2)
+        self.assertEqual(store.shortcuts(), original)
+        self.assertNotIn("Keep", store.categories(SYSTEM))
+
+    def test_finder_only_rows_reserve_recognizable_keys(self):
+        store = Store(":memory:")
+        self.addCleanup(store.close)
+        ref = next(preview([(1, "Control+K", "Special", "")], SYSTEM, [], [])).shortcut
+        store.import_shortcuts([ref], "reference.md")
+        saved = store.shortcuts(include_references=True)
+        self.assertIn(ref, saved)
+        rows = list(preview([(2, "Ctrl+K", "Other", "Tool")], SYSTEM, saved, []))
+        self.assertEqual(rows[0].status, "Duplicate")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "key combination"):
+            store.save(Shortcut("new", SYSTEM, (17,75), "Other"))
+
     def test_modifier(self):
         tracker = SoloModifier()
         tracker.press(162, set())

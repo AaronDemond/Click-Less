@@ -44,6 +44,8 @@ To record a modifier on its own, press and release it without another key.
 
 Choose **Add Shortcut** or a row’s pencil icon to open the editor. Choose **Save** to keep changes or **Cancel** to discard them. Use the plus button beside **Category** to create a category for the selected application, and the trash icon to delete a shortcut.
 
+Within each application, shortcuts must have both unique keys and unique action descriptions across all categories. Key combinations match regardless of key order. Action descriptions are case-sensitive and ignore leading and trailing whitespace. Different applications can use the same shortcut.
+
 The leftmost checkbox enables or disables a shortcut for practice. Check **Favorite** to include it in favorites-only sessions. Favorites save immediately and stay marked when you restart the app. Marking a favorite leaves the enable checkbox unchanged.
 
 Choose **Priority** directly in the table from **1** (lowest) to **10** (highest). Changes save immediately. Existing, new, and imported shortcuts start at **5**.
@@ -94,7 +96,7 @@ The importer reads every Markdown table containing columns named **Shortcut**, *
 
 Use `+` between keys in a combination. Adjacent printable characters form a typed sequence when there is more than one character. A single character or named key is an individual key. Named keys include **Enter**, **Space**, **Right Arrow**, **Num Pad -**, and **F5**.
 
-Duplicate shortcuts are skipped. Valid imported shortcuts start enabled and unmuted, with a priority of **5** and zero uses. Missing categories are created for the destination application.
+The import skips rows whose keys or action descriptions match an existing shortcut or an earlier accepted row in the file. Skipped rows leave existing shortcuts unchanged. Valid imported shortcuts start enabled and unmuted, with a priority of **5** and zero uses. Missing categories are created for the destination application.
 
 ### Entries with unsupported formatting
 

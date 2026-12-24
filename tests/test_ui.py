@@ -138,8 +138,20 @@ class UiTests(unittest.TestCase):
     def test_duplicate_validation_preserves_data(self):
         self.window.add_shortcut(); self.window.capture.set_keys((17,67)); self.window.action.setText('Duplicate')
         self.window.save()
-        self.assertIn('already has',self.window.error.text())
+        self.assertIn('key combination',self.window.error.text())
+        self.window.capture.set_keys((17,75))
+        self.window.action.setText('Copy')
+        self.window.save()
+        self.assertIn('action description',self.window.error.text())
+        self.assertTrue(self.window.editor.isVisible())
         self.assertEqual(len(self.store.shortcuts()),5)
+        self.window.editor.reject()
+        original=self.store.shortcuts()
+        self.window.open_editor(original[1].id)
+        self.window.action.setText(original[0].action)
+        self.window.save()
+        self.assertIn('action description',self.window.error.text())
+        self.assertEqual(self.store.shortcuts(),original)
     def test_priority_picker_saves_immediately_and_survives_editor_changes(self):
         saved=self.create_shortcut()
         w=self.window
