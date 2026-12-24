@@ -44,7 +44,7 @@ Store initialization creates missing tables/columns and uses metadata markers fo
 
 Deleting all examples is persistent because initialization metadata prevents reseeding. Legacy duplicate actions remain editable when their conflicting field is unchanged. Read the actual migration before changing schema defaults: a dataclass default alone does not upgrade existing rows.
 
-The handoff's legacy-table wording and migration behavior differ; [KNOWN_ISSUES](../KNOWN_ISSUES.md) records the distinction. There is no centralized numbered migration framework or automatic repair utility established here.
+Daily-usage migration can still clear leftover legacy aggregate tables; [KNOWN_ISSUES](../KNOWN_ISSUES.md) records that cleanup. There is no centralized numbered migration framework or automatic repair utility established here.
 
 ## Failure and recovery
 

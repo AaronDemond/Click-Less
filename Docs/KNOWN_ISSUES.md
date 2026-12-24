@@ -2,15 +2,13 @@
 
 This page separates source-supported limitations and documentation disagreements from unverified runtime behavior. It is not a list of reproduced failures, and no issue IDs, affected-version history or accepted resolutions are inferred.
 
-## Legacy tables: handoff wording versus migration
+## Legacy table cleanup during daily-usage migration
 
-**Prose:** [SHORTCUTMASTER_HANDOFF.md](../SHORTCUTMASTER_HANDOFF.md) says legacy Insights tables/metadata are inert and no tracking subsystem reads or updates them.
-
-**Code:** [Store._reset_usage](../shortcutmaster/storage.py), called under the daily-usage migration marker, can clear daily_usage, reset habits counts and reset archived retired_shortcuts totals. Runtime Insights/recommendation tracking is absent, but “inert” is too broad if interpreted to include migration cleanup.
+Runtime Insights/recommendation tracking is absent. [Store._reset_usage](../shortcutmaster/storage.py), called under the daily-usage migration marker, can still clear daily_usage, reset habits counts and reset archived retired_shortcuts totals.
 
 **Evidence:** [UsageGraphTests.test_same_day_uses_accumulate_and_survive_restart](../tests/test_usage_graph.py) constructs a legacy daily_usage table and asserts one-time reset/reopen behavior. Other legacy branches are not all established by that single test.
 
-The baseline documents this exception without rewriting the root handoff or inventing a policy for legacy-data retention.
+This records migration cleanup of leftover tables. It does not invent a policy for long-term legacy-data retention.
 
 ## Search shutdown lifecycle
 
