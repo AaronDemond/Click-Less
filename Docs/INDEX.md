@@ -7,7 +7,7 @@ Choose the row closest to your task. Follow related links only as needed. For a 
 | Locate an entry point or cross a module boundary        | [Architecture](architecture/OVERVIEW.md)                                               | [Decisions](decisions/TEMPLATE.md)                     |
 | Trace a user action or event                            | [Data flow](architecture/DATA_FLOW.md)                                                 | [Event handling](patterns/EVENT_HANDLING.md)           |
 | Change shared or window-specific state                  | [State management](architecture/STATE_MANAGEMENT.md)                                   | [Data access](patterns/DATA_ACCESS.md)                 |
-| Inspect SQLite tables, shortcut fields or metadata keys | [Shortcut and metadata storage](patterns/DATA_ACCESS.md#shortcut-and-metadata-storage) | [State management](architecture/STATE_MANAGEMENT.md)   |
+| Find how shortcut and metadata user data is stored and accessed | [Data access](patterns/DATA_ACCESS.md) | [Shortcut and metadata storage](patterns/DATA_ACCESS.md#shortcut-and-metadata-storage), [State management](architecture/STATE_MANAGEMENT.md) |
 | Run background work                                     | [Async operations](patterns/ASYNC_OPERATIONS.md)                                       | [Errors](patterns/ERROR_HANDLING.md)                   |
 | Find an existing control                                | [Component catalog](ui/COMPONENT_CATALOG.md)                                           | [Design system](ui/DESIGN_SYSTEM.md)                   |
 | Create or extend a component                            | [Component conventions](patterns/COMPONENTS.md)                                        | [Accessibility](ui/ACCESSIBILITY.md)                   |
