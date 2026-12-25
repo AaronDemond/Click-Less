@@ -1,6 +1,8 @@
 <h1><img src="Docs/readme/click-less.svg" alt="Click Less"></h1>
 
-<p>Practice while you work, take a timed challenge, or look up a shortcut in the app you’re using.</p>
+<p>
+Click Less is a lightweight Windows app designed to help you learn keyboard shortcuts faster and build muscle memory as you work. Can’t remember a shortcut? Simply describe what you want to do, like “bring back a closed tab,” and AI-powered semantic search will find it in seconds. Save and back up all your important shortcuts in one place, track how often you actually use them, and practice them right in the apps you use every day. Favorite the shortcuts you want to learn first, choose how often you’re prompted, and give the ones you keep forgetting a higher priority so they come up more often. Once you’ve memorized a shortcut, remove it from your favorites and move on to the next. Click Less runs quietly in the background, uses very few system resources, and is built around one simple idea — the more you use it, the more shortcuts you’ll find yourself using without even thinking about it.
+</p>
 <hr>
 <h2><img src="Docs/readme/contents.svg" alt="Table of contents"></h2>
 
