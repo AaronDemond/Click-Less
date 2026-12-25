@@ -31,7 +31,7 @@ from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
 from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, icon, icon_button, set_icon, ElidingLabel,
-                      KeyCaps, ShortcutDelegate, AppDelegate, CheckListDelegate)
+                      KeyCaps, ShortcutDelegate, AppDelegate, CheckListDelegate, CatalogButton)
 
 
 # Logical columns whose header click reorders shortcut rows. Action columns stay put.
@@ -232,10 +232,18 @@ def line(name="separator"):
     return widget
 
 
+class CatalogTab(QPushButton):
+    def sizeHint(self):
+        # Qt caches the initial label width even when selection changes its weight.
+        size = super().sizeHint()
+        size.setWidth(size.width() + self.fontMetrics().horizontalAdvance(" "))
+        return size
+
+
 def catalog_tabs(parent):
     tabs = QButtonGroup(parent)
     for index, label in enumerate(("All shortcuts", "Selected", "Favorites")):
-        button = QPushButton(label)
+        button = CatalogTab(label)
         button.setObjectName("catalogTab")
         button.setCheckable(True)
         tabs.addButton(button, index)
@@ -709,7 +717,7 @@ class MainWindow(finder.SearchWindow):
         self.search_gap = inset.itemAt(inset.count()-1).spacerItem()
         inset.addWidget(line())
         side.addLayout(inset)
-        self.app_menu=QPushButton("Applications")
+        self.app_menu=CatalogButton("Applications")
         self.app_menu.setObjectName("applications")
         self.app_menu.setToolTip("All applications, settings and help")
         menu=QMenu(self.app_menu)
@@ -742,8 +750,8 @@ class MainWindow(finder.SearchWindow):
         self.transfer=QGridLayout()
         transfer_layout.addLayout(self.transfer)
         transfer_layout.addStretch()
-        self.import_button=QPushButton("Import")
-        self.export_button=QPushButton("Export")
+        self.import_button=CatalogButton("Import")
+        self.export_button=CatalogButton("Export")
         self.import_button.clicked.connect(self.import_markdown)
         self.export_button.clicked.connect(self.export_backup)
         for col,(button,name) in enumerate(((self.import_button,"import"),(self.export_button,"export"))):
@@ -779,7 +787,7 @@ class MainWindow(finder.SearchWindow):
         self.settings_button.clicked.connect(self.practice_dialog)
         self.title_bar.addWidget(self.help_button)
         self.title_bar.addWidget(self.settings_button)
-        self.add_button=QPushButton("Add shortcut")
+        self.add_button=CatalogButton("Add shortcut")
         self.add_button.setObjectName("addShortcut")
         set_icon(self.add_button,"plus")
         self.add_button.clicked.connect(self.add_shortcut)
@@ -790,9 +798,11 @@ class MainWindow(finder.SearchWindow):
         self.filters.setSpacing(0)
         self.tabs = catalog_tabs(self)
         for index, button in enumerate(self.tabs.buttons()):
-            self.filters.addWidget(button, 0, index, Qt.AlignBottom)
+            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Minimum)
+            self.filters.addWidget(button, 1, index)
         self.tabs.idClicked.connect(lambda tab: self.filter_app_tab(self.active_app, tab))
         self.table_search=QLineEdit()
+        self.table_search.setObjectName("catalogSearch")
         self.table_search.setAccessibleName("Search shortcuts")
         self.table_search.installEventFilter(self)
         self.table_search.setClearButtonEnabled(True)
@@ -810,12 +820,12 @@ class MainWindow(finder.SearchWindow):
         self.search_sequence=()
         self.search_container=QWidget()
         self.search_layout=QVBoxLayout(self.search_container)
-        self.search_layout.setContentsMargins(0,0,0,5)
+        self.search_layout.setContentsMargins(0, 0, 0, 0)
         self.search_layout.addWidget(self.table_search)
-        self.filters.addWidget(self.search_container,0,4)
+        self.filters.addWidget(self.search_container, 1, 4, 2, 1)
         self.filters.setColumnStretch(3,1)
         self.filter_line = line()
-        self.filters.addWidget(self.filter_line,2,0,1,5)
+        self.filters.addWidget(self.filter_line,2,0,1,3)
         self.content.addLayout(self.filters)
         self.table_search.textEdited.connect(self.filter_table)
         self.table=ShortcutTable()
@@ -870,11 +880,11 @@ class MainWindow(finder.SearchWindow):
         self.footer.setSpacing(8)
         self.selection_count=QLabel()
         self.selection_count.setObjectName("selectionCount")
-        self.clear_button=QPushButton("Clear selection")
+        self.clear_button=CatalogButton("Clear selection")
         self.clear_button.setObjectName("clearSelection")
         self.clear_button.clicked.connect(lambda:self.update_enabled(self.checked_ids,False))
-        self.train_button=QPushButton("Train now")
-        self.begin_button=QPushButton("Passive training")
+        self.train_button=CatalogButton("Train now")
+        self.begin_button=CatalogButton("Passive training")
         self.train_button.setObjectName("trainNow")
         self.begin_button.setObjectName("passive")
         self.train_button.clicked.connect(self.choose_training)
@@ -1018,6 +1028,7 @@ class MainWindow(finder.SearchWindow):
 
     def size_controls(self):
         large = self.theme.large_mode
+        self.table_search.setFixedHeight(44 if large else 34)
         self.table.header().large = large
         self.table.header().setFixedHeight(self.row_height)
         self.side_layout.setContentsMargins(0, 14 if large else 9, 0, 0)
@@ -1097,21 +1108,25 @@ class MainWindow(finder.SearchWindow):
         self.content.setSpacing(6 if narrow else (20 if large else 10))
         self.app_picture.setFixedSize(picture, picture)
         self.app_picture.setScaledContents(True)
-        self.table_search.setMinimumWidth(0 if stacked else round(self.width()*.33))
+        catalog_width = self.width() - self.sidebar.width()
+        self.table_search.setMinimumWidth(0 if stacked else round(catalog_width * .265))
         vertical_transfer=self.sidebar.width() < (245 if large else 205)
         if getattr(self,"layout_mode",None)!=(narrow,stacked,vertical_transfer):
             self.layout_mode=narrow,stacked,vertical_transfer
             self.position_app_heading()
             self.transfer.addWidget(self.export_button,1 if vertical_transfer else 0,0 if vertical_transfer else 1)
-            self.filters.addWidget(self.search_container,1 if stacked else 0,0 if stacked else 4,1,5 if stacked else 1)
-            self.search_layout.setContentsMargins(0,4 if stacked else 0,0,(8 if stacked else 10) if large else (4 if stacked else 5))
+            if stacked:
+                self.filters.addWidget(self.search_container, 0, 0, 1, 5)
+            else:
+                self.filters.addWidget(self.search_container, 1, 4, 2, 1)
+            self.search_layout.setContentsMargins(0, 0, 0, self.content.spacing() if stacked else 0)
+            for column in range(3):
+                self.filters.setColumnStretch(column, int(stacked))
+            self.filters.setColumnStretch(3, 0 if stacked else 1)
             for button in (self.help_button,self.settings_button):
                 size=(22 if narrow else 28) if large else (18 if narrow else 21)
                 button.setIconSize(QSize(size,size))
                 button.setFixedSize(size+12,size+12)
-            for column in range(3):
-                self.filters.setColumnStretch(column,int(stacked))
-            self.filters.setColumnStretch(3,0 if stacked else 1)
             margins = (18, 15, 14, 15) if large else (12, 8, 12, 8)
             self.footer.setContentsMargins(*((4, 8, 4, 8) if narrow else margins))
             self.footer.setSpacing(4 if narrow else (12 if large else 8))
@@ -1187,12 +1202,8 @@ class MainWindow(finder.SearchWindow):
 
     def position_app_heading(self):
         if self.multi_app and self.active_app in self.folded_apps:
-            # When search takes a whole row, keep the heading below it.
-            stacked = self.layout_mode[1] if getattr(self, "layout_mode", None) else False
-            row = 2 if stacked else 0
-            index = self.filters.indexOf(self.app_heading)
-            if index < 0 or self.filters.getItemPosition(index)[0] != row:
-                self.filters.addWidget(self.app_heading, row, 0, 1, 5 if stacked else 4)
+            if self.filters.indexOf(self.app_heading) < 0:
+                self.filters.addWidget(self.app_heading, 1, 0, 2, 4)
         elif self.title_bar.indexOf(self.app_heading) < 0:
             self.title_bar.insertWidget(0, self.app_heading)
 
@@ -1407,6 +1418,7 @@ class MainWindow(finder.SearchWindow):
         # When Qt hides the scrollbar, reserve its width outside the table frame.
         gap = self.table.verticalScrollBar().sizeHint().width() if minimum == maximum else 0
         self.table_layout.setContentsMargins(0, 0, gap, 0)
+        self.filters.setContentsMargins(0, 0, gap, 0)
 
     def fit_catalog(self):
         if self.grouped:

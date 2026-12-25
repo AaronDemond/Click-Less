@@ -88,8 +88,17 @@ class PriorityPicker(QComboBox):
         event.ignore()
 
 
+class CatalogButton(QPushButton):
+    """Keep the focus border for keyboard navigation and release it on mouse clicks."""
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.hasFocus():
+            self.clearFocus()
+        super().mousePressEvent(event)
+
+
 def icon_button(name, tooltip, role="text", size=28):
-    button = QPushButton()
+    button = CatalogButton()
     button.setObjectName("iconButton")
     set_icon(button, name, role, size)
     button.setIconSize(QSize(size,size))
@@ -580,11 +589,12 @@ QFrame#sidebar QPushButton:focus, QFrame#catalog QPushButton:focus {border:1px s
 QFrame#sidebar QLineEdit, QFrame#catalog QLineEdit {
     background:$surface; border-radius:0; padding:4px 7px; font-size:14px;
 }
+QFrame#catalog QLineEdit#catalogSearch {border-radius:17px; min-height:24px; padding:4px 10px;}
 QFrame#sidebar QPushButton#applications {text-align:left; padding-left:14px; font-weight:bold;}
 QListWidget#appList {background:transparent; border:none; font-size:14px; font-weight:500;}
 QLabel#appTitle {font-size:26px; font-weight:bold;}
 QFrame#catalog QPushButton#addShortcut {border:1px solid $border; padding:6px 14px;}
-QFrame#catalog QPushButton#catalogTab {border-bottom:3px solid transparent; padding:6px 12px;}
+QFrame#catalog QPushButton#catalogTab {border:none; border-bottom:3px solid transparent; padding:6px 12px;}
 QFrame#catalog QPushButton#catalogTab:checked {color:$primary; border-bottom-color:$primary; font-weight:bold;}
 QTreeWidget#catalogTable {border-radius:0; font-size:14px;}
 QFrame#catalog QPushButton#iconButton {padding:0; border-radius:0;}
@@ -631,6 +641,7 @@ QCheckBox::indicator, QTreeWidget#catalogTable QCheckBox::indicator,
 QDialog#trainingDialog QListWidget::indicator {width:21px; height:21px;}
 QFrame#sidebar QPushButton, QFrame#catalog QPushButton {padding:11px 16px; font-size:19px;}
 QFrame#sidebar QLineEdit, QFrame#catalog QLineEdit {padding:7px 9px; font-size:19px;}
+QFrame#catalog QLineEdit#catalogSearch {border-radius:22px; min-height:28px; padding:7px 13px;}
 QFrame#sidebar QPushButton#applications {padding-left:22px;}
 QListWidget#appList, QLabel#selectionCount {font-size:19px;}
 QLabel#appTitle {font-size:40px;}

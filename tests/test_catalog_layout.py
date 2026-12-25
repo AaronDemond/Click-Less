@@ -39,6 +39,95 @@ class CatalogWindowCase(unittest.TestCase):
             self.app.processEvents()
 
 
+class CatalogHeaderTests(CatalogWindowCase):
+    def bounds(self, control):
+        """Compare all header and table edges in window coordinates."""
+        return control.rect().translated(control.mapTo(self.window, QPoint()))
+
+    def test_tab_underline(self):
+        """The divider starts at All shortcuts and ends at Favorites. Switching
+        the active tab must never extend it across the space under search.
+        """
+        w = self.window
+        w.resize(1574, 857)
+        for button in w.tabs.buttons():
+            button.click()
+            self.settle()
+            line = self.bounds(w.filter_line)
+            self.assertEqual(line.left(), self.bounds(w.tabs.button(0)).left())
+            self.assertEqual(line.right(), self.bounds(w.tabs.button(2)).right())
+            self.assertEqual(line.top(), self.bounds(button).bottom() + 1)
+            self.assertLess(line.right(), self.bounds(w.table_search).left())
+
+    def test_search_alignment(self):
+        """Search shares the tab centerline and ends at the table frame even
+        as scrolling switches between a populated table and no matches.
+        """
+        w = self.window
+        w.resize(1574, 857)
+        for query in ("", "no matching shortcut"):
+            QTest.keyClicks(w.table_search, query)
+            self.settle()
+            search = self.bounds(w.table_search)
+            self.assertEqual(search.right(), self.bounds(w.table).right())
+            self.assertLessEqual(abs(search.center().y() - self.bounds(w.tabs.button(0)).center().y()), 1)
+
+    def test_narrow_search_above_tabs(self):
+        """After shrinking from desktop width, search spans the table above
+        all three tabs. The underline remains directly below the selectors.
+        """
+        w = self.window
+        for large in (False, True):
+            with self.subTest(large=large):
+                w.resize(1574, 857)
+                w.preview_density(large, {})
+                self.settle()
+                w.resize(480, 600)
+                self.settle()
+                search = self.bounds(w.table_search)
+                table = self.bounds(w.table)
+                self.assertEqual((search.left(), search.right()), (table.left(), table.right()))
+                for button in w.tabs.buttons():
+                    tab = self.bounds(button)
+                    self.assertLess(search.bottom(), tab.top())
+                    self.assertEqual(tab.bottom() + 1, self.bounds(w.filter_line).top())
+                    self.assertLess(tab.bottom(), table.top())
+
+    def test_large_search_pill(self):
+        """The large field grows with its curved ends. Its outermost pixels
+        meet the border at mid-height and stay clear in all four corners.
+        """
+        w = self.window
+        w.resize(1574, 857)
+        self.settle()
+        height = w.table_search.height()
+        w.preview_density(True, {})
+        self.settle()
+        search = self.bounds(w.table_search)
+        self.assertGreater(search.height(), height)
+        self.assertEqual(search.right(), self.bounds(w.table).right())
+        self.assertLessEqual(abs(search.center().y() - self.bounds(w.tabs.button(0)).center().y()), 1)
+        image = w.table_search.grab().toImage()
+        for x in (0, image.width() - 1):
+            edge = image.pixelColor(x, image.height() // 2)
+            for y in (0, image.height() - 1):
+                self.assertNotEqual(image.pixelColor(x, y), edge)
+
+    def test_folded_tab_underline(self):
+        """The main underline belongs to its tabs. Collapsing a single app
+        hides both, and expanding it restores the same bounded divider.
+        """
+        w = self.window
+        original = self.bounds(w.filter_line)
+        w.disclosure.click()
+        self.settle()
+        self.assertFalse(w.filter_line.isVisible())
+        w.disclosure.click()
+        self.settle()
+        self.assertTrue(w.filter_line.isVisible())
+        self.assertEqual(self.bounds(w.filter_line), original)
+
+
 class CatalogDensityTests(CatalogWindowCase):
     def test_full_rows(self):
         """Count complete rows at the reference window's client size.
