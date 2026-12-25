@@ -8,7 +8,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QDialogButtonBox, QLabel, QLineEdit
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QLabel, QLineEdit
 
 from clickless.storage import Store
 from clickless.ui import MainWindow
@@ -92,7 +92,8 @@ class ManualSettingsTests(unittest.TestCase):
         """Return on Save must close the dialog and commit the edited display mode."""
         def exercise(dialog, order):
             self.tab_to(*order[1:6])
-            order[5].setText("Hide shortcut")
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Down)
+            self.assertEqual(order[5].currentText(), "Hide shortcut")
             self.tab_to(order[6])
             QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
             self.assertFalse(dialog.isVisible())
@@ -128,7 +129,8 @@ class ManualSettingsTests(unittest.TestCase):
             QTest.keyClick(self.app.focusWidget(), Qt.Key_Space)
             self.assertNotEqual(self.window.theme.large_mode, original)
             self.tab_to(*order[2:6])
-            order[5].setText("Reveal button")
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_End)
+            self.assertEqual(order[5].currentText(), "Reveal button")
             self.tab_to(*order[6:])
             QTest.keyClick(self.app.focusWidget(), Qt.Key_Enter, Qt.KeypadModifier)
             self.assertFalse(dialog.isVisible())
@@ -138,10 +140,13 @@ class ManualSettingsTests(unittest.TestCase):
         self.assertEqual(self.store.get_settings(), saved)
 
     def test_keyboard_skip_disabled_save(self):
-        """A blank display disables Save. Tab must still reach Cancel and wrap to Color."""
+        """A blank time disables Save. Tab must still visit the display dropdown,
+        reach Cancel and wrap to Color without stopping on the disabled action.
+        """
         def exercise(dialog, order):
-            self.tab_to(*order[1:6])
-            order[5].clear()
+            self.tab_to(*order[1:5])
+            order[4].clear()
+            self.tab_to(order[5])
             self.assertFalse(order[6].isEnabled())
             self.tab_to(order[7], order[0])
         self.keyboard_settings(exercise)
@@ -165,20 +170,22 @@ class ManualSettingsTests(unittest.TestCase):
         self.assertEqual(saved["seconds"], 47)
 
     def test_display_labels_save_existing_modes(self):
-        """Reopen Settings between modes to exercise each transition. The trainer
-        expects the original short identifiers even though users type full labels.
+        """Each dropdown label must save the trainer's existing identifier and
+        be selected again when Settings reopens.
         """
         for label, mode in (("Hide shortcut", "hide"), ("Reveal button", "reveal"),
                             ("Show shortcut", "show")):
             with self.subTest(label=label):
                 def edit(fields, submit):
                     field = fields["Shortcut display"]
-                    self.assertIsInstance(field, QLineEdit)
-                    field.selectAll()
-                    QTest.keyClicks(field, label)
+                    self.assertIsInstance(field, QComboBox)
+                    field.setCurrentText(label)
 
                 self.edit_settings(edit)
                 self.assertEqual(self.store.get_settings()["visibility"], mode)
+                def reopen(fields, submit):
+                    self.assertEqual(fields["Shortcut display"].currentText(), label)
+                self.edit_settings(reopen, save=False)
 
     def test_out_of_range_numbers_disable_save(self):
         """Exercise both bounds independently. Inject complete invalid strings to
@@ -199,17 +206,20 @@ class ManualSettingsTests(unittest.TestCase):
 
         self.edit_settings(edit, save=False)
 
-    def test_blank_or_unknown_display_disables_save(self):
-        """An empty, whitespace-only, or unrecognized mode must block saving.
-        Correcting the same field should immediately make Save available again.
+    def test_display_requires_known_selection(self):
+        """Only the three supported choices are available. Free text cannot
+        replace a valid selection, and losing selection must block Save.
         """
         def edit(fields, submit):
             field = fields["Shortcut display"]
-            for value in ("", "   ", "Show later"):
-                with self.subTest(value=value):
-                    field.setText(value)
-                    self.assertFalse(submit.isEnabled())
-                    field.setText("Show shortcut")
-                    self.assertTrue(submit.isEnabled())
+            self.assertFalse(field.isEditable())
+            self.assertEqual([field.itemData(i) for i in range(field.count())],
+                             ["show", "hide", "reveal"])
+            field.setCurrentText("Show later")
+            self.assertEqual(field.currentData(), "show")
+            field.setCurrentIndex(-1)
+            self.assertFalse(submit.isEnabled())
+            field.setCurrentIndex(0)
+            self.assertTrue(submit.isEnabled())
 
         self.edit_settings(edit, save=False)

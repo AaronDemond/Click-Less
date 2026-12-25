@@ -4,6 +4,8 @@ Bindings live in [MainWindow.__init__/build_ui](../../clickless/ui.py), [Shortcu
 
 ## Binding inventory
 
+For Tab, Shift+Tab and focused Enter handling in Settings, Train now and Passive training, see [dialog Tab order](ACCESSIBILITY.md#dialog-tab-order).
+
 | Keys | Action / handler | Scope and condition |
 | --- | --- | --- |
 | Ctrl+A | Add shortcut / add_shortcut | Main window |

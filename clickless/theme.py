@@ -9,59 +9,60 @@ from PySide6.QtWidgets import QApplication, QWidget
 SCHEMES = {
     "classic": "Classic",
     "light": "Light",
-    "forest": "Midnight Forest",
-    "amethyst": "Amethyst",
     "github": "GitHub Dark",
 }
 
 # One row per visual purpose. Strict transposition requires every scheme to
 # supply every role, including foregrounds on selections and solid buttons.
-#                        Classic    Light      Forest     Amethyst   GitHub Dark
+#                        Classic    Light      GitHub Dark
 _ROLES = {
-    "window":           ("#0c1013", "#f6f8fc", "#040907", "#100e19", "#0d1117"),
-    "window_mid":       ("#090d10", "#f1f5fb", "#020604", "#0e0c17", "#0d1117"),
-    "window_end":       ("#0e1317", "#f8faff", "#060d0a", "#141020", "#0d1117"),
-    "surface":          ("#101619", "#ffffff", "#091510", "#191528", "#0d1117"),
-    "panel":            ("#101518", "#ffffff", "#0a1711", "#1b1629", "#161b22"),
-    "panel_mid":        ("#0b0f12", "#f8fafd", "#06110c", "#161223", "#161b22"),
-    "raised":           ("#171d21", "#ffffff", "#0e2118", "#251f37", "#161b22"),
-    "field_top":        ("#1d2226", "#ffffff", "#10251b", "#2b2341", "#0d1117"),
-    "field":            ("#15191c", "#f6f8fc", "#0a1912", "#221b34", "#0d1117"),
-    "button_top":       ("#242a2e", "#ffffff", "#173025", "#34294c", "#21262d"),
-    "button":           ("#191e22", "#edf2fa", "#102219", "#29203d", "#21262d"),
-    "group_top":        ("#1b2125", "#edf3fc", "#10271b", "#2d2344", "#161b22"),
-    "group":            ("#12171b", "#e5ecf7", "#0d1b14", "#231c35", "#161b22"),
-    "border":           ("#697078", "#8292aa", "#537963", "#816da1", "#6e7681"),
-    "divider":          ("#41494e", "#c3cedd", "#274535", "#493960", "#30363d"),
-    "row_line":         ("#272e33", "#dee5ef", "#183225", "#332944", "#21262d"),
-    "scroll_thumb":     ("#4b5258", "#8394ad", "#426c55", "#69548b", "#484f58"),
-    "text":             ("#f4f4f5", "#172338", "#e2f9eb", "#f5f0ff", "#e6edf3"),
-    "muted":            ("#aab5c4", "#465974", "#98bfa8", "#bfafd9", "#9da7b3"),
-    "disabled":         ("#858f99", "#617087", "#779784", "#9c8cb6", "#848d97"),
-    "accent":           ("#ff9100", "#1555bb", "#40e891", "#c19bff", "#58a6ff"),
-    "emphasis":         ("#ffb454", "#124fae", "#64eda4", "#d1b5ff", "#79c0ff"),
-    "error":            ("#ffb454", "#ac241c", "#ff9985", "#ff9fbc", "#ff7b72"),
-    "primary":          ("#ff9100", "#1758c1", "#36d685", "#b78aff", "#238636"),
-    "primary_hover":    ("#ffab2f", "#12489f", "#5de69e", "#c9a7ff", "#287f3c"),
-    "primary_border":   ("#ffaa20", "#104fac", "#69f4ad", "#d1b1ff", "#3fb950"),
-    "on_primary":       ("#070a0c", "#ffffff", "#02170d", "#1b0c33", "#ffffff"),
-    "hover":            ("#332414", "#e3edff", "#133a25", "#3d2c59", "#30363d"),
-    "pressed":          ("#472a0a", "#cbdfff", "#18482e", "#49346e", "#383f49"),
-    "selection":        ("#293946", "#cfe2ff", "#15442c", "#483566", "#193961"),
-    "menu_selection":   ("#70400f", "#d2e4ff", "#145036", "#4b366b", "#1f4070"),
-    "row_hover":        ("#1b252d", "#edf4ff", "#112e20", "#302548", "#1c2128"),
-    "add_edge":         ("#984400", "#e7f1ff", "#10442d", "#422766", "#172d49"),
-    "add_mid":          ("#6d2b00", "#d8e8ff", "#0c3522", "#34214d", "#13233a"),
-    "add_border":       ("#ffad00", "#4279cc", "#35c77e", "#a77dea", "#388bfd"),
-    "key_top":          ("#30363a", "#ffffff", "#1d3f2e", "#42325e", "#30363d"),
-    "key":              ("#1c2125", "#f0f4fa", "#10291d", "#2e2443", "#21262d"),
-    "key_bottom":       ("#101416", "#dce5f3", "#091b12", "#211a33", "#161b22"),
-    "key_border":       ("#777f85", "#75849c", "#57876d", "#927ab3", "#6e7681"),
-    "white": ("#ffffff",)*5,
-    "favorite": ("#ffbf33","#e9a200","#ffbf33","#ffbf33","#ffbf33"),
-    "passive": ("#00863d",)*5,
-    "passive_hover": ("#006d35",)*5,
-    "focus":            ("#006bff", "#093b8e", "#7bffc1", "#e3c8ff", "#58a6ff"),
+    "window":           ("#0c1013", "#f6f8fc", "#0d1117"),
+    "window_mid":       ("#090d10", "#f1f5fb", "#0d1117"),
+    "window_end":       ("#0e1317", "#f8faff", "#0d1117"),
+    "surface":          ("#101619", "#ffffff", "#0d1117"),
+    "panel":            ("#101518", "#ffffff", "#161b22"),
+    "panel_mid":        ("#0b0f12", "#f8fafd", "#161b22"),
+    "raised":           ("#171d21", "#ffffff", "#161b22"),
+    "field_top":        ("#1d2226", "#ffffff", "#0d1117"),
+    "field":            ("#15191c", "#f6f8fc", "#0d1117"),
+    "button_top":       ("#242a2e", "#ffffff", "#21262d"),
+    "button":           ("#191e22", "#edf2fa", "#21262d"),
+    "group_top":        ("#1b2125", "#edf3fc", "#161b22"),
+    "group":            ("#12171b", "#e5ecf7", "#161b22"),
+    "border":           ("#697078", "#8292aa", "#6e7681"),
+    "divider":          ("#41494e", "#c3cedd", "#30363d"),
+    "row_line":         ("#272e33", "#dee5ef", "#21262d"),
+    "scroll_thumb":     ("#4b5258", "#8394ad", "#484f58"),
+    "text":             ("#f4f4f5", "#172338", "#e6edf3"),
+    "muted":            ("#aab5c4", "#465974", "#9da7b3"),
+    "disabled":         ("#858f99", "#617087", "#848d97"),
+    "accent":           ("#ff9100", "#1555bb", "#58a6ff"),
+    "emphasis":         ("#ffb454", "#124fae", "#79c0ff"),
+    "error":            ("#ffb454", "#ac241c", "#ff7b72"),
+    "primary":          ("#ff9100", "#1758c1", "#238636"),
+    "primary_hover":    ("#ffab2f", "#12489f", "#287f3c"),
+    "primary_border":   ("#ffaa20", "#104fac", "#3fb950"),
+    "on_primary":       ("#070a0c", "#ffffff", "#ffffff"),
+    "hover":            ("#332414", "#e3edff", "#30363d"),
+    "pressed":          ("#472a0a", "#cbdfff", "#383f49"),
+    "selection":        ("#293946", "#cfe2ff", "#193961"),
+    "menu_selection":   ("#70400f", "#d2e4ff", "#1f4070"),
+    "row_hover":        ("#1b252d", "#edf4ff", "#1c2128"),
+    "add_edge":         ("#984400", "#e7f1ff", "#172d49"),
+    "add_mid":          ("#6d2b00", "#d8e8ff", "#13233a"),
+    "add_border":       ("#ffad00", "#4279cc", "#388bfd"),
+    "key_top":          ("#30363a", "#ffffff", "#30363d"),
+    "key":              ("#1c2125", "#f0f4fa", "#21262d"),
+    "key_bottom":       ("#101416", "#dce5f3", "#161b22"),
+    "key_border":       ("#777f85", "#75849c", "#6e7681"),
+    "white": ("#ffffff",)*len(SCHEMES),
+    "favorite": ("#ffbf33","#e9a200","#ffbf33"),
+    "passive": ("#00863d",)*len(SCHEMES),
+    "passive_hover": ("#006d35",)*len(SCHEMES),
+    "focus":            ("#006bff", "#093b8e", "#58a6ff"),
+    "dialog_focus":     ("#ff9100", "#000000", "#58a6ff"),
+    "blue_button_focus": ("#ff9100", "#000000", "#ffffff"),
+    "dialog_checked_border": ("#0c1013", "#104fac", "#0d1117"),
 }
 
 PALETTES = {
@@ -107,6 +108,8 @@ def _custom_palette(values):
     if not isinstance(base, str) or base not in SCHEMES:
         base = "classic"
     palette = PALETTES[base].copy()
+    palette["dialog_focus"] = PALETTES["light"]["dialog_focus"]
+    palette["blue_button_focus"] = palette["dialog_focus"]
     defaults = editable_colors(base)
     overrides = custom_colors(values)
     groups = {
@@ -123,6 +126,7 @@ def _custom_palette(values):
                 palette[role] = value
     if palette["primary"] != PALETTES[base]["primary"]:
         palette["on_primary"] = _ink(palette["primary"])
+    palette["dialog_checked_border"] = palette["primary_border"]
     return palette
 
 

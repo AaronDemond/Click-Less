@@ -65,12 +65,12 @@ class SchemeTests(unittest.TestCase):
             self.window.practice_dialog()
 
     def test_fresh_settings(self):
-        """The first launch keeps Classic and presents exactly five text-only items."""
+        """Fresh profiles start in Light and offer only the three supported text-only presets."""
         self.open_window()
         def inspect(combo):
-            self.assertEqual(combo.currentText(), "Classic")
+            self.assertEqual(combo.currentText(), "Light")
             self.assertEqual([combo.itemText(i) for i in range(combo.count())],
-                             ["Classic", "Light", "Midnight Forest", "Amethyst", "GitHub Dark"])
+                             ["Classic", "Light", "GitHub Dark"])
             self.assertTrue(all(combo.itemIcon(i).isNull() for i in range(combo.count())))
         self.settings(inspect=inspect)
 
@@ -115,14 +115,47 @@ class SchemeTests(unittest.TestCase):
         """Both Cancel and the window close control must undo every intermediate
         preview, including the application stylesheet and saved identifier.
         """
-        self.store.save_color_scheme("forest")
+        self.store.save_color_scheme("github")
         w = self.open_window()
         original = self.app.styleSheet()
         for action in ("Cancel", "Close"):
-            self.settings("Light", "Amethyst", finish=action)
-            self.assertEqual(w.theme.scheme, "forest")
+            self.settings("Light", "Classic", finish=action)
+            self.assertEqual(w.theme.scheme, "github")
             self.assertEqual(self.app.styleSheet(), original)
-            self.assertEqual(self.store.get_color_scheme(), "forest")
+            self.assertEqual(self.store.get_color_scheme(), "github")
+
+    def test_removed_theme_profiles(self):
+        """Old preset identifiers must open safely without rewriting stored preferences
+        or discarding the user's custom colors, even with a retired base palette.
+        """
+        for retired in ("forest", "amethyst"):
+            with self.subTest(scheme=retired):
+                store = Store(":memory:")
+                custom = {"base": retired, "Accent": "#225544"}
+                store.save_colors(custom)
+                store.save_color_scheme(retired)
+                window = MainWindow(store, monitor=False, discover=False)
+                try:
+                    self.assertEqual(window.theme.scheme, "classic")
+                    self.assertEqual(store.get_color_scheme(), retired)
+                    self.assertEqual(store.get_colors(), custom)
+                    self.assertEqual(color("dialog_focus").name(), "#ff9100")
+                finally:
+                    window.close()
+
+    def test_preview_dialog_focus(self):
+        """A live preview updates the painter and stylesheet together. Cancel returns
+        both to the original Light palette without persisting the preview.
+        """
+        self.open_window()
+        for name, expected in (("Classic", "#ff9100"), ("GitHub Dark", "#58a6ff")):
+            def inspect(combo):
+                self.assertEqual(color("dialog_focus").name(), expected)
+                self.assertIn("border:2px solid " + expected, self.app.styleSheet())
+            self.settings(name, finish="Cancel", inspect=inspect)
+            self.assertEqual(color("dialog_focus").name(), "#000000")
+            self.assertIn("border:2px solid #000000", self.app.styleSheet())
+            self.assertIsNone(self.store.get_color_scheme())
 
     def test_legacy_custom_colors(self):
         """An older Ctrl+Shift+C profile has no scheme ID. Retain its colors
@@ -132,10 +165,11 @@ class SchemeTests(unittest.TestCase):
         self.store.save_colors(custom)
         w = self.open_window()
         self.assertEqual(w.theme.scheme, "custom")
-        self.settings("Amethyst")
+        self.settings("GitHub Dark")
         self.assertEqual(self.store.get_colors(), custom)
         self.settings("Custom")
         self.assertEqual(color("accent").name(), custom["Accent"])
+        self.assertEqual(color("dialog_focus").name(), "#000000")
         self.assertEqual(color("surface").name(), custom["Background"])
 
     def test_invalid_preferences(self):
@@ -183,7 +217,7 @@ class SchemeTests(unittest.TestCase):
         initial = self.app.styleSheet()
         arrow = w.table_groups[SYSTEM][1]
         image = arrow.icon().pixmap(22).toImage()
-        self.settings("Light", "Amethyst", "Midnight Forest", "GitHub Dark", "Classic")
+        self.settings("Classic", "GitHub Dark", "Light")
         self.assertEqual(arrow.icon().pixmap(22).toImage(), image)
         self.assertEqual(self.app.styleSheet(), initial)
         self.assertEqual(self.store.shortcuts(), rows)

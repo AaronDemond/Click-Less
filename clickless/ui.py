@@ -3016,14 +3016,19 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
                 search.setFocus()
 
         def filter_apps(text):
+            first_visible = -1
+            query = text.casefold()
             for i in range(app_list.count()):
                 item=app_list.item(i)
-                item.setHidden(text.casefold() not in item.text().casefold())
+                item.setHidden(query not in item.text().casefold())
+                if first_visible == -1 and not item.isHidden():
+                    first_visible = i
+            app_list.setFocusPolicy(Qt.StrongFocus if first_visible != -1 else Qt.NoFocus)
             if not app_list.currentItem() or app_list.currentItem().isHidden():
-                app_list.setCurrentRow(next((i for i in range(app_list.count())
-                                             if not app_list.isRowHidden(i)), -1))
+                app_list.setCurrentRow(first_visible)
 
         search.textChanged.connect(filter_apps)
+        filter_apps(search.text())
         app_list.itemChanged.connect(update_selection)
         choose.toggled.connect(show_selector)
         show_selector(False)
@@ -3052,7 +3057,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         custom = custom_colors(self.store.get_colors())
         appearance = QHBoxLayout()
         label = QLabel("Color scheme")
-        scheme = QComboBox()
+        scheme = QComboBox(dialog)
         scheme.setObjectName("colorScheme")
         scheme.setAccessibleName(label.text())
         label.setBuddy(scheme)
@@ -3085,8 +3090,11 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         interval = PracticeNumberEdit(self.practice_settings["interval"], .1, 1440, 1, 1)
         seconds = PracticeNumberEdit(self.practice_settings["seconds"], 1, 3600, 0, 1)
         labels = {"show": "Show shortcut", "hide": "Hide shortcut", "reveal": "Reveal button"}
-        modes = {label.casefold(): key for key, label in labels.items()}
-        visibility = QLineEdit(labels.get(self.practice_settings["visibility"], labels["show"]))
+        visibility = QComboBox(dialog)
+        visibility.setAccessibleName("Shortcut display")
+        for mode, label in labels.items():
+            visibility.addItem(label, mode)
+        visibility.setCurrentIndex(max(0, visibility.findData(self.practice_settings["visibility"])))
         fields = QGridLayout()
         fields.setHorizontalSpacing(12)
         fields.setColumnStretch(0, 1)
@@ -3103,10 +3111,6 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             fields.addWidget(caption, row*2, column)
             fields.addWidget(field, row*2+1, column)
         layout.addLayout(fields)
-        hint = QLabel("Enter Show shortcut, Hide shortcut, or Reveal button.")
-        hint.setObjectName("mutedText")
-        hint.setWordWrap(True)
-        fields.addWidget(hint, 4, 1)
         note=QLabel("System Wide shortcuts apply within the selected applications. Priority determines how often each eligible shortcut appears.")
         note.setWordWrap(True); note.setObjectName("mutedText"); note.setStyleSheet("font-size:10px;"); layout.addWidget(note)
         buttons=QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -3118,10 +3122,11 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
 
         def validate_fields():
             valid = all(field.hasAcceptableInput() for field in (chance, interval, seconds))
-            save.setEnabled(valid and visibility.text().strip().casefold() in modes)
+            save.setEnabled(valid and visibility.currentData() in labels)
 
-        for field in (chance, interval, seconds, visibility):
+        for field in (chance, interval, seconds):
             field.textChanged.connect(validate_fields)
+        visibility.currentIndexChanged.connect(validate_fields)
         validate_fields()
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
         dialog.adjustSize()
@@ -3134,7 +3139,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         self.store.save_large_mode(large.isChecked())
         settings = {**self.practice_settings, "chance": chance.value(),
                     "interval": interval.value(), "seconds": seconds.value(),
-                    "visibility": modes[visibility.text().strip().casefold()]}
+                    "visibility": visibility.currentData()}
         if settings == self.practice_settings:
             self.status.setText("Settings saved")
             return

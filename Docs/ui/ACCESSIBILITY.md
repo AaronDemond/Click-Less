@@ -14,11 +14,36 @@ Current evidence is control-level: accessible names, keyboard handlers, focus po
 | Row controls | Accessible names refreshed with current action/ID | [ShortcutDelegate](../../clickless/widgets.py) |
 | Catalog navigation | The app list accepts focus. The table uses `Qt.NoFocus`. Row controls have their own focus policies. Drag sidebar rows or group headers with the pointer. Escape cancels a drag. | [MainWindow.build_ui and _group_header_event](../../clickless/ui.py) |
 | Shortcut type | Enter with the popup closed focuses text for Typed sequence or Reference and starts recording for the other types. | MainWindow.eventFilter |
-| Passive training | Choose apps focuses search. Begin is the default and requires a checked app in that mode. | MainWindow.choose_practice_apps |
+| Settings, Train now and Passive training | [Dialog Tab order](#dialog-tab-order) and [focus styling](DESIGN_SYSTEM.md#dialog-focus-styling) | [configure_dialog_keyboard](../../clickless/ui.py) |
 | Catalog column sort | Clickable header labels with sort-direction tooltips; enable/edit/delete columns are not sortable | [CatalogHeader](../../clickless/ui.py), `sort_by_header` |
 | Icon buttons | Tooltip and accessible name supplied | widgets.icon_button |
 | Long content | ElidingLabel retains full text; Finder wraps columns | [widgets.py](../../clickless/widgets.py), Finder ResultDelegate |
 | Chart | Accessible name “Uses per day”; range buttons and textual footer | [DailyChart / UsageDialog](../../clickless/usage_dialog.py) |
+
+## Dialog Tab order
+
+Use [`configure_dialog_keyboard(dialog, *order)`](../../clickless/ui.py) when extending these dialogs. After creating the controls and setting their initial visibility and enabled state, pass them in reading order, including conditional controls and the individual action buttons. The helper links adjacent widgets with `setTabOrder` and focuses the first enabled control. Keep that first enabled control visible. Qt skips hidden and disabled stops during traversal and wraps at the ends.
+
+| Entry point in MainWindow | Forward order, with conditional controls shown |
+| --- | --- |
+| Settings · `practice_dialog` | Color scheme → Large mode → Chance → Interval → Time to respond → Shortcut display → Save → Cancel |
+| Train now · `choose_training` | Favorites only → Random app → Choose app → application picker → each shortcut category → Select all categories → Hard mode → Time per shortcut → Start → Cancel |
+| Passive training · `choose_practice_apps` | All apps → Choose apps → Favorites → search → application list → Begin → Cancel |
+
+Shift+Tab reverses these paths. Choosing apps in Passive training immediately focuses search. Shift+Tab from search returns to the preceding enabled mode. Begin is the default action and requires a checked application in this mode. With no visible results, `filter_apps` gives the list `Qt.NoFocus`. Tab and Shift+Tab skip it without clearing checked applications. Restoring matches restores `Qt.StrongFocus`. In Train, choosing an app reveals the picker at the next stop. Unavailable favorites and invalid Settings submissions disable their respective controls.
+
+### Adding controls
+
+- Use [`ModeButton`](../../clickless/ui.py) for mutually exclusive choices that each need a Tab stop. It restores `Qt.StrongFocus` on the group after Qt processes focus. Tabbing between options must leave the selected mode unchanged.
+- Use [`TrainingCategoryList`](../../clickless/ui.py) when each checkbox needs a stop. Its `focusInEvent` chooses the first or last row by entry direction. `focusNextPrevChild` moves one row or hands traversal back to Qt at either boundary. Keep `NoSelection` so row selection does not obscure the checkbox cue. Use a plain `QListWidget` for a single stop with arrow navigation, as in Passive training.
+- The helper assigns nonrepeating Return and keypad Enter shortcuts with `Qt.WidgetShortcut` to buttons, checkboxes and checkable lists. It calls `click()` or toggles the current visible item. Only pass lists intended for this behavior, since the helper also installs [`CheckListDelegate`](../../clickless/widgets.py). Leave text, numeric and combo input to Qt. Preserve dialog rejection on Escape and Cancel.
+- Keep preview and persistence in the dialog owner. Cancel restores Settings previews and discards draft choices. Begin and Start should start a session only after acceptance and the existing eligibility checks.
+
+### Checking a change
+
+Walk both directions from the first stop through wraparound. Repeat with unavailable favorites, invalid Settings input, no search matches and a changed application. Try one category and several, including a row below the fold. Verify that Enter affects only the focused control, Escape closes an open picker before dismissing the dialog, and dismissal returns focus to a usable control. Check the [visual states](DESIGN_SYSTEM.md#dialog-focus-styling) while moving through the form.
+
+See [Settings keyboard tests](../../tests/test_manual_settings.py) for traversal, preview and validation, and [practice dialog tests](../../tests/test_practice_dialog.py) for mode groups, category boundaries, list refresh and session actions. Follow [test approval rules](../testing/CONVENTIONS.md). These tests do not establish native Windows focus restoration.
 
 ## Limits
 

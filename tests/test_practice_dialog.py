@@ -266,9 +266,107 @@ class PracticeDialogTests(unittest.TestCase):
             self.tab(c, "Select all categories")
         self.keyboard_dialog(True, exercise)
 
-    def test_focus_black_borders(self):
-        """Inspect rendered controls, including the checked list indicators. A solid
-        black vertical edge must appear near the left of each focused control.
+    def test_empty_search_forward(self):
+        """With no results or checked apps, Tab skips both the list and disabled Begin."""
+        def exercise(dialog, c):
+            c["Choose apps"].click()
+            QTest.keyClicks(c["search"], "missing")
+            self.assertFalse(c["Begin"].isEnabled())
+            self.tab(c, "Cancel")
+        self.keyboard_dialog(False, exercise)
+
+    def test_empty_search_reverse(self):
+        """Filtering out a checked app preserves Begin. Shift+Tab from it must go
+        directly to search without visiting the hidden selection.
+        """
+        def exercise(dialog, c):
+            c["Choose apps"].click()
+            c["list"].item(0).setCheckState(Qt.Checked)
+            QTest.keyClicks(c["search"], "missing")
+            self.tab(c, "Begin")
+            self.tab(c, "search", reverse=True)
+            self.assertEqual(c["list"].item(0).checkState(), Qt.Checked)
+        self.keyboard_dialog(False, exercise)
+
+    def test_empty_search_cleared(self):
+        """Restoring matches brings the list back into the same Tab position.
+        Enter must operate on a visible result immediately after the search clears.
+        """
+        def exercise(dialog, c):
+            c["Choose apps"].click()
+            QTest.keyClicks(c["search"], "missing")
+            c["search"].clear()
+            self.tab(c, "list")
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
+            self.assertEqual(c["list"].currentItem().text(), "Alpha")
+            self.tab(c, "Begin")
+        self.keyboard_dialog(False, exercise)
+
+    def test_github_save_focus(self):
+        """The blue Settings action needs a white outer edge. Moving focus to
+        Cancel should restore the normal GitHub blue on that neutral button.
+        """
+        self.window.theme.apply("github")
+        def inspect(dialog):
+            dialog.show()
+            dialog.activateWindow()
+            self.app.processEvents()
+            buttons = dialog.findChild(QDialogButtonBox)
+            for action, expected in ((QDialogButtonBox.Save, "#ffffff"),
+                                     (QDialogButtonBox.Cancel, "#58a6ff")):
+                button = buttons.button(action)
+                button.setFocus(Qt.TabFocusReason)
+                image = button.grab().toImage()
+                self.assertEqual(image.pixelColor(1, image.height() // 2).name(), expected)
+            dialog.reject()
+            return dialog.result()
+        with patch.object(QDialog, "exec", inspect):
+            self.window.practice_dialog()
+
+    def test_github_selected_mode_focus(self):
+        """A green checked mode is still a blue-focus control. Verify the fill
+        stays green while the keyboard moves between selected and unselected modes.
+        """
+        self.window.theme.apply("github")
+        def exercise(dialog, c):
+            self.tab(c, "Choose apps")
+            self.tab(c, "All apps", reverse=True)
+            button = c["All apps"]
+            self.assertTrue(button.isChecked())
+            image = button.grab().toImage()
+            self.assertEqual(image.pixelColor(1, image.height() // 2).name(), "#58a6ff")
+            self.assertEqual(image.pixelColor(6, image.height() // 2).name(), "#238636")
+        self.keyboard_dialog(False, exercise)
+
+    def test_github_save_focus_after_switch(self):
+        """Return to Save after each preview. The same button must lose its white
+        focus border when switching from GitHub Dark to Light or Classic.
+        """
+        def inspect(dialog):
+            dialog.show()
+            dialog.activateWindow()
+            self.app.processEvents()
+            save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save)
+            combo = dialog.findChild(QComboBox, "colorScheme")
+            for name, expected in (("GitHub Dark", "#ffffff"), ("Light", "#000000"),
+                                   ("Classic", "#ff9100")):
+                combo.setFocus()
+                combo.setCurrentText(name)
+                self.app.processEvents()
+                self.assertIs(dialog.focusWidget(), combo)
+                for _ in range(2):
+                    QTest.keyClick(dialog.focusWidget(), Qt.Key_Tab, Qt.ShiftModifier)
+                self.assertIs(dialog.focusWidget(), save)
+                image = save.grab().toImage()
+                self.assertEqual(image.pixelColor(1, image.height() // 2).name(), expected)
+            dialog.reject()
+            return dialog.result()
+        with patch.object(QDialog, "exec", inspect):
+            self.window.practice_dialog()
+
+    def test_focus_theme_borders(self):
+        """Inspect rendered buttons, checkboxes, list rows and the Train picker.
+        Each must paint the active preset's focus color at its left edge.
         """
         def inspect(dialog):
             dialog.show()
@@ -277,24 +375,35 @@ class PracticeDialogTests(unittest.TestCase):
             if dialog.objectName() == "practiceDialog":
                 next(b for b in dialog.findChildren(QPushButton) if b.text() == "Choose apps").click()
                 dialog.findChild(QListWidget).item(0).setCheckState(Qt.Checked)
+            if dialog.objectName() == "trainingDialog":
+                next(b for b in dialog.findChildren(QPushButton) if b.text() == "Choose app").click()
+                dialog.findChild(QCheckBox).setChecked(True)
             controls = (dialog.findChildren(QPushButton) + dialog.findChildren(QCheckBox)
                         + dialog.findChildren(QListWidget))
+            if dialog.objectName() == "trainingDialog":
+                controls.append(dialog.findChild(QComboBox))
             for control in controls:
                 if not control.isVisible() or not control.isEnabled():
                     continue
                 control.setFocus(Qt.TabFocusReason)
                 self.app.processEvents()
                 image = control.grab().toImage()
-                edge = max(sum(image.pixelColor(x, y).name() == "#000000"
+                border = ("#ffffff" if scheme == "github" and control.objectName() == "settingsSave"
+                          else expected)
+                edge = max(sum(image.pixelColor(x, y).name() == border
                                for y in range(image.height()))
                            for x in range(min(image.width(), int(10 * image.devicePixelRatio()))))
                 self.assertGreaterEqual(edge, 10, repr(control))
             dialog.reject()
             return dialog.result()
         with patch.object(QDialog, "exec", inspect):
-            self.window.practice_dialog()
-            self.window.choose_training()
-            self.window.choose_practice_apps()
+            for scheme, expected in (("light", "#000000"), ("classic", "#ff9100"),
+                                     ("github", "#58a6ff")):
+                with self.subTest(scheme=scheme):
+                    self.window.theme.apply(scheme)
+                    self.window.practice_dialog()
+                    self.window.choose_training()
+                    self.window.choose_practice_apps()
 
     def test_all_apps(self):
         """All apps clears an earlier restriction and admits ordinary and favorite rows
