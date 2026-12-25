@@ -457,6 +457,11 @@ QPushButton#primary, QPushButton#editorSave, QPushButton:checked { background: $
 QPushButton#primary:hover, QPushButton#editorSave:hover { background: $primary_hover; }
 QPushButton:focus { border-color: $accent; }
 QPushButton#editorSave:focus, QPushButton#editorCancel:focus { border:3px solid $focus; }
+QCheckBox#largeMode { outline:none; padding:4px; }
+QCheckBox#largeMode::indicator { border-width:2px; }
+QCheckBox#largeMode::indicator:focus { border-color:$focus; }
+QDialog#settingsDialog QDialogButtonBox QPushButton:focus { border:3px solid $focus; padding:4px 10px; }
+QDialog#settingsDialog QDialogButtonBox QPushButton#settingsSave:focus { border:3px solid black; }
 QPushButton#add { border: 2px solid $add_border; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $add_edge,stop:0.5 $add_mid,stop:1 $add_edge); font-size:14px; padding:4px 10px; }
 QPushButton#iconButton { background:transparent; border:none; padding:0; }
 QPushButton#iconButton:hover { background:$hover; border-radius:0; }

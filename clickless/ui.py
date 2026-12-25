@@ -10,9 +10,9 @@ import threading
 import time
 import uuid
 
-from PySide6.QtCore import (Qt, QItemSelectionModel, QModelIndex, QPoint, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
+from PySide6.QtCore import (Qt, QItemSelectionModel, QModelIndex, QLocale, QPoint, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
                             QSaveFile, QIODevice, QEasingCurve, QVariantAnimation)
-from PySide6.QtGui import (QAction, QColor, QCursor, QFont, QIcon, QPainter, QPixmap,
+from PySide6.QtGui import (QAction, QColor, QCursor, QDoubleValidator, QIntValidator, QFont, QIcon, QPainter, QPixmap,
                            QShortcut, QKeySequence, QRegion)
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QLineEdit, QListWidget, QListWidgetItem, QTreeWidget,
@@ -37,6 +37,55 @@ from .widgets import STYLE_TEMPLATE, LARGE_STYLE, icon, icon_button, set_icon, E
 
 SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
 HEADER_TITLES = {1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite"}
+
+
+class PracticeNumberEdit(QLineEdit):
+    """Keep manual-entry validation while allowing keyboard and wheel adjustments."""
+
+    def __init__(self, value, minimum, maximum, decimals, step):
+        super().__init__()
+        self.decimals = decimals
+        self.step = step
+        self.wheel_delta = 0
+        locale = self.locale()
+        locale.setNumberOptions(QLocale.RejectGroupSeparator | QLocale.OmitGroupSeparator)
+        if decimals:
+            validator = QDoubleValidator(minimum, maximum, decimals, self)
+            validator.setNotation(QDoubleValidator.StandardNotation)
+        else:
+            validator = QIntValidator(minimum, maximum, self)
+        validator.setLocale(locale)
+        self.setValidator(validator)
+        self.setText(locale.toString(float(value), "f", decimals))
+        self.setToolTip(f"Enter a value from {minimum} to {maximum}.")
+
+    def value(self):
+        locale = self.validator().locale()
+        if self.decimals:
+            return locale.toDouble(self.text())[0]
+        return locale.toInt(self.text())[0]
+
+    def adjust_value(self, steps):
+        if not self.hasAcceptableInput():
+            return
+        validator = self.validator()
+        value = max(validator.bottom(), min(validator.top(), self.value() + steps * self.step))
+        self.setText(validator.locale().toString(float(value), "f", self.decimals))
+        self.selectAll()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Up, Qt.Key_Down):
+            self.adjust_value(1 if event.key() == Qt.Key_Up else -1)
+            return
+        super().keyPressEvent(event)
+
+    def wheelEvent(self, event):
+        self.wheel_delta += event.angleDelta().y()
+        steps = int(self.wheel_delta / 120)
+        if steps:
+            self.wheel_delta -= steps * 120
+            self.adjust_value(steps)
+        event.accept()
 
 
 class ShortcutTable(QTreeWidget):
@@ -2974,16 +3023,12 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         layout.addSpacing(8)
         layout.addWidget(line())
         heading=QLabel("Automatic practice"); heading.setObjectName("heading"); layout.addWidget(heading)
-        chance=QDoubleSpinBox(); chance.setRange(0,1); chance.setDecimals(2); chance.setSingleStep(.05)
-        chance.setValue(self.practice_settings["chance"])
-        interval=QDoubleSpinBox(); interval.setRange(.1,1440); interval.setDecimals(1); interval.setSingleStep(1)
-        interval.setValue(self.practice_settings["interval"])
-        seconds=QDoubleSpinBox(); seconds.setDecimals(0); seconds.setRange(1,3600)
-        seconds.setValue(self.practice_settings["seconds"])
-        visibility=QComboBox()
-        for label,value in (("Show shortcut","show"),("Hide shortcut","hide"),("Reveal button","reveal")):
-            visibility.addItem(label,value)
-        visibility.setCurrentIndex(max(0,visibility.findData(self.practice_settings["visibility"])))
+        chance = PracticeNumberEdit(self.practice_settings["chance"], 0, 1, 2, .05)
+        interval = PracticeNumberEdit(self.practice_settings["interval"], .1, 1440, 1, 1)
+        seconds = PracticeNumberEdit(self.practice_settings["seconds"], 1, 3600, 0, 1)
+        labels = {"show": "Show shortcut", "hide": "Hide shortcut", "reveal": "Reveal button"}
+        modes = {label.casefold(): key for key, label in labels.items()}
+        visibility = QLineEdit(labels.get(self.practice_settings["visibility"], labels["show"]))
         fields = QGridLayout()
         fields.setHorizontalSpacing(12)
         fields.setColumnStretch(0, 1)
@@ -3000,10 +3045,36 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             fields.addWidget(caption, row*2, column)
             fields.addWidget(field, row*2+1, column)
         layout.addLayout(fields)
+        hint = QLabel("Enter Show shortcut, Hide shortcut, or Reveal button.")
+        hint.setObjectName("mutedText")
+        hint.setWordWrap(True)
+        fields.addWidget(hint, 4, 1)
         note=QLabel("System Wide shortcuts apply within the selected applications. Priority determines how often each eligible shortcut appears.")
         note.setWordWrap(True); note.setObjectName("mutedText"); note.setStyleSheet("font-size:10px;"); layout.addWidget(note)
         buttons=QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Save).setObjectName("settingsSave")
+        save = buttons.button(QDialogButtonBox.Save)
+        save.setObjectName("settingsSave")
+        cancel = buttons.button(QDialogButtonBox.Cancel)
+        order = (scheme, large, chance, interval, seconds, visibility, save, cancel)
+        for current, following in zip(order, order[1:]):
+            dialog.setTabOrder(current, following)
+        scheme.setFocus()
+
+        # Keep Enter local to the focused control instead of triggering the default button.
+        for control in (large, save, cancel):
+            for key in (Qt.Key_Return, Qt.Key_Enter):
+                shortcut = QShortcut(QKeySequence(key), control)
+                shortcut.setContext(Qt.WidgetShortcut)
+                shortcut.setAutoRepeat(False)
+                shortcut.activated.connect(control.click)
+
+        def validate_fields():
+            valid = all(field.hasAcceptableInput() for field in (chance, interval, seconds))
+            save.setEnabled(valid and visibility.text().strip().casefold() in modes)
+
+        for field in (chance, interval, seconds, visibility):
+            field.textChanged.connect(validate_fields)
+        validate_fields()
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
         dialog.adjustSize()
         if dialog.exec() != QDialog.Accepted:
@@ -3013,8 +3084,9 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             return
         self.store.save_color_scheme(scheme.currentData())
         self.store.save_large_mode(large.isChecked())
-        settings={**self.practice_settings,"chance":chance.value(),"interval":interval.value(),
-                                "seconds":int(seconds.value()),"visibility":visibility.currentData()}
+        settings = {**self.practice_settings, "chance": chance.value(),
+                    "interval": interval.value(), "seconds": seconds.value(),
+                    "visibility": modes[visibility.text().strip().casefold()]}
         if settings == self.practice_settings:
             self.status.setText("Settings saved")
             return
