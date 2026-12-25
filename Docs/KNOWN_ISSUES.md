@@ -83,3 +83,7 @@ README refers to Docs/ColorSchemes.md. The engineering layout places palette/con
 ## Recording a confirmed issue
 
 When a reproducible defect is established, record starting conditions, smallest reproduction, expected contract, actual result, affected environment, impact and a resolution check. Link an issue tracker if one owns the details. Keep suspected causes separate from confirmed findings and remove resolved entries from the active list only after verification.
+
+## Stale .venv
+
+`activate.bat` still has a stale `VIRTUAL_ENV` of `C:\Users\aaron\OneDrive\Desktop\.venv`. Calling `python.exe` directly is fine. Activating the venv can put the wrong `Scripts` folder on `PATH`.
