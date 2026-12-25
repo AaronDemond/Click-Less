@@ -11,7 +11,8 @@
 | Show another theme-aware icon action | [icon_button / set_icon](../../clickless/widgets.py) | App disclosure and other compact controls | Preserve the tooltip, accessible name and live artwork refresh. |
 | Show long title without losing full text | [ElidingLabel](../../clickless/widgets.py) | Reminder and UsageDialog | Plain text, retained full text, resized elision. |
 | Reuse row controls while scrolling | [ShortcutDelegate](../../clickless/widgets.py) | Main table | Binds current ID; blocks value signals during refresh. |
-| Sort catalog columns | [CatalogHeader](../../clickless/ui.py) | Main table | Shows direction in the active header label; sectionClicked → `sort_by_header`. |
+| Sort catalog columns | [CatalogHeader](../../clickless/ui.py) | Main table and app sections | Shows sort direction in the active label. `sectionClicked` calls `sort_by_header`. The practice column has no header control. |
+| Change practice for selected applications | [CatalogButton](../../clickless/widgets.py) | [MainWindow](../../clickless/ui.py) catalog footer | `clearSelection` and `selectAll` share the [footer layout](DESIGN_SYSTEM.md#desktop-layout) and use the [catalog selection rules](../features/CATALOG.md#navigation-and-selection). |
 | Drag application groups | [GroupDragOverlay](../../clickless/ui.py) plus `QFrame#groupHeader` | Sidebar and grouped table | Mouse-transparent overlay follows the active viewport. Commit through `save_app_order`. |
 | Draw application rows | [AppDelegate](../../clickless/widgets.py) | Applications sidebar | App text, artwork, counts and drag snapshots. |
 | Present practice prompt | [Reminder](../../clickless/ui.py) | Automatic practice and Train | Shared geometry; does not accept keyboard focus; specialized lifetime. |

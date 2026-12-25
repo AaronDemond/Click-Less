@@ -160,15 +160,6 @@ class CatalogHeader(QHeaderView):
         super().__init__(Qt.Horizontal)
         self.table = table
         self.large = False
-        self.check=QCheckBox(self.viewport())
-        self.check.setAccessibleName("Toggle all visible practice shortcuts")
-        self.check.setToolTip(self.check.accessibleName())
-        self.geometriesChanged.connect(self.position_check)
-
-    def position_check(self):
-        self.check.adjustSize()
-        self.check.move(self.sectionViewportPosition(0)+(self.sectionSize(0)-self.check.width())//2,
-                        (self.height()-self.check.height())//2)
 
     def paintSection(self, painter, rect, logicalIndex):
         painter.save()
@@ -343,9 +334,6 @@ class AppSection(QFrame):
         self.header = CatalogHeader(window.table)
         self.header.setModel(window.table.model())
         window.configure_header(self.header)
-        self.header.check.setAccessibleName("Toggle visible shortcuts in " + window.apps[app_id].name)
-        self.header.check.clicked.connect(lambda checked: window.update_enabled(self.visible_ids, checked))
-        self.visible_ids = set()
         self.layout_box.addWidget(self.header)
         self.empty = QLabel("No matching shortcuts.")
         self.empty.setAlignment(Qt.AlignCenter)
@@ -365,7 +353,6 @@ class AppSection(QFrame):
             self.header.setSectionHidden(column, source.isSectionHidden(column))
             if not source.isSectionHidden(column):
                 self.header.resizeSection(column, source.sectionSize(column))
-        self.header.position_check()
         self.header.viewport().update()
 
     def sync_title_gap(self, window):
@@ -375,13 +362,11 @@ class AppSection(QFrame):
             gap -= window.content.spacing() + window.table.frameWidth()
         self.title_gap.changeSize(0, gap)
 
-    def show_count(self, group, count, enabled, folded):
+    def show_count(self, group, count, folded):
         self.header.setVisible(not folded)
         self.empty.setVisible(not folded and not count)
         if not self.first:
             self.tab_strip.setVisible(not folded)
-        self.header.check.setEnabled(bool(self.visible_ids))
-        self.header.check.setChecked(bool(self.visible_ids) and self.visible_ids <= enabled)
         self.update_height(group)
 
     def update_height(self, group):
@@ -843,8 +828,6 @@ class MainWindow(finder.SearchWindow):
         self.table.setSortingEnabled(False)
         self.table.setHeaderLabels([HEADER_TITLES.get(i,"") for i in range(self.table.columnCount())])
         self.configure_header(header)
-        header.check.clicked.connect(self.toggle_visible)
-        self.table.horizontalScrollBar().valueChanged.connect(header.position_check)
         self.table.headerItem().setTextAlignment(5,Qt.AlignCenter)
         self.table.headerItem().setTextAlignment(6,Qt.AlignCenter)
         self.refresh_header_labels()
@@ -884,6 +867,9 @@ class MainWindow(finder.SearchWindow):
         self.clear_button=CatalogButton("Clear selection")
         self.clear_button.setObjectName("clearSelection")
         self.clear_button.clicked.connect(lambda:self.update_enabled(self.checked_ids,False))
+        self.select_all_button=CatalogButton("Select all")
+        self.select_all_button.setObjectName("selectAll")
+        self.select_all_button.clicked.connect(lambda:self.update_enabled(self.unchecked_ids,True))
         self.train_button=CatalogButton("Train now")
         self.begin_button=CatalogButton("Passive training")
         self.train_button.setObjectName("trainNow")
@@ -895,7 +881,11 @@ class MainWindow(finder.SearchWindow):
                             (self.export_button,"Ctrl+E"),(self.train_button,"Ctrl+T")):
             button.setToolTip(f"{button.text()} ({keys})")
         self.footer.addWidget(self.selection_count,0,0)
-        self.footer.addWidget(self.clear_button,0,1)
+        selection_actions=QHBoxLayout()
+        selection_actions.addWidget(self.clear_button)
+        selection_actions.addWidget(self.select_all_button)
+        self.footer.addLayout(selection_actions,0,1)
+        self.footer_stacked = False
         self.footer.setColumnStretch(2,1)
         self.footer.addWidget(self.train_button,0,3)
         self.footer.addWidget(self.begin_button,0,4)
@@ -1136,18 +1126,31 @@ class MainWindow(finder.SearchWindow):
             margins = (18, 15, 14, 15) if large else (12, 8, 12, 8)
             self.footer.setContentsMargins(*((4, 8, 4, 8) if narrow else margins))
             self.footer.setSpacing(4 if narrow else (12 if large else 8))
-            self.footer.addWidget(self.train_button,int(stacked),0 if stacked else 3)
-            self.footer.addWidget(self.begin_button,int(stacked),1 if stacked else 4)
-            self.footer.setColumnStretch(2,0 if stacked else 1)
             for widget in (self.sidebar,self.center_widget):
                 widget.setProperty("compact",narrow)
                 for child in widget.findChildren(QWidget):
                     child.style().unpolish(child)
                     child.style().polish(child)
+        self.layout_footer()
+        self.resize_columns()
+
+    def layout_footer(self):
+        # The links stay together even when the search field still fits above the table.
+        margins = self.footer.contentsMargins()
+        controls = (self.selection_count, self.clear_button, self.select_all_button,
+                    self.train_button, self.begin_button)
+        required = sum(widget.sizeHint().width() for widget in controls)
+        required += margins.left() + margins.right() + 5 * self.footer.spacing()
+        stacked = self.layout_mode[1] if getattr(self, "layout_mode", None) else False
+        stacked = stacked or self.width() - self.sidebar.width() < required
+        if self.footer_stacked != stacked:
+            self.footer_stacked = stacked
+            self.footer.addWidget(self.train_button,int(stacked),0 if stacked else 3)
+            self.footer.addWidget(self.begin_button,int(stacked),1 if stacked else 4)
+            self.footer.setColumnStretch(2,0 if stacked else 1)
         # Keep both separators level even when only one footer stacks its buttons.
         self.transfer_bar.setMinimumHeight(self.bulk_bar.sizeHint().height())
         self.bulk_bar.setMinimumHeight(self.transfer_bar.sizeHint().height())
-        self.resize_columns()
 
     def restore_catalog_view(self, remapped):
         view = self.store.catalog_view()
@@ -1342,9 +1345,6 @@ class MainWindow(finder.SearchWindow):
         self.update_catalog_heading()
         self.filter_table()
 
-    def toggle_visible(self,checked):
-        self.update_enabled(self.visible_practice_ids,checked)
-
     def focus_app_search(self):
         self.app_combo.setFocus()
         self.editor_scroll.ensureWidgetVisible(self.app_combo)
@@ -1429,7 +1429,6 @@ class MainWindow(finder.SearchWindow):
         fixed[2]=max(145,width-sum(fixed))
         for col,size in enumerate(fixed):
             self.table.setColumnWidth(col,size)
-        self.table.header().position_check()
         for key, section in self.sections.items():
             section.sync_columns(self)
             section.update_height(self.table_groups[key][0])
@@ -1672,23 +1671,18 @@ class MainWindow(finder.SearchWindow):
         self.update_app_disclosures()
         searching=matches is not None or self.tabs.checkedId()!=0
         self.checked_ids=set()
-        self.visible_practice_ids=set()
+        self.unchecked_ids=set()
         counts=dict.fromkeys(self.table_groups,0)
         scope = set(self.selected_apps)
-        for section in self.sections.values():
-            section.visible_ids.clear()
         for s in self.shortcuts:
             in_scope = self.grouped or s.app_id in scope
             tab = self.tabs.checkedId() if self.grouped or s.app_id == self.active_app else self.app_tabs.get(s.app_id, 0)
-            if in_scope and s.enabled and not s.reference_only:
-                self.checked_ids.add(s.id)
+            if in_scope and not s.reference_only:
+                target = self.checked_ids if s.enabled else self.unchecked_ids
+                target.add(s.id)
             match=(in_scope and s.app_id not in self.folded_apps and (matches is None or s.id in matches)
                    and (tab!=1 or s.enabled)
                    and (tab!=2 or s.favorite))
-            if match and not s.reference_only:
-                self.visible_practice_ids.add(s.id)
-                if s.app_id in self.sections:
-                    self.sections[s.app_id].visible_ids.add(s.id)
             if self.rows[s.id].isHidden()==match:
                 self.rows[s.id].setHidden(not match)
             if match:
@@ -1699,7 +1693,7 @@ class MainWindow(finder.SearchWindow):
                 folded = app_id in self.folded_apps
                 group.setHidden(folded and app_id == self.active_app)
                 group.setExpanded(not folded)
-                self.sections[app_id].show_count(group, count, self.checked_ids, folded)
+                self.sections[app_id].show_count(group, count, folded)
                 continue
             group.setHidden(not count)
             expanded=not self.grouped or searching or app_id not in self.collapsed
@@ -1711,12 +1705,12 @@ class MainWindow(finder.SearchWindow):
             counter.setText(f" ({count})")
         total=len(self.checked_ids)
         self.selection_count.setText(f"{total} shortcut{'s' if total!=1 else ''} selected")
+        self.layout_footer()
         self.clear_button.setEnabled(bool(total))
-        self.clear_button.setToolTip("Disable practice for all checked shortcuts in " +
-                                     ("selected applications" if self.multi_app else self.app_title.full_text))
-        check=self.table.header().check
-        check.setEnabled(bool(self.visible_practice_ids))
-        check.setChecked(bool(self.visible_practice_ids) and self.visible_practice_ids<=self.checked_ids)
+        self.select_all_button.setEnabled(bool(self.unchecked_ids))
+        scope_name = "selected applications" if self.multi_app else self.app_title.full_text
+        self.clear_button.setToolTip("Disable practice for all checked shortcuts in " + scope_name)
+        self.select_all_button.setToolTip("Enable practice for all shortcuts in " + scope_name)
         self.match_count=sum(counts.values())
         self.fit_catalog()
         self.table.viewport().update()
@@ -3432,6 +3426,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         self.training_favorites_only=favorites_only
         self.training_hard=hard_mode.isChecked(); self.training_seconds=int(seconds.value())
         self.train_button.setText("Stop Training")
+        self.layout_footer()
         self.status.setText(f"Training ready · switch to {self.apps[app_id].name} to begin")
         QMessageBox.information(self,"Training ready",f"Switch to {self.apps[app_id].name} to begin. You have {self.training_seconds} seconds for each shortcut.\n\nClick Less blocks the requested shortcut. Other shortcuts still work in the active app.")
 
@@ -3471,6 +3466,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         self.trainer.configure(self.practice_settings)
         self.reminder.skip_button.hide()
         self.train_button.setText("Train now")
+        self.layout_footer()
         self.status.setText(f"Training ended · {score} successful shortcuts")
         QMessageBox.information(self,"Training complete",f"{reason}\n\n{app_name}: {score} successful shortcut{'s' if score != 1 else ''}.")
 
@@ -3577,6 +3573,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             return
         self.practice_running=running
         self.begin_button.setText("Stop passive" if running else "Passive training")
+        self.layout_footer()
         self.begin_button.setToolTip(("End" if running else "Begin")+" automatic practice (Ctrl+B)")
         self.pause_action.setText(("End" if running else "Begin")+" automatic practice")
         if not self.training_app:

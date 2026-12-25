@@ -785,7 +785,9 @@ QTreeWidget#catalogTable PriorityPicker:hover, QTreeWidget#catalogTable Priority
 QTreeWidget#catalogTable QCheckBox::indicator {width:15px;height:15px;border-radius:0;}
 QFrame#catalogFooter {border-top:1px solid $divider;}
 QLabel#selectionCount {font-weight:bold; font-size:14px;}
-QFrame#catalog QPushButton#clearSelection {color:$primary; text-decoration:underline; padding:2px 10px; border-left:1px solid $divider;}
+QFrame#catalog QPushButton#clearSelection, QFrame#catalog QPushButton#selectAll {
+    color:$primary; text-decoration:underline; padding:2px 10px; border-left:1px solid $divider;
+}
 QFrame#catalog QPushButton#trainNow {background:$primary; color:$on_primary; padding:7px 20px;}
 QFrame#catalog QPushButton#trainNow:hover {background:$primary_hover;}
 QFrame#catalog QPushButton[useAddStyle="false"] {background:$passive; color:$white; padding:7px 18px;}
@@ -795,7 +797,8 @@ QTreeWidget#catalogTable QCheckBox {spacing:0;}
 QFrame#catalog[compact="true"] QPushButton, QFrame#sidebar[compact="true"] QPushButton,
 QFrame#catalog[compact="true"] QPushButton#catalogTab, QFrame#catalog[compact="true"] QPushButton#addShortcut,
 QFrame#catalog[compact="true"] QPushButton#passive, QFrame#catalog[compact="true"] QPushButton#trainNow,
-QFrame#catalog[compact="true"] QPushButton#clearSelection {font-size:13px; padding:4px;}
+QFrame#catalog[compact="true"] QPushButton#clearSelection,
+QFrame#catalog[compact="true"] QPushButton#selectAll {font-size:13px; padding:4px;}
 QFrame#sidebar[compact="true"] QListWidget, QFrame#sidebar[compact="true"] QLineEdit,
 QFrame#catalog[compact="true"] QLabel#selectionCount {font-size:13px;}
 QFrame#catalog[compact="true"] QLabel#appTitle {font-size:21px;}
@@ -826,6 +829,7 @@ QPushButton#iconButton:enabled:hover {background:transparent;}
 QPushButton:enabled:focus, QPushButton#primary:focus,
 QFrame#catalog QPushButton:enabled:focus, QFrame#sidebar QPushButton:enabled:focus,
 QFrame#catalog QPushButton#catalogTab:focus, QFrame#catalog QPushButton#clearSelection:focus,
+QFrame#catalog QPushButton#selectAll:focus,
 QFrame#catalog QPushButton#addShortcut:focus, QFrame#catalog QPushButton#passive:focus,
 QPushButton#practiceBegin:enabled:focus, QPushButton#iconButton:focus,
 QListWidget:focus, QTreeWidget:focus,
@@ -880,7 +884,7 @@ QFrame#catalog QPushButton#addShortcut, QFrame#catalog QPushButton[useAddStyle="
 QFrame#catalog QPushButton#catalogTab {border-bottom-width:5px; padding:10px 18px;}
 QTreeWidget#catalogTable {font-size:18px;}
 QTreeWidget#catalogTable PriorityPicker {margin:5px; padding:0 12px; font-size:17px;}
-QFrame#catalog QPushButton#clearSelection {padding:2px 16px;}
+QFrame#catalog QPushButton#clearSelection, QFrame#catalog QPushButton#selectAll {padding:2px 16px;}
 QFrame#catalog QPushButton#trainNow {padding:13px 35px;}
 QFrame#catalog QPushButton[useAddStyle="false"] {padding:13px 29px;}
 '''

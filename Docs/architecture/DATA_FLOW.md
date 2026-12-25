@@ -22,7 +22,7 @@ Evidence: [UiTests.test_duplicate_validation_preserves_data](../../tests/test_ui
 
 | Step | Sender → receiver | Payload and validation | Result |
 | --- | --- | --- | --- |
-| 1 | Checkbox, context menu, bulk binding or Clear selection → `update_enabled` | Resolve the [command scope](../features/CATALOG.md#navigation-and-selection) before writing. | Discard reference-only IDs and return if none remain. |
+| 1 | Row checkbox, context menu, bulk binding or footer action → `update_enabled` | Resolve the [command scope](../features/CATALOG.md#navigation-and-selection). Select all passes `unchecked_ids` with `True`. Clear selection passes `checked_ids` with `False`. | Discard reference-only IDs and return if none remain. |
 | 2 | UI → `Store.set_enabled` | Remaining IDs and the enabled flag | One transaction sets `enabled` on rows whose category is not Reference. |
 | 3 | Failure: `ValueError` or `sqlite3.Error` | The checkbox may already show the new value | Status is `Could not save practice:` plus the exception. Mounted boxes are set back to the snapshot value with signals blocked. The snapshot, observer, and any showing reminder stay as they were. |
 | 4 | Success | Store read of every shortcut, including references | Set mounted boxes to the saved value, replace `self.shortcuts`, call `observer.configure`, and dismiss a reminder whose pending shortcut was disabled. Status reports how many shortcuts changed. |

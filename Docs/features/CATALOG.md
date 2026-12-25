@@ -27,8 +27,11 @@ The sidebar lists applications with saved rows and their counts. An empty librar
 [MainWindow](../../clickless/ui.py) determines which shortcuts change according to the control used.
 
 - **Highlighted rows** drive the table context menu and bulk keyboard commands. Ctrl and Shift extend the row selection. Clicking an already highlighted row can deselect it. Changing the search clears highlights.
-- **Header checkboxes** toggle practice for matching nonreference rows. A stacked section has its own checkbox. The grouped view has a [collapsed-row limitation](../KNOWN_ISSUES.md#grouped-catalog-checkbox).
-- **Clear selection** disables practice for every checked shortcut in the current app scope, including rows hidden by tabs, folding or search. The footer counts this set. It leaves favorites intact. The footer also launches [Train now](TRAIN.md) and [Passive training](AUTOMATIC_PRACTICE.md).
+- **Row checkboxes** change practice for one shortcut. If the row is highlighted, the change applies to all highlighted rows. The column above the checkboxes is blank in every view.
+- **Select all** enables practice for every unchecked, nonreference shortcut in the selected applications. **Clear selection** disables every checked shortcut in the same applications. In **Show all applications**, both actions cover the entire library. Search, tabs, folded sections and collapsed groups never narrow these actions.
+- The footer counts checked shortcuts in this scope. Each action is disabled when it has no rows to change. Both actions save the checks and preserve favorites and mute settings. [Train now](TRAIN.md) and [Passive training](AUTOMATIC_PRACTICE.md) still apply their own eligibility rules.
+
+For example, select two apps, fold the second and search for one shortcut in the first. **Select all** checks eligible rows in both apps, including hidden rows. A third, unselected app keeps its saved checks. [SelectAllTests](../../tests/test_catalog_layout.py) covers this scope, persistence, training eligibility and footer layout.
 
 ## Behavior
 

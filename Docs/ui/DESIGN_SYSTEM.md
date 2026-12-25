@@ -111,12 +111,14 @@ For interactive controls, start with the [icon and focus colors](#interaction-co
 
 ## Desktop layout
 
-[MainWindow._initial_size](../../clickless/ui.py) centers the window on the primary screen, up to 1672×941 with a 480×400 minimum. `layout_catalog` aligns the sidebar and catalog footers. As width shrinks, Import and Export stack, the search field moves below the tabs and the training controls move below the count. Long app headings elide with a tooltip. The editor scrolls and the reminder remains draggable and resizable.
+[MainWindow._initial_size](../../clickless/ui.py) centers the window on the primary screen, up to 1672×941 with a 480×400 minimum. As width shrinks, Import and Export stack and the search field moves below the tabs. Long app headings elide with a tooltip. The editor scrolls and the reminder remains draggable and resizable.
+
+`layout_footer` aligns the sidebar and catalog separators. Keep the selection count, **Clear selection** and **Select all** on one line. Both actions use underlined primary text with a left divider. The training buttons move below this line when search stacks or when the controls, margins and spacing exceed the available catalog width. This can happen at a wider window size in Large mode.
 
 | Layout rule | Compact | Large mode |
 | --- | --- | --- |
 | Catalog row height | 36 px | 54 px |
-| Stack search and footer actions below this window width | 920 px | 1120 px |
+| Stack search below this window width | 920 px | 1120 px |
 | Narrow sidebar and compact controls below this width | 710 px | 820 px |
 
 `resize_columns` hides Category below 870 px and Times used below 750 px of table viewport width. `reserve_scrollbar_space` keeps the right margin stable when vertical scrolling disappears. `AppSection` adjusts title spacing and accounts for the divider when a section folds. `CatalogHeader` uses bold text on `group`, aligns numeric columns and combines chart, edit and delete under **Actions**. See [catalog sorting](../features/CATALOG.md#table-order).

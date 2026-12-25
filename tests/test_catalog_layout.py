@@ -6,11 +6,11 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QWidget
-from PySide6.QtGui import QImage, QRegion
+from PySide6.QtGui import QFontDatabase, QImage, QRegion
 from PySide6.QtCore import Qt, QPoint, QTimer
 from PySide6.QtTest import QTest
 
-from clickless.storage import Application, Shortcut, Store
+from clickless.storage import Application, REFERENCE_PREFIX, SYSTEM, Shortcut, Store
 from clickless.ui import MainWindow
 
 
@@ -38,6 +38,118 @@ class CatalogWindowCase(unittest.TestCase):
         # Let queued layout and editor mounting finish before inspecting visible rows.
         for _ in range(3):
             self.app.processEvents()
+
+
+class SelectAllTests(CatalogWindowCase):
+    """Exercise the footer through the same controls that change practice selection."""
+
+    def add_beta(self):
+        w = self.window
+        item, = w.app_list.findItems("Beta", Qt.MatchExactly)
+        w.choose_catalog_app(item, toggle=True)
+        self.settle()
+
+    def test_single_app(self):
+        """Check both Alpha rows for training and persist the change.
+
+        Beta starts enabled, so it must not inflate the count shown for Alpha.
+        Compare the live training pool and the saved records independently.
+        """
+        w = self.window
+        w.select_all_button.click()
+        self.assertEqual(w.selection_count.text(), "2 shortcuts selected")
+        self.assertEqual({s.id for s in w.training_candidates("Alpha")}, {"new", "open"})
+        self.assertEqual({s.id for s in w.store.shortcuts() if s.enabled and s.app_id == "Alpha"},
+                         {"new", "open"})
+
+    def test_selected_applications_only(self):
+        """Start with unchecked rows in three apps and select only two apps.
+
+        Reading the saved IDs catches both updating just the first section and
+        accidentally enabling the unselected System Wide shortcut.
+        """
+        w = self.window
+        w.store.save(Shortcut("other", SYSTEM, (17, 75), "Other", enabled=False))
+        w.store.set_enabled(["save"], False)
+        w.reload()
+        self.add_beta()
+        w.select_all_button.click()
+        self.assertEqual({s.id for s in w.store.shortcuts() if s.enabled}, {"new", "open", "save"})
+        self.assertEqual(w.selection_count.text(), "3 shortcuts selected")
+
+    def test_hidden_rows(self):
+        """Hide shortcuts independently using Favorites, search and a folded app.
+
+        Keep one matching favorite visible to distinguish enabling the whole
+        selection from enabling only the rows shown on screen.
+        """
+        w = self.window
+        w.store.save(Shortcut("print", "Alpha", (17, 80), "Print", enabled=False, favorite=True))
+        w.reload()
+        self.add_beta()
+        w.clear_button.click()
+        w.sections["Beta"].disclosure.click()
+        w.tabs.button(2).click()
+        w.table_search.setText("new")
+        w.filter_table()
+        self.assertEqual({sid for sid, row in w.rows.items() if not row.isHidden()}, {"new"})
+        w.select_all_button.click()
+        self.assertEqual(w.checked_ids, {"new", "open", "print", "save"})
+        self.assertIn("Beta", w.folded_apps)
+        self.assertEqual(w.table_search.text(), "new")
+
+    def test_grouped_practice_rules(self):
+        """Include closed groups without making reference or muted rows trainable.
+
+        The footer mirrors manual checks. A muted row can be checked while its
+        mute flag still keeps it out of training, and references stay unchecked.
+        """
+        w = self.window
+        builtins = {s.id for s in w.shortcuts if s.app_id == SYSTEM}
+        w.store.save(Shortcut("ref", "Alpha", (REFERENCE_PREFIX, 65), "Reference"))
+        w.store.save(Shortcut("quiet", "Beta", (17, 77), "Quiet", muted=True, enabled=False))
+        w.reload()
+        w.show_all_apps()
+        w.clear_button.click()
+        self.assertFalse(w.table_groups["Beta"][0].isExpanded())
+        w.select_all_button.click()
+        saved = {s.id: s for s in w.store.shortcuts(include_references=True)}
+        self.assertFalse(saved["ref"].enabled)
+        self.assertTrue(saved["quiet"].muted)
+        self.assertTrue(saved["quiet"].enabled)
+        self.assertEqual({s.id for s in w.training_candidates(SYSTEM)}, builtins | {"new", "open", "save"})
+        self.assertFalse(w.select_all_button.isEnabled())
+
+    def test_footer_layout_and_availability(self):
+        """Keep the two links adjacent when training controls move to a second row.
+
+        Exercise both font sizes at narrow and wide widths. Clearing the last
+        selection must make the same Select all control usable again.
+        """
+        w = self.window
+        for large in (False, True):
+            w.preview_density(large, {})
+            for width in (480, 1120 if large else 920, 1400):
+                with self.subTest(large=large, width=width):
+                    w.resize(width, 700)
+                    self.settle()
+                    clear, select = w.clear_button, w.select_all_button
+                    self.assertEqual(select.text(), "Select all")
+                    self.assertTrue(select.isVisible())
+                    self.assertEqual(clear.y(), select.y())
+                    self.assertLess(clear.geometry().right(), select.x())
+                    self.assertTrue(w.bulk_bar.rect().contains(select.geometry()))
+                    for link in (clear, select):
+                        self.assertFalse(link.visibleRegion().isEmpty())
+                        # Qt's fontless offscreen backend measures each glyph as a square.
+                        # Check text fit where the app's actual font is available.
+                        if "Segoe UI" in QFontDatabase.families():
+                            self.assertGreaterEqual(link.width(), link.sizeHint().width())
+                    self.assertTrue(select.isEnabled())
+                    select.click()
+                    self.assertFalse(select.isEnabled())
+                    clear.click()
+                    self.assertTrue(select.isEnabled())
 
 
 class ClassicIconHoverTests(CatalogWindowCase):
@@ -457,6 +569,43 @@ class LargeModeTests(CatalogWindowCase):
 
 
 class CatalogLayoutTests(CatalogWindowCase):
+    def test_row_checkbox_without_header_checkbox(self):
+        """Keep the practice column usable below its blank heading.
+
+        Clicking New should leave its neighbor unchecked and preserve the
+        checked Beta shortcut in storage.
+        """
+        w = self.window
+        self.assertFalse(w.table.header().findChildren(QCheckBox))
+        self.assertEqual(w.table.headerItem().text(0), "")
+        check = w.table.itemWidget(w.rows["new"], 0).findChild(QCheckBox)
+        self.assertTrue(check.isVisible())
+        check.click()
+        self.assertEqual(w.checked_ids, {"new"})
+        self.assertEqual({s.id for s in w.store.shortcuts() if s.enabled}, {"new", "save"})
+
+    def test_blank_grouped_header(self):
+        """Click the former checkbox location while only Alpha is expanded.
+
+        A checked row in collapsed Beta and unchecked rows in Alpha make
+        both unintended bulk operations observable in storage.
+        """
+        w = self.window
+        w.show_all_apps()
+        w.toggle_group("Alpha")
+        self.settle()
+        self.assertTrue(w.table_groups["Alpha"][0].isExpanded())
+        self.assertFalse(w.table_groups["Beta"][0].isExpanded())
+        header = w.table.header()
+        self.assertFalse(header.findChildren(QCheckBox))
+        point = QPoint(header.sectionViewportPosition(0) + header.sectionSize(0)//2, header.height()//2)
+        QTest.mouseClick(header.viewport(), Qt.LeftButton, Qt.NoModifier, point)
+        self.settle()
+        self.assertEqual(w.checked_ids, {"save"})
+        self.assertEqual({s.id for s in w.store.shortcuts() if s.enabled}, {"save"})
+        self.assertTrue(w.table_groups["Alpha"][0].isExpanded())
+        self.assertFalse(w.table_groups["Beta"][0].isExpanded())
+
     def test_switch_application(self):
         """Switching sidebar entries must replace the heading and mounted rows.
         The sidebar count describes the whole app, independent of checked state.
@@ -493,11 +642,11 @@ class CatalogLayoutTests(CatalogWindowCase):
         self.assertEqual(w.mounted, {"new", "open"})
 
     def test_clear_is_local(self):
-        """Clearing Alpha must leave Beta enabled in persistent storage.
+        """Select and clear Alpha from the footer while Beta remains enabled.
         Read back the saved records to catch accidental cross-app bulk edits.
         """
         w = self.window
-        w.table.header().check.click()
+        w.select_all_button.click()
         self.assertEqual(w.selection_count.text(), "2 shortcuts selected")
         w.clear_button.click()
         self.assertEqual({s.id for s in w.store.shortcuts() if s.enabled}, {"save"})
@@ -790,7 +939,7 @@ class StackedCatalogTests(CatalogWindowCase):
         self.assertEqual(w.mounted, {"new", "open"})
 
     def test_local_filters_and_controls(self):
-        """The lower table's tabs, check-all and favorite target Beta alone.
+        """Both stacked headers omit the checkbox, while row controls stay local.
         Alpha's Favorites filter and disabled shortcuts must survive those edits.
         """
         w = self.window
@@ -800,7 +949,9 @@ class StackedCatalogTests(CatalogWindowCase):
         beta.tabs.button(1).click()
         self.settle()
         self.assertEqual(w.mounted, {"new", "save"})
-        beta.header.check.click()
+        for section in w.sections.values():
+            self.assertFalse(section.header.findChildren(QCheckBox))
+        w.table.itemWidget(w.rows["save"], 0).findChild(QCheckBox).click()
         self.settle()
         self.assertTrue(beta.empty.isVisible())
         self.assertEqual(w.mounted, {"new"})

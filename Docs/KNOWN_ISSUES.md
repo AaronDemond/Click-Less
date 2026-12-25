@@ -38,9 +38,9 @@ Native discovery still needs separate Windows validation. See [applications](fea
 
 ## Grouped catalog checkbox
 
-**Open in source at `bc0f859`.** In **Applications → Show all applications**, leave one group collapsed and another expanded, with a practice row in each. The header promises to toggle visible shortcuts. [MainWindow.apply_filter](../clickless/ui.py) collects `visible_practice_ids` before checking grouped expansion. `toggle_group` clears highlighting but leaves that set unchanged. Clicking the header can therefore persist changes to hidden rows. Use an individual row checkbox to limit the change.
+**Resolved by removing the header checkbox.** At `bc0f859`, the visible-row toggle in **Show all applications** could change saved practice checks in collapsed groups. [CatalogHeader](../clickless/ui.py) now leaves that cell empty. The [footer actions](features/CATALOG.md#navigation-and-selection) intentionally include collapsed groups.
 
-To verify a fix, toggle the header after collapsing and reopening a group. Confirm only matching rows in expanded groups change and the header reflects that same set. Keep the broader [footer command](features/CATALOG.md#navigation-and-selection) separate.
+[CatalogLayoutTests.test_blank_grouped_header](../tests/test_catalog_layout.py) clicks the former control location with one group expanded and another collapsed. It verifies that saved checks and group expansion stay unchanged.
 
 ## Help and action labels
 
