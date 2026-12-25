@@ -30,13 +30,66 @@ from .usage_dialog import UsageDialog
 from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows, resolve_destination
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
-from .widgets import STYLE_TEMPLATE, LARGE_STYLE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate, AppDelegate
+from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, icon, icon_button, set_icon, ElidingLabel,
+                      KeyCaps, ShortcutDelegate, AppDelegate, CheckListDelegate)
 
 
 # Logical columns whose header click reorders shortcut rows. Action columns stay put.
 
 SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
 HEADER_TITLES = {1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite"}
+
+
+class TrainingCategoryList(QListWidget):
+    """Treat each category as a Tab stop, leaving the list at either end."""
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() == Qt.TabFocusReason:
+            self.setCurrentRow(0)
+        elif event.reason() == Qt.BacktabFocusReason:
+            self.setCurrentRow(self.count() - 1)
+
+    def focusNextPrevChild(self, forward):
+        row = self.currentRow() + (1 if forward else -1)
+        if self.hasFocus() and 0 <= row < self.count():
+            self.setCurrentRow(row)
+            return True
+        return super().focusNextPrevChild(forward)
+
+
+class ModeButton(QPushButton):
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        # Qt gives an exclusive group one Tab stop on focus. Keep every mode reachable.
+        if self.group():
+            for button in self.group().buttons():
+                button.setFocusPolicy(Qt.StrongFocus)
+
+
+def configure_dialog_keyboard(dialog, *order):
+    """Tab through the form in reading order and activate only the focused control."""
+    for current, following in zip(order, order[1:]):
+        dialog.setTabOrder(current, following)
+    next(control for control in order if control.isEnabled()).setFocus()
+
+    for control in order:
+        if isinstance(control, (QPushButton, QCheckBox)):
+            activate = control.click
+        elif isinstance(control, QListWidget):
+            control.setItemDelegate(CheckListDelegate(control, inset=isinstance(control, TrainingCategoryList)))
+
+            def activate(view=control):
+                item = view.currentItem()
+                if item is not None and not item.isHidden():
+                    item.setCheckState(Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked)
+        else:
+            continue
+        for key in (Qt.Key_Return, Qt.Key_Enter):
+            shortcut = QShortcut(QKeySequence(key), control)
+            shortcut.setContext(Qt.WidgetShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(activate)
 
 
 class PracticeNumberEdit(QLineEdit):
@@ -2905,9 +2958,9 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
 
         modes=QButtonGroup(dialog)
         row=QHBoxLayout()
-        all_apps=QPushButton("All apps")
-        choose=QPushButton("Choose apps")
-        favorites=QPushButton("Favorites")
+        all_apps=ModeButton("All apps")
+        choose=ModeButton("Choose apps")
+        favorites=ModeButton("Favorites")
         for button in (all_apps,choose,favorites):
             button.setCheckable(True)
             button.setAutoDefault(False)
@@ -2966,11 +3019,16 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             for i in range(app_list.count()):
                 item=app_list.item(i)
                 item.setHidden(text.casefold() not in item.text().casefold())
+            if not app_list.currentItem() or app_list.currentItem().isHidden():
+                app_list.setCurrentRow(next((i for i in range(app_list.count())
+                                             if not app_list.isRowHidden(i)), -1))
 
         search.textChanged.connect(filter_apps)
         app_list.itemChanged.connect(update_selection)
         choose.toggled.connect(show_selector)
         show_selector(False)
+        configure_dialog_keyboard(dialog, all_apps, choose, favorites, search, app_list,
+                                  start, buttons.button(QDialogButtonBox.Cancel))
         if dialog.exec()!=QDialog.Accepted:
             return False
         if choose.isChecked():
@@ -3055,18 +3113,8 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         save = buttons.button(QDialogButtonBox.Save)
         save.setObjectName("settingsSave")
         cancel = buttons.button(QDialogButtonBox.Cancel)
-        order = (scheme, large, chance, interval, seconds, visibility, save, cancel)
-        for current, following in zip(order, order[1:]):
-            dialog.setTabOrder(current, following)
-        scheme.setFocus()
-
-        # Keep Enter local to the focused control instead of triggering the default button.
-        for control in (large, save, cancel):
-            for key in (Qt.Key_Return, Qt.Key_Enter):
-                shortcut = QShortcut(QKeySequence(key), control)
-                shortcut.setContext(Qt.WidgetShortcut)
-                shortcut.setAutoRepeat(False)
-                shortcut.activated.connect(control.click)
+        configure_dialog_keyboard(dialog, scheme, large, chance, interval, seconds, visibility,
+                                  save, cancel)
 
         def validate_fields():
             valid = all(field.hasAcceptableInput() for field in (chance, interval, seconds))
@@ -3124,7 +3172,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             layout.addWidget(note)
         layout.addWidget(QLabel("Choose an application, then switch to it to begin."))
         mode_buttons=QHBoxLayout(); mode_buttons.setSpacing(10)
-        random_button=QPushButton("Random app"); choose_button=QPushButton("Choose app")
+        random_button=ModeButton("Random app"); choose_button=ModeButton("Choose app")
         mode_group=QButtonGroup(dialog); mode_group.setExclusive(True)
         for button in (random_button,choose_button):
             button.setCheckable(True)
@@ -3133,7 +3181,8 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         applications=QComboBox()
         applications.hide(); layout.addWidget(applications)
         layout.addWidget(QLabel("Shortcut categories"))
-        categories=QListWidget(); categories.setAccessibleName("Training categories")
+        categories=TrainingCategoryList(); categories.setAccessibleName("Training categories")
+        categories.setSelectionMode(QAbstractItemView.NoSelection)
         categories.setMaximumHeight(150)
         layout.addWidget(categories)
         all_categories=QCheckBox("Select all categories"); all_categories.setChecked(True)
@@ -3202,6 +3251,9 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         seconds.setFixedHeight(start.sizeHint().height())
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject)
         time_row.addWidget(buttons); layout.addLayout(time_row)
+        configure_dialog_keyboard(dialog, favorites, random_button, choose_button, applications,
+                                  categories, all_categories, hard_mode, seconds, start,
+                                  buttons.button(QDialogButtonBox.Cancel))
         if dialog.exec() != QDialog.Accepted:
             return
         category={categories.item(i).data(Qt.UserRole) for i in range(categories.count())

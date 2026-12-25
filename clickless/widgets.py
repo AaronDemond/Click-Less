@@ -268,6 +268,33 @@ class FavoriteBox(QCheckBox):
         return self.rect().contains(pos)
 
 
+class CheckListDelegate(QStyledItemDelegate):
+    """Mark the current checkbox without outlining the whole list row."""
+
+    def __init__(self, parent, *, inset=False):
+        super().__init__(parent)
+        self.inset = inset
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if option.state & QStyle.State_HasFocus:
+            item = QStyleOptionViewItem(option)
+            self.initStyleOption(item, index)
+            rect = item.widget.style().subElementRect(QStyle.SE_ItemViewItemCheckIndicator,
+                                                       item, item.widget)
+            painter.save()
+            pen = QPen(Qt.black, 2)
+            if self.inset:
+                pen.setJoinStyle(Qt.MiterJoin)
+                rect.adjust(1, 1, -1, -1)
+            else:
+                rect.adjust(-2, -2, 1, 1)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(rect)
+            painter.restore()
+
+
 class ShortcutDelegate(QStyledItemDelegate):
     """Recycle persistent editors as rows enter and leave the viewport."""
     columns=(0,1,5,6,9,7,8)
@@ -445,6 +472,7 @@ QLabel#mutedText { color: $muted; }
 QLabel#error { color: $error; font-size:10px; }
 QLineEdit, QComboBox, QDoubleSpinBox { border: 1px solid $border; border-radius:0; padding: 5px 10px; min-height: 21px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $field_top,stop:1 $field); selection-background-color: $selection; selection-color: $text; }
 QLineEdit:focus,QComboBox:focus,QDoubleSpinBox:focus { border: 1px solid $accent; }
+QDialog#trainingDialog QComboBox:focus { border:3px solid black; padding:3px 8px; }
 QComboBox::drop-down { border:none; width:30px; }
 PriorityPicker { margin:4px 8px; min-height:0; padding:0 7px; border-radius:0; }
 PriorityPicker::drop-down { width:23px; }
@@ -457,11 +485,12 @@ QPushButton#primary, QPushButton#editorSave, QPushButton:checked { background: $
 QPushButton#primary:hover, QPushButton#editorSave:hover { background: $primary_hover; }
 QPushButton:focus { border-color: $accent; }
 QPushButton#editorSave:focus, QPushButton#editorCancel:focus { border:3px solid $focus; }
-QCheckBox#largeMode { outline:none; padding:4px; }
-QCheckBox#largeMode::indicator { border-width:2px; }
-QCheckBox#largeMode::indicator:focus { border-color:$focus; }
-QDialog#settingsDialog QDialogButtonBox QPushButton:focus { border:3px solid $focus; padding:4px 10px; }
-QDialog#settingsDialog QDialogButtonBox QPushButton#settingsSave:focus { border:3px solid black; }
+QCheckBox#largeMode, QDialog#trainingDialog QCheckBox { outline:none; padding:4px; }
+QCheckBox#largeMode::indicator:focus, QDialog#trainingDialog QCheckBox::indicator:focus { border-color:black; }
+QDialog#settingsDialog QDialogButtonBox QPushButton:focus,
+QDialog#practiceDialog QPushButton:focus, QDialog#trainingDialog QPushButton:focus {
+    border:3px solid black; padding:4px 10px;
+}
 QPushButton#add { border: 2px solid $add_border; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $add_edge,stop:0.5 $add_mid,stop:1 $add_edge); font-size:14px; padding:4px 10px; }
 QPushButton#iconButton { background:transparent; border:none; padding:0; }
 QPushButton#iconButton:hover { background:$hover; border-radius:0; }
@@ -480,8 +509,14 @@ QScrollBar::handle:vertical { background:$scroll_thumb; min-height:40px; border-
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical { height:0; }
 QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical { background:none; }
 QCheckBox { spacing:8px; background:transparent; }
-QCheckBox::indicator { width:15px; height:15px; border:1px solid $border; border-radius:0; background:$window; }
-QCheckBox::indicator:checked { background:$primary; border:2px solid $primary_border; }
+QCheckBox::indicator, QDialog#trainingDialog QListWidget::indicator {
+    width:15px; height:15px; border:1px solid $border; border-radius:0; background:$window;
+}
+QCheckBox#largeMode::indicator, QDialog#trainingDialog QCheckBox::indicator,
+QDialog#trainingDialog QListWidget::indicator { border-width:2px; }
+QCheckBox::indicator:checked, QDialog#trainingDialog QListWidget::indicator:checked {
+    background:$primary; border:2px solid $primary_border;
+}
 QCheckBox::indicator:hover { border-color:$accent; }
 QCheckBox::indicator:disabled { border-color:$divider; background:$field; }
 QWidget:disabled {color:$disabled;}
@@ -498,10 +533,10 @@ QSizeGrip { width:12px; height:12px; }
 from pathlib import Path
 _assets = Path(__file__).with_name("assets").as_posix()
 STYLE_TEMPLATE += f"""
-QDialog#practiceDialog QListWidget::indicator, QDialog#trainingDialog QListWidget::indicator {{
+QDialog#practiceDialog QListWidget::indicator {{
     width:13px; height:13px; border:1px solid $border; background:$window;
 }}
-QDialog#practiceDialog QListWidget::indicator:checked, QDialog#trainingDialog QListWidget::indicator:checked {{
+QDialog#practiceDialog QListWidget::indicator:checked {{
     background:$primary; border-color:$primary_border; image:url({_assets}/check$check_suffix.svg);
 }}
 QDialog#trainingDialog QDoubleSpinBox {{ min-height:0; }}
@@ -520,7 +555,7 @@ QDoubleSpinBox::up-button {{ subcontrol-origin:border; subcontrol-position:top r
 QDoubleSpinBox::down-button {{ subcontrol-origin:border; subcontrol-position:bottom right; width:27px; border:none; margin-bottom:8px; margin-right:38px; }}
 QDoubleSpinBox::up-arrow {{ image:url({_assets}/up$arrow_suffix.svg); width:12px; height:8px; }}
 QDoubleSpinBox::down-arrow {{ image:url({_assets}/down$arrow_suffix.svg); width:12px; height:8px; }}
-QCheckBox::indicator:checked {{ image:url({_assets}/check$check_suffix.svg); }}
+QCheckBox::indicator:checked, QDialog#trainingDialog QListWidget::indicator:checked {{ image:url({_assets}/check$check_suffix.svg); }}
 """
 
 STYLE_TEMPLATE += '''
@@ -573,13 +608,15 @@ LARGE_STYLE = '''
 QWidget {font-size:15px;}
 QLabel#heading {font-size:19px;}
 QLineEdit, QComboBox, QDoubleSpinBox {padding:9px 16px; min-height:27px;}
+QDialog#trainingDialog QComboBox:focus {padding:7px 14px;}
 PriorityPicker {min-height:0; padding:0 7px;}
 QPushButton {padding:9px 18px;}
 QPushButton#add {font-size:16px; padding:5px 16px;}
 QListWidget::item {padding:6px;}
 QHeaderView::section {font-size:15px; height:40px;}
 QCheckBox {spacing:14px;}
-QCheckBox::indicator, QTreeWidget#catalogTable QCheckBox::indicator {width:21px; height:21px;}
+QCheckBox::indicator, QTreeWidget#catalogTable QCheckBox::indicator,
+QDialog#trainingDialog QListWidget::indicator {width:21px; height:21px;}
 QFrame#sidebar QPushButton, QFrame#catalog QPushButton {padding:11px 16px; font-size:19px;}
 QFrame#sidebar QLineEdit, QFrame#catalog QLineEdit {padding:7px 9px; font-size:19px;}
 QFrame#sidebar QPushButton#applications {padding-left:22px;}
