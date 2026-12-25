@@ -1,6 +1,7 @@
 from __future__ import annotations
 from PySide6.QtCore import Qt, QEvent, QRectF, QSize, Signal, QSignalBlocker, QObject
-from PySide6.QtGui import QIcon, QPainter, QPainterPath, QPen, QPixmap, QLinearGradient, QFont, QFontMetrics
+from PySide6.QtGui import (QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap, QLinearGradient,
+                         QFont, QFontMetrics)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
                               QStyledItemDelegate, QStyleOptionViewItem, QStyleOptionComboBox, QStyle, QFrame, QComboBox, QCheckBox)
@@ -103,8 +104,15 @@ class PriorityPicker(QComboBox):
         self.addItems([str(value) for value in range(1, 11)])
         self.setCurrentText(str(shortcut.priority))
         self.setFocusPolicy(Qt.StrongFocus)
+        self.setMaxVisibleItems(10)
+        view = self.view()
+        view.setFrameShape(QFrame.NoFrame)
+        view.setSpacing(0)
+        view.setContentsMargins(0, 0, 0, 0)
+        view.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._mouse_selection = False
-        self.view().viewport().installEventFilter(self)
+        view.viewport().installEventFilter(self)
         self.activated.connect(self._release_mouse_focus)
 
     def paintEvent(self, event):
@@ -149,6 +157,28 @@ class PriorityPicker(QComboBox):
     def showPopup(self):
         self._mouse_selection = False
         super().showPopup()
+        view = self.view()
+        popup = view.window()
+        # Qt sizes this list a little short of the last row, so 10 is clipped.
+        model = view.model()
+        rows = model.rowCount() if model is not None else 0
+        if rows:
+            last = view.visualRect(model.index(rows - 1, 0))
+            row_height = last.height() if last.isValid() else view.sizeHintForRow(0)
+            content = last.bottom() + 1 if last.isValid() else row_height * rows
+            # Keep the last digit clear of the popup border.
+            target = content + view.frameWidth() * 2 + 4
+            chrome = max(0, popup.height() - view.height())
+            popup.setFixedHeight(chrome + target)
+            view.setFixedHeight(target)
+        # The popup frame is a separate window. Any gap above or below the rows
+        # would otherwise show that window's default black background.
+        fill = QColor(color("raised"))
+        palette = popup.palette()
+        palette.setColor(QPalette.Window, fill)
+        palette.setColor(QPalette.Base, fill)
+        popup.setPalette(palette)
+        popup.setAutoFillBackground(True)
 
     def _release_mouse_focus(self):
         if self._mouse_selection:
@@ -625,12 +655,15 @@ QDialog#trainingDialog QComboBox:focus, QDialog#settingsDialog QComboBox:focus,
 QDialog#shortcutDialog QComboBox:focus, QDialog#shortcutDialog QFrame#panel > QLineEdit:focus,
 QDialog#settingsDialog QLineEdit:focus { border:2px solid $dialog_focus; padding:4px 9px; }
 QComboBox::drop-down { border:none; width:30px; }
-PriorityPicker { margin:4px 8px; min-height:0; padding:0 7px; border-radius:0; }
+PriorityPicker { margin:4px 8px; min-height:0; padding:0 7px; border-radius:0; combobox-popup:0; }
 PriorityPicker::drop-down { width:23px; }
 PriorityPicker:hover { border-color:$accent; }
 QComboBox QAbstractItemView { background:$raised; border:1px solid $border; selection-background-color:$menu_selection; selection-color:$text; padding:4px; }
-/* Anchor Settings lists below the field and include spacing in Qt's row measurements. */
-QDialog#settingsDialog QComboBox { combobox-popup:0; }
+PriorityPicker QAbstractItemView { padding:0; margin:0; border:1px solid $border; background:$raised; outline:none; }
+/* Anchor long lists below the field instead of using a screen-tall native menu. */
+QDialog#settingsDialog QComboBox, QComboBox#applicationPicker { combobox-popup:0; }
+QComboBox#applicationPicker QAbstractItemView { padding:0; outline:none; }
+QComboBox#applicationPicker QAbstractItemView::item { padding:4px 8px; }
 QDialog#settingsDialog QComboBox QAbstractItemView { padding:0; outline:none; }
 QDialog#settingsDialog QComboBox QAbstractItemView::item { padding:5px 8px; }
 QPushButton { border: 1px solid $border; border-radius:0; padding: 6px 12px; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $button_top,stop:1 $button); }

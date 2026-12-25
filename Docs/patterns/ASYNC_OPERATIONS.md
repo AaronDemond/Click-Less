@@ -16,9 +16,9 @@ Model load catches errors, logs and returns None; that result is cached. Search 
 
 **Reference:** `MainWindow.discover_apps/on_discovered` in [ui.py](../../clickless/ui.py), [discover_applications](../../clickless/windows.py).
 
-A daemon thread scans immediately and every 90 seconds, with a `discovering` guard against overlap. Results cross `Bridge.apps_found`; Store writes and UI updates happen in the receiver. The receiver updates same-ID name, executable and icon fields in place, and runs merge only when the scan contains a new application ID. Empty or partial results do not delete stored applications. The nested PowerShell Start Menu scan has a 25-second timeout. See [application discovery](../features/APPLICATIONS.md#behavior).
+A daemon thread scans once at launch when discovery is enabled, and again when Settings **Reload installed applications** calls `discover_apps(manual=True)` or the editor **Refresh installed applications** command calls `discover_apps`. There is no repeating discovery timer. A `discovering` guard prevents overlap. Results cross `Bridge.apps_found`; Store writes and UI updates happen in the receiver. The receiver updates same-ID name, executable and icon fields in place, and runs merge only when the scan contains a new application ID. Names come from uninstall records, not shortcut files. After that merge, an application whose executable file is gone is removed with its shortcuts. An application omitted from the scan stays while its file still exists. See [application discovery](../features/APPLICATIONS.md#behavior).
 
-Closing stops the scheduling timer and sets `_closing`. The worker checks that flag before emission; receiver checks it again. The thread is not explicitly joined. Caught discovery failures yield partial/empty results rather than a user-facing retry workflow.
+Closing sets `_closing`. The worker checks that flag before emission; the receiver checks it again. The thread is not explicitly joined. Caught discovery failures yield partial or empty results rather than a user-facing retry workflow.
 
 ## Keyboard observer
 

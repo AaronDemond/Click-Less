@@ -29,7 +29,8 @@ from .backup_dialog import BackupDialog
 from .usage_dialog import UsageDialog
 from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows, resolve_destination
 from .trainer import Trainer, Prompt, same_executable, matches_application
-from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
+from .windows import (WindowsObserver, discover_applications, app_from_path, key_labels,
+                      running_as_administrator)
 from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, SCHEME_CONTROLS, icon, icon_button, set_icon, ElidingLabel,
                       KeyCaps, ShortcutDelegate, AppDelegate, CheckListDelegate, CatalogButton, CatalogIconButton)
 
@@ -676,10 +677,9 @@ class MainWindow(finder.SearchWindow):
         if monitor:
             self.observer.start(); self.timer.start()
         self.discovering=False
-        self.discovery_timer=QTimer(self)
+        self._manual_reload=False
+        self._reload_status=None
         if discover:
-            self.discovery_timer.timeout.connect(self.discover_apps)
-            self.discovery_timer.start(90000)
             self.discover_apps()
         self._initial_size()
 
@@ -932,6 +932,10 @@ class MainWindow(finder.SearchWindow):
         right.addWidget(QLabel("Application")); editor_gap(4, 7)
         app_row=QHBoxLayout(); app_row.setSpacing(8)
         self.app_combo=QComboBox()
+        self.app_combo.setObjectName("applicationPicker")
+        self.app_combo.setMaxVisibleItems(10)
+        self.app_combo.setIconSize(QSize(16, 16))
+        self.app_combo.view().setUniformItemSizes(True)
         self.app_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.app_combo.setToolTip("Type the start of an application name to select it (Ctrl+F)")
         self.app_combo.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -2645,10 +2649,11 @@ class MainWindow(finder.SearchWindow):
         self.observer.configure(self.shortcuts,self.apps)
         self.refresh_table(previous)
 
-    def discover_apps(self):
+    def discover_apps(self, *, manual=False):
         if self.discovering or self._closing:
-            return
+            return False
         self.discovering=True
+        self._manual_reload=manual
         def scan():
             try:
                 apps=discover_applications()
@@ -2657,10 +2662,46 @@ class MainWindow(finder.SearchWindow):
             if not self._closing:
                 self.bridge.apps_found.emit(apps)
         threading.Thread(target=scan,daemon=True).start()
+        return True
+
+    def reload_installed_applications(self, status_label=None):
+        """Scan installed applications again from Settings or return False if one is running."""
+        if not self.discover_apps(manual=True):
+            message="A reload is already in progress"
+            self.status.setText(message)
+            self._show_reload_status(status_label, message+".")
+            return False
+        message="Reloading installed applications…"
+        self.status.setText(message)
+        self._show_reload_status(status_label, message)
+        self._reload_status=status_label
+        return True
+
+    def _show_reload_status(self, label, text):
+        if label is None:
+            return
+        try:
+            label.setText(text)
+            label.setVisible(bool(text))
+        except RuntimeError:
+            pass
+
+    def _detach_reload_status(self, label):
+        """Stop updating Settings after it closes. The scan still applies."""
+        if self._reload_status is label:
+            self._reload_status=None
+
+    def _finish_manual_reload(self, text):
+        label=self._reload_status
+        self._reload_status=None
+        self._show_reload_status(label, text)
 
     def on_discovered(self,apps):
+        manual=self._manual_reload
+        self._manual_reload=False
         self.discovering=False
         if self._closing:
+            self._reload_status=None
             return
         snapshot=frozenset(a.id for a in apps)
         self.discovered_ids=snapshot
@@ -2671,8 +2712,6 @@ class MainWindow(finder.SearchWindow):
             ) != (app.name, app.executable, app.icon_path)
             for app in apps
         )
-        if not new_ids and not metadata_changed:
-            return {}
         remapped={}
         current=self.app_combo.currentData()
         if new_ids:
@@ -2687,21 +2726,60 @@ class MainWindow(finder.SearchWindow):
                 self.training_app=remapped.get(self.training_app,self.training_app)
             self.practice_settings=self.store.get_settings()
             self.trainer.settings=self.practice_settings.copy()
-        else:
+        elif metadata_changed:
             self.store.upsert_apps(apps)
+        removed=self.store.remove_uninstalled_apps()
+        if not new_ids and not metadata_changed and not removed:
+            if manual:
+                message="Installed applications are already up to date"
+                self.status.setText(message)
+                self._finish_manual_reload(message+".")
+            return {}
+        if removed:
+            self._forget_removed_apps(removed)
         self.apps={a.id:a for a in self.store.applications()}
         self.shortcuts=self.store.shortcuts(include_references=True); self.observer.configure(self.shortcuts,self.apps)
         self.icons.clear(); self.refresh_table()
         self.refresh_apps(remapped.get(current,current))
-        self.status.setText(f"{len(self.apps)-1} applications found · Check a row to enable practice")
+        if removed:
+            noun="application" if len(removed)==1 else "applications"
+            message=f"Removed {len(removed)} uninstalled {noun}"
+        else:
+            message=f"{len(self.apps)-1} applications found · Check a row to enable practice"
+        self.status.setText(message)
+        if manual:
+            detail=message if removed else f"{len(self.apps)-1} applications found."
+            self._finish_manual_reload(detail)
         return remapped
+
+    def _forget_removed_apps(self, removed):
+        """Drop an uninstalled application from the open catalog and from training."""
+        removed=set(removed)
+        self.selected_apps=[key for key in self.selected_apps if key not in removed]
+        self.collapsed-=removed
+        if self.training_app in removed:
+            self.cancel_prompt()
+            self.training_app=None
+            self.training_last=None
+            self.training_category=None
+            self.observer.training=False
+            self.train_button.setText("Train now")
+        elif self.trainer.pending and self.trainer.pending.shortcut.app_id in removed:
+            self.cancel_prompt()
+        self.practice_settings=self.store.get_settings()
+        self.trainer.settings=self.practice_settings.copy()
+        self.app_order=self.store.app_order()
 
     def browse_app(self):
         path,_=QFileDialog.getOpenFileName(self.editor,"Choose an application","","Windows applications (*.exe)")
         if path:
             app=app_from_path(path)
             self.discovered_ids=None
+            # Choosing a file is not the Settings reload, so keep that scan's notice.
+            held_reload=self._manual_reload
+            self._manual_reload=False
             remapped=self.on_discovered([app]) or {}
+            self._manual_reload=held_reload
             self.refresh_apps()
             self.app_combo.setCurrentIndex(self.app_combo.findData(remapped.get(app.id,app.id)))
             self.focus_app_search()
@@ -2953,6 +3031,10 @@ Press **Begin**, choose **All eligible shortcuts** or **Favorites only**, then s
 
 Choose a **Color scheme** in **Settings** to preview it immediately. **Save** keeps it and **Cancel** restores the previous scheme. Press **Ctrl+Shift+C** to edit custom colors. Saved colors remain available as **Custom** when you switch schemes.
 
+## Installed applications
+
+Open **Settings** and choose **Reload installed applications** to scan this computer again. If Click Less is not running as administrator, some applications may not be visible.
+
 ## Training
 
 Choose **Train**, select a random application or choose one, and check the categories you want. Optionally enable **Hard mode** and set the time per shortcut. Switch to the chosen application to begin. **Training performs real actions in the active app**, including closing tabs or files. Automatic practice blocks the prompted shortcut. Each correct training response advances the session without changing **Times Used**. The final score appears when time runs out.
@@ -3156,12 +3238,34 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         layout.addLayout(fields)
         note=QLabel("System Wide shortcuts apply within the selected applications. Priority determines how often each eligible shortcut appears.")
         note.setWordWrap(True); note.setObjectName("mutedText"); note.setStyleSheet("font-size:10px;"); layout.addWidget(note)
+        layout.addSpacing(8)
+        layout.addWidget(line())
+        installed=QLabel("Installed applications"); installed.setObjectName("heading"); layout.addWidget(installed)
+        reload_button=QPushButton("Reload installed applications")
+        reload_button.setObjectName("reloadInstalledApps")
+        reload_button.setAutoDefault(False)
+        reload_button.setDefault(False)
+        reload_status=QLabel("")
+        reload_status.setObjectName("mutedText")
+        reload_status.setAccessibleName("Reload status")
+        reload_status.setWordWrap(True)
+        reload_status.setStyleSheet("font-size:10px;")
+        reload_status.hide()
+        reload_button.clicked.connect(lambda: self.reload_installed_applications(reload_status))
+        dialog.finished.connect(lambda _result, label=reload_status: self._detach_reload_status(label))
+        layout.addWidget(reload_button, 0, Qt.AlignLeft)
+        if not running_as_administrator():
+            warning=QLabel("Click Less is not running as administrator. Some applications may not be visible.")
+            warning.setObjectName("adminVisibilityNote")
+            warning.setWordWrap(True)
+            layout.addWidget(warning)
+        layout.addWidget(reload_status)
         buttons=QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         save = buttons.button(QDialogButtonBox.Save)
         save.setObjectName("settingsSave")
         cancel = buttons.button(QDialogButtonBox.Cancel)
         configure_dialog_keyboard(dialog, scheme, large, chance, interval, seconds, visibility,
-                                  save, cancel)
+                                  reload_button, save, cancel)
 
         def validate_fields():
             valid = all(field.hasAcceptableInput() for field in (chance, interval, seconds))
@@ -3539,7 +3643,6 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             self.finder.close()
             self.editor.reject()
             self._closing=True
-            self.discovery_timer.stop()
             self.timer.stop(); self.observer.stop(); self.reminder.close(); self.tray.hide(); self.store.close()
         event.accept()
 

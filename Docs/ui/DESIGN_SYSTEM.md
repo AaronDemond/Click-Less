@@ -121,6 +121,8 @@ For interactive controls, start with the [icon and focus colors](#interaction-co
 
 `resize_columns` hides Category below 870 px and Times used below 750 px of table viewport width. `reserve_scrollbar_space` keeps the right margin stable when vertical scrolling disappears. `AppSection` adjusts title spacing and accounts for the divider when a section folds. `CatalogHeader` uses bold text on `group`, aligns numeric columns and combines chart, edit and delete under **Actions**. See [catalog sorting](../features/CATALOG.md#table-order).
 
+Long combo lists use Qt's own popup (`combobox-popup: 0`) so the menu starts at the field and extends downward. The shortcut editor's application list shows at most ten rows. The table [PriorityPicker](../../clickless/widgets.py) shows priorities 1 through 10 in one list, with no scrollbar and enough height that the last row is not clipped. See [component catalog](COMPONENT_CATALOG.md).
+
 Use square edges for panels, fields, buttons, focus outlines, checkboxes and the capture frame. The catalog search field uses a 17 px radius in compact mode and 22 px in Large mode. Keycaps also retain rounded corners. On Windows 11, [square_window_frame](../../clickless/__main__.py) requests square native frames on top-level focus changes. [Corner checks](../../tests/test_square_corners.py) exercise control borders, capture, focus and theme changes. Native frames need a Windows check.
 
 `STYLE_TEMPLATE` supplies the base rules. `LARGE_STYLE` adds larger type, spacing and controls. Use [Large mode](../features/THEMES.md#large-mode) to preview both sizes. See the [interaction gaps](../KNOWN_ISSUES.md#theme-and-control-feedback) before reusing button colors.

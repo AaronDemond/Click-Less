@@ -8,7 +8,8 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QLabel, QLineEdit
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+                               QLabel, QLineEdit, QPushButton)
 
 from clickless.storage import Store
 from clickless.ui import MainWindow
@@ -58,7 +59,8 @@ class ManualSettingsTests(unittest.TestCase):
             buttons = dialog.findChild(QDialogButtonBox)
             order = (fields["Color scheme"], dialog.findChild(QCheckBox, "largeMode"),
                      fields["Chance per interval"], fields["Interval"], fields["Time to respond"],
-                     fields["Shortcut display"], buttons.button(QDialogButtonBox.Save),
+                     fields["Shortcut display"], dialog.findChild(QPushButton, "reloadInstalledApps"),
+                     buttons.button(QDialogButtonBox.Save),
                      buttons.button(QDialogButtonBox.Cancel))
             self.assertIs(self.app.focusWidget(), order[0])
             exercise(dialog, order)
@@ -77,7 +79,7 @@ class ManualSettingsTests(unittest.TestCase):
             self.assertIs(self.app.focusWidget(), target)
 
     def test_keyboard_tab_cycle(self):
-        """Visit all eight controls in reading order and wrap directly back to Color."""
+        """Visit all nine controls in reading order and wrap directly back to Color."""
         def exercise(dialog, order):
             self.tab_to(*order[1:], order[0])
         self.keyboard_settings(exercise)
@@ -94,7 +96,7 @@ class ManualSettingsTests(unittest.TestCase):
             self.tab_to(*order[1:6])
             QTest.keyClick(self.app.focusWidget(), Qt.Key_Down)
             self.assertEqual(order[5].currentText(), "Hide shortcut")
-            self.tab_to(order[6])
+            self.tab_to(order[6], order[7])
             QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
             self.assertFalse(dialog.isVisible())
             self.assertEqual(dialog.result(), QDialog.Accepted)
@@ -147,8 +149,8 @@ class ManualSettingsTests(unittest.TestCase):
             self.tab_to(*order[1:5])
             order[4].clear()
             self.tab_to(order[5])
-            self.assertFalse(order[6].isEnabled())
-            self.tab_to(order[7], order[0])
+            self.assertFalse(order[7].isEnabled())
+            self.tab_to(order[6], order[8], order[0])
         self.keyboard_settings(exercise)
 
     def test_typed_numbers_are_saved(self):

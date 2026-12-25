@@ -6,11 +6,9 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes as W
 import hashlib
-import json
 import os
 import re
 from pathlib import Path
-import subprocess
 import threading
 import time
 from .storage import Application, REFERENCE_PREFIX
@@ -108,8 +106,22 @@ def product_version(app):
     return (exe, os.path.normcase(app.executable)), rank(version)
 
 
+def running_as_administrator():
+    """True when this process is elevated with an administrator token.
+
+    A filtered UAC token is not administrator mode, so protected installs can
+    stay out of the scan until Click Less is started elevated.
+    """
+    if os.name != "nt":
+        return False
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
+
+
 def discover_applications():
-    """Read runnable App Paths, uninstall entries and Start Menu shortcuts."""
+    """Read runnable App Paths and uninstall entries. Shortcut files are ignored."""
     if os.name != "nt":
         return []
     import winreg
@@ -150,28 +162,7 @@ def discover_applications():
                                 continue
                 except OSError:
                     continue
-    script = r'''
-        $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
-        $shell = New-Object -ComObject WScript.Shell
-        $roots = @([Environment]::GetFolderPath('CommonStartMenu'), [Environment]::GetFolderPath('StartMenu'))
-        $result = foreach ($root in $roots) {
-          Get-ChildItem -LiteralPath $root -Filter *.lnk -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
-            $link = $shell.CreateShortcut($_.FullName)
-            if ($link.TargetPath -like '*.exe') {
-              [pscustomobject]@{name=$_.BaseName; path=$link.TargetPath; icon=$_.FullName}
-            }
-          }
-        }
-        ConvertTo-Json -InputObject @($result) -Compress
-    '''
-    try:
-        result = subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",script],
-            capture_output=True,text=True,encoding="utf-8-sig",timeout=25,creationflags=subprocess.CREATE_NO_WINDOW)
-        for entry in json.loads(result.stdout or "[]"):
-            add(entry['path'],entry['name'],entry['icon'])
-    except (OSError,ValueError,subprocess.TimeoutExpired):
-        pass
-    # These are shipped with Windows but often absent from Start Menu/App Paths.
+    # These are shipped with Windows but often absent from App Paths and uninstall records.
     for name,relative in (("Notepad","notepad.exe"),("Windows Explorer","explorer.exe"),
                            ("Command Prompt",r"System32\cmd.exe"),("Windows PowerShell",r"System32\WindowsPowerShell\v1.0\powershell.exe")):
         path = str(Path(os.environ.get("WINDIR",r"C:\Windows")) / relative)

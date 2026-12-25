@@ -18,10 +18,6 @@ from clickless.ui import MainWindow
 from clickless.windows import app_from_path
 
 
-EDITOR_PATH = r"C:\Test\editor.exe"
-NOTES_PATH = r"C:\Notes\notes.exe"
-
-
 class DiscoveryRefreshTests(unittest.TestCase):
     """Approved discovery-refresh checks against an offscreen main window."""
 
@@ -32,15 +28,25 @@ class DiscoveryRefreshTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.store = Store(Path(folder.name) / "shortcuts.sqlite3")
-        self.editor = Application("editor", "Test Editor", EDITOR_PATH, EDITOR_PATH)
-        self.notes = Application("notes", "Notes", NOTES_PATH, NOTES_PATH)
+        self.root = Path(folder.name)
+        self.editor_path = self.touch("editor.exe")
+        self.notes_path = self.touch("notes.exe")
+        self.store = Store(self.root / "shortcuts.sqlite3")
+        self.editor = Application("editor", "Test Editor", self.editor_path, self.editor_path)
+        self.notes = Application("notes", "Notes", self.notes_path, self.notes_path)
         self.store.upsert_apps([self.editor, self.notes])
         self.store.save(Shortcut("save-doc", "editor", (17, 83), "Save document"))
         self.window = MainWindow(self.store, monitor=False, discover=False)
         self.window.show()
         self.app.processEvents()
         self.addCleanup(self.close_window)
+
+    def touch(self, name):
+        """An installed app is a real file. A missing file is treated as uninstalled."""
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"")
+        return str(path)
 
     def close_window(self):
         """Close the window so it can release the store it owns."""
@@ -62,13 +68,14 @@ class DiscoveryRefreshTests(unittest.TestCase):
         The stored ID must stay the same so existing shortcuts remain attached
         to that application. Only the display name and icon path should change.
         """
-        updated = Application("editor", "Editor Plus", EDITOR_PATH, r"C:\Test\editor.ico")
+        icon_path = self.touch("editor.ico")
+        updated = Application("editor", "Editor Plus", self.editor_path, icon_path)
         self.discover([updated, self.notes])
         stored = self.apps_by_id()
         self.assertEqual(set(stored) - {SYSTEM}, {"editor", "notes"})
         self.assertEqual(stored["editor"].name, "Editor Plus")
-        self.assertEqual(stored["editor"].icon_path, r"C:\Test\editor.ico")
-        self.assertEqual(stored["editor"].executable, EDITOR_PATH)
+        self.assertEqual(stored["editor"].icon_path, icon_path)
+        self.assertEqual(stored["editor"].executable, self.editor_path)
         shortcut = next(row for row in self.store.shortcuts() if row.id == "save-doc")
         self.assertEqual(shortcut.app_id, "editor")
         self.assertEqual(self.window.apps["editor"].name, "Editor Plus")
@@ -81,7 +88,7 @@ class DiscoveryRefreshTests(unittest.TestCase):
         expects the database and picker cache to keep the new name.
         """
         self.window.discovered_ids = frozenset({"editor", "notes"})
-        renamed = Application("editor", "Renamed Editor", EDITOR_PATH, EDITOR_PATH)
+        renamed = Application("editor", "Renamed Editor", self.editor_path, self.editor_path)
         self.discover([renamed, self.notes])
         stored = self.apps_by_id()
         self.assertEqual(stored["editor"].id, "editor")
@@ -96,8 +103,9 @@ class DiscoveryRefreshTests(unittest.TestCase):
         executable text in place. It must not insert a second app row or send
         the catalog through version merge.
         """
-        original = app_from_path(r"C:\Case\Editor.exe", "Case Editor")
-        respell = app_from_path(r"c:\case\editor.exe", "Case Editor")
+        case_path = self.touch("Case/Editor.exe")
+        original = app_from_path(case_path, "Case Editor")
+        respell = app_from_path(case_path[:1].lower() + case_path[1:].replace("Case", "case").replace("Editor.exe", "editor.exe"), "Case Editor")
         self.assertEqual(original.id, respell.id)
         self.assertNotEqual(original.executable, respell.executable)
         self.store.upsert_apps([original])
@@ -117,9 +125,9 @@ class DiscoveryRefreshTests(unittest.TestCase):
         Discovery should persist them first, then collapse that pair through
         the current related-app merge instead of leaving both catalogs.
         """
-        client = Application("client", "Studio", r"C:\Studio\studio.exe", r"C:\Studio\studio.exe")
-        launcher = Application("launcher", "Studio", r"C:\Studio\studio_launcher.exe",
-                               r"C:\Studio\studio_launcher.exe")
+        client = Application("client", "Studio", self.touch("studio.exe"), self.touch("studio.exe"))
+        launcher_path = self.touch("studio_launcher.exe")
+        launcher = Application("launcher", "Studio", launcher_path, launcher_path)
         remapped = self.discover([self.editor, self.notes, client, launcher])
         stored = self.apps_by_id()
         studio = [app for app in stored.values() if app.name == "Studio"]
@@ -133,13 +141,14 @@ class DiscoveryRefreshTests(unittest.TestCase):
     def test_empty_or_partial_scan_keeps_stored_apps(self):
         """Missing scan results must not delete applications already in the store.
 
-        An empty result leaves every stored app untouched. A partial result may
-        refresh the apps it returned, but an omitted app and its shortcuts stay.
+        An empty result leaves every stored app untouched while its executable
+        file is still on disk. A partial result may refresh the apps it returned,
+        but an omitted app and its shortcuts stay.
         """
         before = self.apps_by_id()
         self.discover([])
         self.assertEqual(self.apps_by_id(), before)
-        renamed_editor = Application("editor", "Partial Editor", EDITOR_PATH, EDITOR_PATH)
+        renamed_editor = Application("editor", "Partial Editor", self.editor_path, self.editor_path)
         self.discover([renamed_editor])
         stored = self.apps_by_id()
         self.assertEqual(stored["editor"].name, "Partial Editor")
