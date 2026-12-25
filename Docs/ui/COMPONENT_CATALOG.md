@@ -5,7 +5,8 @@
 | Display or record shortcut keys | [KeyCaps and KeycapLayout](../../clickless/widgets.py) | Editor, rows, Reminder, Finder delegate | KeyCaps handles recording and scaling. KeycapLayout measures and paints keys. |
 | Show a stack of applications | [AppSection and AppTitle](../../clickless/ui.py) | MainWindow.sync_sections | Each section uses the shared table model and column widths. |
 | Toggle a favorite | [FavoriteBox](../../clickless/widgets.py) | ShortcutDelegate | Star with a focus rectangle and a full control hit area. |
-| Select practice priority | [PriorityPicker](../../clickless/widgets.py) | ShortcutDelegate | Values 1–10; wheel ignored; caller persists. |
+| Select practice priority | [PriorityPicker](../../clickless/widgets.py) | ShortcutDelegate | Values 1–10; wheel ignored; caller persists. The list opens downward from the cell and is tall enough to show every value. |
+| Choose an application while adding a shortcut | `QComboBox#applicationPicker` in [ui.py](../../clickless/ui.py) | Shortcut editor | At most ten visible rows, small icons, opened directly under the field. |
 | Show theme-aware icon action | [icon_button / set_icon](../../clickless/widgets.py) | Main UI and row actions | Accessible tooltip/name; refresh artwork on theme changes. |
 | Show long title without losing full text | [ElidingLabel](../../clickless/widgets.py) | Reminder and UsageDialog | Plain text, retained full text, resized elision. |
 | Reuse row controls while scrolling | [ShortcutDelegate](../../clickless/widgets.py) | Main table | Binds current ID; blocks value signals during refresh. |
@@ -29,6 +30,6 @@ Reminder, DailyChart and backup selection are specialized implementations. Their
 
 ## Checks
 
-[UI tests](../../tests/test_ui.py) cover row reuse, popup focus/geometry and table resizing. [Finder tests](../../tests/test_finder.py) cover wrapping and keyboard lookup. [Usage graph tests](../../tests/test_usage_graph.py) render empty/ranged charts. [Color scheme tests](../../tests/test_color_schemes.py) exercise live artwork and palette updates.
+[UI tests](../../tests/test_ui.py) cover row reuse, popup focus/geometry and table resizing. [ApplicationPickerTests and PriorityDropdownTests](../../tests/test_application_picker.py) check that the application list and the priority list open under their fields, and that priorities 1 through 10 fit without clipping. [Finder tests](../../tests/test_finder.py) cover wrapping and keyboard lookup. [Usage graph tests](../../tests/test_usage_graph.py) render empty/ranged charts. [Color scheme tests](../../tests/test_color_schemes.py) exercise live artwork and palette updates.
 
 See [accessibility](ACCESSIBILITY.md) for unverified assistive-technology behavior and [design system](DESIGN_SYSTEM.md) for role selection.

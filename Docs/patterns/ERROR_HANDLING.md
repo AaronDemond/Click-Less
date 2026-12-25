@@ -14,7 +14,7 @@ Error handling is boundary-specific. There is no single global error service or 
 | Export open/write/commit failure | QSaveFile path in `export_backup` | Export failed | No successful export reported; atomic commit mechanism used. |
 | Semantic model/search failure | [search.py](../../clickless/search.py), [SearchWindow.finish_search](../../clickless/finder.py) | Keyword results remain; exception logged | Loader failure cached; no explicit in-app retry. |
 | Hook installation failure | [WindowsObserver._listen](../../clickless/windows.py) → Bridge.error | Warning and editor error text | Monitoring unavailable; app UI can remain open. |
-| Discovery exceptions handled by scanner | Scanner/worker | Often no dialog | Partial or empty discovery; future scheduled scans may retry. |
+| Discovery exceptions handled by scanner | Scanner/worker | Often no dialog | Partial or empty discovery. The next launch or a manual reload can scan again. There is no timer retry. |
 
 ## Cancellation versus failure
 
