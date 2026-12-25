@@ -5,6 +5,7 @@ import re
 import uuid
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_block.table import escapedSplit
 
 from .storage import (Application, REFERENCE_CATEGORY, REFERENCE_PREFIX, SYSTEM, Shortcut,
                       canonical_keys, is_reference_category, long_sequence)
@@ -82,7 +83,7 @@ def app_from_heading(name):
 
 
 def resolve_destination(heading, applications):
-    """One table goes to one app: a ## heading names it, otherwise System Wide."""
+    """Resolve an app name, keeping the System Wide default for callers without a name."""
     apps = list(applications)
     if heading:
         matched = matched_app_ids(heading, apps)
@@ -92,7 +93,18 @@ def resolve_destination(heading, applications):
     return next(app for app in apps if app.id == SYSTEM)
 
 
+def _has_three_cells(source):
+    # MarkdownIt pads prose with empty cells and truncates extra cells.
+    cells = escapedSplit(source.strip())
+    if cells and cells[0] == "":
+        cells.pop(0)
+    if cells and cells[-1] == "":
+        cells.pop()
+    return len(cells) == len(HEADERS)
+
+
 def read_rows(markdown):
+    lines = re.split(r"\r\n?|\n", markdown)
     in_table = False
     collecting_heading = False
     pending_heading = None
@@ -101,7 +113,7 @@ def read_rows(markdown):
     heading_end = None
     for token in MarkdownIt("commonmark").enable("table").parse(markdown):
         if token.type == "heading_open":
-            collecting_heading = token.tag == "h2"
+            collecting_heading = token.tag == "h1"
             heading_parts = []
             heading_end = token.map[1] if token.map else None
             if not collecting_heading:
@@ -115,7 +127,7 @@ def read_rows(markdown):
         elif token.type == "table_open":
             start = token.map[0] if token.map else None
             if (pending_heading and start is not None and pending_heading[1] is not None
-                    and start == pending_heading[1] + 1):
+                    and start == pending_heading[1] + 1 and not lines[start - 1].strip()):
                 table_heading = pending_heading[0] or None
             else:
                 table_heading = None
@@ -130,9 +142,10 @@ def read_rows(markdown):
         elif token.type == "tr_close":
             if columns is None:
                 names = [cell.casefold() for cell in cells]
-                columns = ([names.index(h) for h in HEADERS]
-                           if all(names.count(h) == 1 for h in HEADERS) else [])
-            elif columns:
+                columns = []
+                if table_heading and sorted(names) == sorted(HEADERS):
+                    columns = [names.index(h) for h in HEADERS]
+            elif columns and _has_three_cells(lines[line - 1]):
                 yield (line, *(cells[i] for i in columns), table_heading)
         elif token.type == "table_close":
             in_table = False

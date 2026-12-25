@@ -137,9 +137,13 @@ def _ink(background):
 
 
 def stylesheet(template, palette):
+    # Classic uses amber for errors. Keep the reference warning red on every background.
+    warning_scheme = "github" if _ink(palette["raised"]) == "#ffffff" else "light"
     # Qt stylesheet SVG images do not inherit the widget foreground.
     return Template(template).substitute(
-        palette, arrow_suffix="-dark" if _ink(palette["field"]) != "#ffffff" else "",
+        palette,
+        reference_red=PALETTES[warning_scheme]["error"],
+        arrow_suffix="-dark" if _ink(palette["field"]) != "#ffffff" else "",
         check_suffix="-light" if _ink(palette["on_primary"]) != "#ffffff" else "")
 
 

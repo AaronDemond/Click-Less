@@ -38,7 +38,7 @@ from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, SCHEME_CONTROLS, icon, icon_b
 # Logical columns whose header click reorders shortcut rows. Action columns stay put.
 
 SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
-HEADER_TITLES = {1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite"}
+HEADER_TITLES = {0: "Activated", 1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite"}
 
 
 class TrainingCategoryList(QListWidget):
@@ -173,7 +173,7 @@ class CatalogHeader(QHeaderView):
         painter.setPen(color("text"))
         text=self.table.headerItem().text(logicalIndex)
         align=Qt.AlignLeft
-        if logicalIndex in (5,6,7):
+        if logicalIndex in (0,5,6,7):
             align=Qt.AlignHCenter
         elif logicalIndex==4:
             align=Qt.AlignRight
@@ -1416,12 +1416,12 @@ class MainWindow(finder.SearchWindow):
         wide = width >= 1080
         if self.theme.large_mode:
             button = min(50, max(38, width//24))
-            check, priority, favorite = (60, 98, 98) if wide else (48, 86, 88)
+            check, priority, favorite = (104, 98, 98) if wide else (94, 86, 88)
             keys, category = max(165, round(width*.22)), round(width*.12)
             usage = 132 if wide else 116 if width >= 960 else 72
         else:
             button = min(38, max(30, width//28))
-            check, priority, favorite = (44, 82, 84) if wide else (36, 76, 80)
+            check, priority, favorite = (88, 82, 84) if wide else (84, 76, 80)
             keys, category = max(140, round(width*.24)), round(width*.17)
             usage = 110 if width >= 960 else 68
         fixed = [check, keys, 0, category if width >= 870 else 0, usage if width >= 750 else 0,
@@ -1471,6 +1471,9 @@ class MainWindow(finder.SearchWindow):
         direction="ascending" if self.sort_order==Qt.AscendingOrder else "descending"
         for column,title in HEADER_TITLES.items():
             item.setText(column,self.header_text(column))
+            if column==0:
+                item.setToolTip(column,"Check a shortcut to activate it for practice.")
+                continue
             tip=(f"Sorted {direction}. Click to reverse." if column==self.sort_column
                  else f"Sort by {title}")
             if column==6:
@@ -2853,13 +2856,13 @@ class MainWindow(finder.SearchWindow):
         rows=list(read_rows(document))
         if not rows:
             QMessageBox.information(self,"Import shortcuts",
-                "No data rows found. Include a Markdown table with Shortcut, Action and Category headers.")
+                "No shortcuts found. Use # App Name, exactly one blank line, then a Markdown table with only the Shortcut, Action and Category columns.")
             return
         dialog=QDialog(self)
         dialog.setWindowTitle("Import shortcuts")
         dialog.resize(940,560)
         layout=QVBoxLayout(dialog)
-        note=QLabel("Each table imports into the application named by the ## heading above it. Tables without that heading import into System Wide.")
+        note=QLabel("Each table imports into the app named by its # heading. Tables without a matching heading and one blank line are skipped.")
         note.setWordWrap(True)
         layout.addWidget(note)
         table=QTreeWidget()

@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt, QEvent, QRectF, QSize, Signal, QSignalBlocker, QO
 from PySide6.QtGui import (QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap, QLinearGradient,
                          QFont, QFontMetrics)
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QToolTip,
                               QStyledItemDelegate, QStyleOptionViewItem, QStyleOptionComboBox, QStyle, QFrame, QComboBox, QCheckBox)
 from .windows import key_labels
 from .theme import PALETTES, color, stylesheet, large_mode
@@ -463,6 +463,7 @@ class CheckListDelegate(QStyledItemDelegate):
 
 class ShortcutDelegate(QStyledItemDelegate):
     """Recycle persistent editors as rows enter and leave the viewport."""
+    reference_tip = "Reference shortcuts can't be activated."
     columns=(0,1,5,6,9,7,8)
     actions={9:("chart","Show usage for"), 7:("pencil","Edit"), 8:("trash","Delete")}
 
@@ -495,8 +496,7 @@ class ShortcutDelegate(QStyledItemDelegate):
                 layout.setContentsMargins(0,0,0,0)
                 layout.setAlignment(Qt.AlignCenter)
                 check=QCheckBox() if column==0 else FavoriteBox()
-                if column == 6:
-                    check.installEventFilter(self)
+                check.installEventFilter(self)
                 layout.addWidget(check)
                 callback=self.window.toggle_enabled if column==0 else self.window.update_favorite
                 check.toggled.connect(lambda checked:callback(widget.sid,checked))
@@ -544,9 +544,12 @@ class ShortcutDelegate(QStyledItemDelegate):
             widget.setEnabled(not s.reference_only)
         if column in (0,6):
             check=widget.findChild(QCheckBox)
-            check.setToolTip("Reference only. Edit to allow practice." if s.reference_only else
-                             "Enable practice for this shortcut" if column==0 else
-                             "Include in Favorites only when enabled")
+            if column == 0:
+                check.setProperty("referenceOnly", s.reference_only)
+                check.setToolTip(self.reference_tip if s.reference_only else "Enable practice for this shortcut")
+            else:
+                check.setToolTip("Reference only. Edit to allow practice." if s.reference_only else
+                                 "Include in Favorites only when enabled")
             check.setAccessibleName(f"Enable {s.action}" if column==0 else f"Favorite {s.action}")
             with QSignalBlocker(check):
                 check.setChecked(s.enabled if column==0 else s.favorite)
@@ -574,6 +577,13 @@ class ShortcutDelegate(QStyledItemDelegate):
         self.available[column].append(widget)
 
     def eventFilter(self,widget,event):
+        # Disabled checkboxes never emit clicked. Show the explanation on release
+        # so the mouse click itself doesn't dismiss the tooltip.
+        if (event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton
+                and isinstance(widget, QCheckBox) and widget.property("referenceOnly")
+                and widget.rect().contains(event.position().toPoint())):
+            QToolTip.showText(event.globalPosition().toPoint(), widget.toolTip(), widget, widget.rect())
+            return True
         # A focused editor can outlive its hover and be reused for another row.
         if event.type() in (QEvent.Leave, QEvent.Hide) and isinstance(widget, (CatalogButton, FavoriteBox, PriorityPicker)):
             # Moving from the picker into its popup must leave the list usable.
@@ -719,6 +729,9 @@ QWidget:disabled {color:$disabled;}
 QComboBox#shortcutCategory:disabled { background:$group; border-color:$divider; color:$disabled; }
 QPushButton:disabled, PriorityPicker:disabled { color:$disabled; border-color:$divider; background:$field; }
 QToolTip { color:$text; background:$raised; border:1px solid $border; padding:7px; font-size:10px; }
+QCheckBox[referenceOnly="true"] QToolTip {
+    color:$reference_red; border:1px solid $reference_red; padding:9px; font-size:13px; font-weight:bold;
+}
 QMenu { background:$raised; border:1px solid $border; padding:5px; }
 QMenu::item { padding:9px 24px; }
 QMenu::item:selected { background:$menu_selection; }
