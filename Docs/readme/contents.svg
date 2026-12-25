@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="332" height="32" viewBox="0 0 332 32" role="img">
+  <title>Table of contents</title>
+  <style>
+    text { fill: #1957a8; font: 700 24px "Segoe UI", Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) { text { fill: #90c5ff; } }
+  </style>
+  <text x="0" y="24">Table of contents</text>
+</svg>

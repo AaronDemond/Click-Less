@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="42" viewBox="0 0 180 42" role="img">
+  <title>Click Less</title>
+  <style>
+    text { fill: #00746c; font: 700 32px "Segoe UI", Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) { text { fill: #5eead4; } }
+  </style>
+  <text x="0" y="32">Click Less</text>
+</svg>

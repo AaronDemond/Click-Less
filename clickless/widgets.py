@@ -1,5 +1,5 @@
 from __future__ import annotations
-from PySide6.QtCore import Qt, QEvent, QRectF, QSize, Signal, QSignalBlocker, QObject
+from PySide6.QtCore import Qt, QEvent, QPoint, QRectF, QSize, Signal, QSignalBlocker, QObject
 from PySide6.QtGui import (QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap, QLinearGradient,
                          QFont, QFontMetrics)
 from PySide6.QtSvg import QSvgRenderer
@@ -96,7 +96,100 @@ def icon_highlighted(widget):
     return widget.underMouse() or (widget.hasFocus() and not classic_theme())
 
 
-class PriorityPicker(QComboBox):
+class DropdownComboBox(QComboBox):
+    """Fit the list border to the field without Qt's outer menu padding."""
+
+    align_to_field = True
+
+    def showPopup(self):
+        if not self.count():
+            return
+        if not self.align_to_field:
+            return super().showPopup()
+        view = self.view()
+        popup = view.window()
+        popup.ensurePolished()
+        view.ensurePolished()
+        view.setMouseTracking(True)
+        view.viewport().setAttribute(Qt.WA_Hover)
+        popup.setContentsMargins(0, 0, 0, 0)
+        layout = popup.layout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        # Qt can create menu spacers before the field's dropdown style is applied.
+        # They sit outside the list, so changing the list's padding cannot remove them.
+        for index in (0, layout.count() - 1):
+            spacer = layout.itemAt(index).spacerItem()
+            if spacer is not None:
+                spacer.changeSize(0, 0, QSizePolicy.Fixed, QSizePolicy.Fixed)
+        layout.invalidate()
+        # Show complete rows, using a scrollbar only when the list cannot fit.
+        top = self.mapToGlobal(QPoint(0, 0))
+        bottom = top.y() + self.height()
+        screen = self.screen().availableGeometry()
+        space = max(top.y() - screen.top(), screen.bottom() + 1 - bottom)
+        margins = view.contentsMargins()
+        row_height = max(1, view.sizeHintForRow(0))
+        capacity = max(1, (space - margins.top() - margins.bottom()) // row_height)
+        self.setMaxVisibleItems(min(self.count(), capacity))
+        super().showPopup()
+        # Keep Qt's above-field placement when there isn't room below.
+        y = bottom if popup.y() >= top.y() else top.y() - popup.height()
+        popup.setGeometry(top.x(), y, self.width(), popup.height())
+
+
+class FullListComboBox(DropdownComboBox):
+    """Show a short, fixed set of choices without scrolling or clipping the last row."""
+
+    bottom_padding = 0
+
+    def __init__(self):
+        super().__init__()
+        view = self.view()
+        view.setFrameShape(QFrame.NoFrame)
+        view.setSpacing(0)
+        view.setContentsMargins(0, 0, 0, 0)
+        view.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+    def showPopup(self):
+        if not self.count():
+            return
+        view = self.view()
+        # Size the list before Qt scrolls to the current choice. The last row's
+        # viewport position can be offset when Reference is already selected.
+        view.ensurePolished()
+        content = sum(view.sizeHintForRow(row) for row in range(self.count()))
+        margins = view.contentsMargins()
+        view.setFixedHeight(content + margins.top() + margins.bottom() + self.bottom_padding)
+        super().showPopup()
+        popup = view.window()
+        # The active style can add row padding when the popup becomes visible.
+        view.doItemsLayout()
+        first = view.visualRect(view.model().index(0, 0))
+        last = view.visualRect(view.model().index(self.count() - 1, 0))
+        if first.isValid() and last.isValid():
+            required = last.bottom() - first.top() + 1 + self.bottom_padding
+            adjustment = required - view.viewport().height()
+            if adjustment:
+                view.setFixedHeight(view.height() + adjustment)
+        # Include the popup's own frame and layout margins outside the list.
+        popup.layout().activate()
+        popup.setFixedHeight(popup.layout().totalSizeHint().height())
+        view.scrollToTop()
+        # The separate popup window also needs the list background around its rows.
+        fill = QColor(color("raised"))
+        palette = popup.palette()
+        palette.setColor(QPalette.Window, fill)
+        palette.setColor(QPalette.Base, fill)
+        popup.setPalette(palette)
+        popup.setAutoFillBackground(True)
+
+
+class PriorityPicker(FullListComboBox):
+    # Table cells have their own inset around the picker.
+    align_to_field = False
+    bottom_padding = 4
+
     def __init__(self, shortcut):
         super().__init__()
         self.setAccessibleName(f"Priority for {shortcut.action}")
@@ -105,14 +198,8 @@ class PriorityPicker(QComboBox):
         self.setCurrentText(str(shortcut.priority))
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMaxVisibleItems(10)
-        view = self.view()
-        view.setFrameShape(QFrame.NoFrame)
-        view.setSpacing(0)
-        view.setContentsMargins(0, 0, 0, 0)
-        view.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._mouse_selection = False
-        view.viewport().installEventFilter(self)
+        self.view().viewport().installEventFilter(self)
         self.activated.connect(self._release_mouse_focus)
 
     def paintEvent(self, event):
@@ -157,28 +244,6 @@ class PriorityPicker(QComboBox):
     def showPopup(self):
         self._mouse_selection = False
         super().showPopup()
-        view = self.view()
-        popup = view.window()
-        # Qt sizes this list a little short of the last row, so 10 is clipped.
-        model = view.model()
-        rows = model.rowCount() if model is not None else 0
-        if rows:
-            last = view.visualRect(model.index(rows - 1, 0))
-            row_height = last.height() if last.isValid() else view.sizeHintForRow(0)
-            content = last.bottom() + 1 if last.isValid() else row_height * rows
-            # Keep the last digit clear of the popup border.
-            target = content + view.frameWidth() * 2 + 4
-            chrome = max(0, popup.height() - view.height())
-            popup.setFixedHeight(chrome + target)
-            view.setFixedHeight(target)
-        # The popup frame is a separate window. Any gap above or below the rows
-        # would otherwise show that window's default black background.
-        fill = QColor(color("raised"))
-        palette = popup.palette()
-        palette.setColor(QPalette.Window, fill)
-        palette.setColor(QPalette.Base, fill)
-        popup.setPalette(palette)
-        popup.setAutoFillBackground(True)
 
     def _release_mouse_focus(self):
         if self._mouse_selection:
@@ -197,6 +262,33 @@ class CatalogButton(QPushButton):
         if event.button() == Qt.LeftButton and self.hasFocus():
             self.clearFocus()
         super().mousePressEvent(event)
+
+
+class ActionHint(QWidget):
+    """Keep the pointer and warning available when Qt disables the button."""
+
+    def __init__(self, button):
+        super().__init__()
+        self.button = button
+        self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(button.sizePolicy())
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(button)
+
+    def set_availability(self, enabled, description, reason):
+        self.button.setEnabled(enabled)
+        self.button.setAttribute(Qt.WA_TransparentForMouseEvents, not enabled)
+        self.button.setToolTip(description if enabled else reason)
+        self.setProperty("warningTip", not enabled)
+        self.setToolTip("" if enabled else reason)
+
+    def mouseReleaseEvent(self, event):
+        if (event.button() == Qt.LeftButton and not self.button.isEnabled()
+                and self.rect().contains(event.position().toPoint())):
+            QToolTip.showText(event.globalPosition().toPoint(), self.toolTip(), self, self.rect())
+            return
+        super().mouseReleaseEvent(event)
 
 
 class CatalogIconButton(CatalogButton):
@@ -229,13 +321,14 @@ class CatalogIconButton(CatalogButton):
             painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
 
 
-def icon_button(name, tooltip, role="text", size=28, *, button_type=CatalogButton):
+def icon_button(name, tooltip, role="text", size=28, *, button_type=CatalogButton, show_tooltip=True):
     button = button_type()
     button.setObjectName("iconButton")
     set_icon(button, name, role, size)
     button.setIconSize(QSize(size,size))
     button.setFixedSize(size+14,size+14)
-    button.setToolTip(tooltip)
+    if show_tooltip:
+        button.setToolTip(tooltip)
     button.setAccessibleName(tooltip)
     button.setCursor(Qt.PointingHandCursor)
     return button
@@ -463,7 +556,6 @@ class CheckListDelegate(QStyledItemDelegate):
 
 class ShortcutDelegate(QStyledItemDelegate):
     """Recycle persistent editors as rows enter and leave the viewport."""
-    reference_tip = "Reference shortcuts can't be activated."
     columns=(0,1,5,6,9,7,8)
     actions={9:("chart","Show usage for"), 7:("pencil","Edit"), 8:("trash","Delete")}
 
@@ -496,7 +588,8 @@ class ShortcutDelegate(QStyledItemDelegate):
                 layout.setContentsMargins(0,0,0,0)
                 layout.setAlignment(Qt.AlignCenter)
                 check=QCheckBox() if column==0 else FavoriteBox()
-                check.installEventFilter(self)
+                if column == 6:
+                    check.installEventFilter(self)
                 layout.addWidget(check)
                 callback=self.window.toggle_enabled if column==0 else self.window.update_favorite
                 check.toggled.connect(lambda checked:callback(widget.sid,checked))
@@ -545,11 +638,10 @@ class ShortcutDelegate(QStyledItemDelegate):
         if column in (0,6):
             check=widget.findChild(QCheckBox)
             if column == 0:
-                check.setProperty("referenceOnly", s.reference_only)
-                check.setToolTip(self.reference_tip if s.reference_only else "Enable practice for this shortcut")
+                check.setAccessibleDescription("Reference shortcuts can't be activated." if s.reference_only else "")
             else:
                 check.setToolTip("Reference only. Edit to allow practice." if s.reference_only else
-                                 "Include in Favorites only when enabled")
+                                 "You can choose to train all favorite shortcuts in the application easily")
             check.setAccessibleName(f"Enable {s.action}" if column==0 else f"Favorite {s.action}")
             with QSignalBlocker(check):
                 check.setChecked(s.enabled if column==0 else s.favorite)
@@ -577,13 +669,6 @@ class ShortcutDelegate(QStyledItemDelegate):
         self.available[column].append(widget)
 
     def eventFilter(self,widget,event):
-        # Disabled checkboxes never emit clicked. Show the explanation on release
-        # so the mouse click itself doesn't dismiss the tooltip.
-        if (event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton
-                and isinstance(widget, QCheckBox) and widget.property("referenceOnly")
-                and widget.rect().contains(event.position().toPoint())):
-            QToolTip.showText(event.globalPosition().toPoint(), widget.toolTip(), widget, widget.rect())
-            return True
         # A focused editor can outlive its hover and be reused for another row.
         if event.type() in (QEvent.Leave, QEvent.Hide) and isinstance(widget, (CatalogButton, FavoriteBox, PriorityPicker)):
             # Moving from the picker into its popup must leave the list usable.
@@ -668,13 +753,16 @@ QComboBox::drop-down { border:none; width:30px; }
 PriorityPicker { margin:4px 8px; min-height:0; padding:0 7px; border-radius:0; combobox-popup:0; }
 PriorityPicker::drop-down { width:23px; }
 PriorityPicker:hover { border-color:$accent; }
-QComboBox QAbstractItemView { background:$raised; border:1px solid $border; selection-background-color:$menu_selection; selection-color:$text; padding:4px; }
-PriorityPicker QAbstractItemView { padding:0; margin:0; border:1px solid $border; background:$raised; outline:none; }
+QComboBox QAbstractItemView {
+    background:$raised; border:1px solid $border; border-radius:0; padding:0; margin:0; outline:none;
+    selection-background-color:$menu_selection; selection-color:$text;
+}
+QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {
+    background:$menu_selection; color:$text;
+}
 /* Anchor long lists below the field instead of using a screen-tall native menu. */
-QDialog#settingsDialog QComboBox, QComboBox#applicationPicker { combobox-popup:0; }
-QComboBox#applicationPicker QAbstractItemView { padding:0; outline:none; }
-QComboBox#applicationPicker QAbstractItemView::item { padding:4px 8px; }
-QDialog#settingsDialog QComboBox QAbstractItemView { padding:0; outline:none; }
+QDialog#settingsDialog QComboBox, DropdownComboBox { combobox-popup:0; }
+QDialog DropdownComboBox QAbstractItemView::item { padding:4px 8px; }
 QDialog#settingsDialog QComboBox QAbstractItemView::item { padding:5px 8px; }
 QPushButton { border: 1px solid $border; border-radius:0; padding: 6px 12px; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $button_top,stop:1 $button); }
 QPushButton:hover { border-color: $accent; background: $hover; }
@@ -728,9 +816,9 @@ QCheckBox::indicator:disabled { border-color:$divider; background:$field; }
 QWidget:disabled {color:$disabled;}
 QComboBox#shortcutCategory:disabled { background:$group; border-color:$divider; color:$disabled; }
 QPushButton:disabled, PriorityPicker:disabled { color:$disabled; border-color:$divider; background:$field; }
-QToolTip { color:$text; background:$raised; border:1px solid $border; padding:7px; font-size:10px; }
-QCheckBox[referenceOnly="true"] QToolTip {
-    color:$reference_red; border:1px solid $reference_red; padding:9px; font-size:13px; font-weight:bold;
+QToolTip { color:$text; background:$raised; border:1px solid $border; padding:7px; font-size:13px; }
+QWidget[warningTip="true"] QToolTip {
+    color:$reference_red; border:1px solid $reference_red; padding:9px; font-weight:bold;
 }
 QMenu { background:$raised; border:1px solid $border; padding:5px; }
 QMenu::item { padding:9px 24px; }
@@ -780,7 +868,8 @@ QFrame#sidebar QLineEdit, QFrame#catalog QLineEdit {
     background:$surface; border-radius:0; padding:4px 7px; font-size:14px;
 }
 QFrame#catalog QLineEdit#catalogSearch {border-radius:17px; min-height:24px; padding:4px 10px;}
-QFrame#sidebar QPushButton#applications {text-align:left; padding-left:14px; font-weight:bold;}
+QFrame#sidebar QLabel#applications {font-size:14px; font-weight:bold; padding:6px 0 6px 14px;}
+QFrame#sidebar[compact="true"] QLabel#applications {font-size:13px; padding:4px;}
 QListWidget#appList {background:transparent; border:none; font-size:14px; font-weight:500;}
 QLabel#appTitle {font-size:26px; font-weight:bold;}
 QFrame#catalog QPushButton#addShortcut, QFrame#catalog QPushButton[useAddStyle="true"] {
@@ -797,6 +886,19 @@ QTreeWidget#catalogTable PriorityPicker::drop-down {width:19px;}
 QTreeWidget#catalogTable PriorityPicker:hover, QTreeWidget#catalogTable PriorityPicker:focus {border:1px solid $accent;}
 QTreeWidget#catalogTable QCheckBox::indicator {width:15px;height:15px;border-radius:0;}
 QFrame#catalogFooter {border-top:1px solid $divider;}
+QFrame#bulkActions {
+    background:$selection; border:none; border-radius:9px;
+}
+QLabel#bulkTitle {font-weight:bold; padding:2px 12px 2px 0; border-right:1px solid $divider;}
+QFrame#catalog QFrame#bulkActions QPushButton[useAddStyle="true"] {
+    font-size:13px; min-width:4em; padding:4px 10px; border-radius:0;
+}
+QFrame#bulkActions QPushButton#bulkDelete {
+    color:$white; background:$danger; border:1px solid $danger_hover;
+}
+QFrame#bulkActions QPushButton#bulkDelete:hover {background:$danger_hover;}
+QFrame#bulkActions QPushButton#bulkDelete:focus {border-color:$white;}
+QFrame#bulkActions QPushButton#bulkDelete:pressed {background:$danger;}
 QLabel#selectionCount {font-weight:bold; font-size:14px;}
 QFrame#catalog QPushButton#clearSelection, QFrame#catalog QPushButton#selectAll {
     color:$primary; text-decoration:underline; padding:2px 10px; border-left:1px solid $divider;
@@ -812,6 +914,9 @@ QFrame#catalog[compact="true"] QPushButton#catalogTab, QFrame#catalog[compact="t
 QFrame#catalog[compact="true"] QPushButton#passive, QFrame#catalog[compact="true"] QPushButton#trainNow,
 QFrame#catalog[compact="true"] QPushButton#clearSelection,
 QFrame#catalog[compact="true"] QPushButton#selectAll {font-size:13px; padding:4px;}
+QFrame#catalog[compact="true"] QFrame#bulkActions QPushButton[useAddStyle="true"] {
+    font-size:13px; padding:4px 6px;
+}
 QFrame#sidebar[compact="true"] QListWidget, QFrame#sidebar[compact="true"] QLineEdit,
 QFrame#catalog[compact="true"] QLabel#selectionCount {font-size:13px;}
 QFrame#catalog[compact="true"] QLabel#appTitle {font-size:21px;}
@@ -890,8 +995,10 @@ QDialog#trainingDialog QListWidget::indicator {width:21px; height:21px;}
 QFrame#sidebar QPushButton, QFrame#catalog QPushButton {padding:11px 16px; font-size:19px;}
 QFrame#sidebar QLineEdit, QFrame#catalog QLineEdit {padding:7px 9px; font-size:19px;}
 QFrame#catalog QLineEdit#catalogSearch {border-radius:22px; min-height:28px; padding:7px 13px;}
-QFrame#sidebar QPushButton#applications {padding-left:22px;}
+QFrame#sidebar QLabel#applications {font-size:19px; padding:11px 0 11px 22px;}
 QListWidget#appList, QLabel#selectionCount {font-size:19px;}
+QLabel#bulkTitle {font-size:17px;}
+QFrame#catalog QFrame#bulkActions QPushButton[useAddStyle="true"] {font-size:17px; padding:7px 14px;}
 QLabel#appTitle {font-size:40px;}
 QFrame#catalog QPushButton#addShortcut, QFrame#catalog QPushButton[useAddStyle="true"] {padding:10px 24px;}
 QFrame#catalog QPushButton#catalogTab {border-bottom-width:5px; padding:10px 18px;}

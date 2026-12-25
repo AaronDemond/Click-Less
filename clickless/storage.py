@@ -485,6 +485,9 @@ class Store:
         self.save_many([shortcut])
 
     def _practice_conflict(self, shortcut, combination, action, check_keys, check_action):
+        # Metadata-only batches need no per-row scan of the application's shortcuts.
+        if not check_keys and not check_action:
+            return
         for row in self._practice_rows(shortcut.app_id):
             if row["id"] == shortcut.id:
                 continue

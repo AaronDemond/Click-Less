@@ -14,14 +14,14 @@ from PySide6.QtCore import (Qt, QItemSelectionModel, QModelIndex, QLocale, QPoin
                             QSaveFile, QIODevice, QEasingCurve, QVariantAnimation)
 from PySide6.QtGui import (QAction, QColor, QCursor, QDoubleValidator, QIntValidator, QFont, QIcon, QPainter, QPixmap,
                            QShortcut, QKeySequence, QRegion)
-from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
+from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QBoxLayout, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QLineEdit, QListWidget, QListWidgetItem, QTreeWidget,
     QTreeWidgetItem, QHeaderView, QComboBox, QDoubleSpinBox, QCheckBox, QFileIconProvider,
     QFileDialog, QMenu, QSystemTrayIcon, QMessageBox, QAbstractItemView,
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
     QGridLayout, QScrollArea, QColorDialog, QSizePolicy, QSpacerItem)
 from .theme import Theme, DEFAULTS, SCHEMES, color, custom_colors, editable_colors, selected_scheme
-from .storage import (DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATEGORY,
+from .storage import (DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATEGORY, is_reference_category,
                       REFERENCE_PREFIX, MAX_AUTO_SEQUENCE)
 from . import finder
 from .backup import format_backup, parse_backup
@@ -31,14 +31,39 @@ from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import (WindowsObserver, discover_applications, app_from_path, key_labels,
                       running_as_administrator)
-from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, SCHEME_CONTROLS, icon, icon_button, set_icon, ElidingLabel,
-                      KeyCaps, ShortcutDelegate, AppDelegate, CheckListDelegate, CatalogButton, CatalogIconButton)
+from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, SCHEME_CONTROLS, icon, icon_button, set_icon, ElidingLabel, ActionHint,
+                      KeyCaps, ShortcutDelegate, AppDelegate, CheckListDelegate, CatalogButton, CatalogIconButton,
+                      DropdownComboBox, FullListComboBox)
 
 
 # Logical columns whose header click reorders shortcut rows. Action columns stay put.
 
 SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
+CATALOG_SEARCH_PLACEHOLDER = "Search from selected apps"
 HEADER_TITLES = {0: "Activated", 1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite"}
+
+
+class ShortcutTypePicker(FullListComboBox):
+    descriptions = {
+        "Key combination": "Keys that must be pressed as a combination.",
+        "Typed sequence": "Keys that must be pressed in a sequence.",
+        "Individual key": "An individual key press.",
+        "Reference": "Shortcut that is not used for training, just reference.",
+    }
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("shortcutTypePicker")
+        self.setAccessibleName("Shortcut type")
+        self.setMaxVisibleItems(len(TYPES))
+        self.addItems(TYPES)
+        for index, name in enumerate(TYPES):
+            self.setItemData(index, self.descriptions[name], Qt.ToolTipRole)
+        self.currentIndexChanged.connect(self.update_tooltip)
+        self.update_tooltip()
+
+    def update_tooltip(self):
+        self.setToolTip(self.currentData(Qt.ToolTipRole) or "")
 
 
 class TrainingCategoryList(QListWidget):
@@ -160,6 +185,13 @@ class CatalogHeader(QHeaderView):
         super().__init__(Qt.Horizontal)
         self.table = table
         self.large = False
+        self.setMouseTracking(True)
+
+    def viewportEvent(self, event):
+        if event.type() in (QEvent.Enter, QEvent.MouseMove):
+            column = self.logicalIndexAt(event.position().toPoint())
+            self.viewport().setCursor(Qt.PointingHandCursor if column in SORTABLE_COLUMNS else Qt.ArrowCursor)
+        return super().viewportEvent(event)
 
     def paintSection(self, painter, rect, logicalIndex):
         painter.save()
@@ -267,7 +299,6 @@ class AppTitle(ElidingLabel):
 def app_disclosure(title, callback):
     button = icon_button("down", "Collapse shortcuts", size=20)
     button.setObjectName("appDisclosure")
-    button.unsetCursor()
     button.clicked.connect(callback)
     title.addWidget(button)
     title.addStretch()
@@ -703,19 +734,9 @@ class MainWindow(finder.SearchWindow):
         self.search_gap = inset.itemAt(inset.count()-1).spacerItem()
         inset.addWidget(line())
         side.addLayout(inset)
-        self.app_menu=CatalogButton("Applications")
-        self.app_menu.setObjectName("applications")
-        self.app_menu.setToolTip("All applications, settings and help")
-        menu=QMenu(self.app_menu)
-        menu.addAction("Show all applications",self.show_all_apps)
-        self.undo_button=menu.addAction("Undo import",self.undo_import)
-        self.undo_button.setVisible(bool(self.store.import_history()))
-        menu.addSeparator()
-        menu.addAction("Settings",self.practice_dialog)
-        menu.addAction("Customize colors",self.customize)
-        menu.addAction("Help",self.show_help)
-        self.app_menu.setMenu(menu)
-        side.addWidget(self.app_menu)
+        applications = QLabel("Applications")
+        applications.setObjectName("applications")
+        side.addWidget(applications)
         self.app_list=QListWidget()
         self.app_list.setObjectName("appList")
         self.app_list.setAccessibleName("Applications")
@@ -767,8 +788,8 @@ class MainWindow(finder.SearchWindow):
         self.app_title = AppTitle()
         title.addWidget(self.app_title)
         self.disclosure = app_disclosure(title, lambda: self.toggle_app_table(self.active_app))
-        self.help_button=icon_button("help","Help (F1)",button_type=CatalogIconButton)
-        self.settings_button=icon_button("settings","Settings (Ctrl+S)",button_type=CatalogIconButton)
+        self.help_button=icon_button("help","Help (F1)",button_type=CatalogIconButton,show_tooltip=False)
+        self.settings_button=icon_button("settings","Settings (Ctrl+S)",button_type=CatalogIconButton,show_tooltip=False)
         self.help_button.clicked.connect(self.show_help)
         self.settings_button.clicked.connect(self.practice_dialog)
         self.title_bar.addWidget(self.help_button)
@@ -789,6 +810,7 @@ class MainWindow(finder.SearchWindow):
         self.tabs.idClicked.connect(lambda tab: self.filter_app_tab(self.active_app, tab))
         self.table_search=QLineEdit()
         self.table_search.setObjectName("catalogSearch")
+        self.table_search.setPlaceholderText(CATALOG_SEARCH_PLACEHOLDER)
         self.table_search.setAccessibleName("Search shortcuts")
         self.table_search.installEventFilter(self)
         self.table_search.setClearButtonEnabled(True)
@@ -799,7 +821,6 @@ class MainWindow(finder.SearchWindow):
         self.search_action=self.table_search.addAction(icon("search"),QLineEdit.LeadingPosition)
         self.search_action.setToolTip("Switch between action and shortcut search")
         self.search_action.setCheckable(True)
-        menu.addAction(self.search_action)
         self.search_action.setText("Search by actual shortcut")
         self.search_action.toggled.connect(self.reset_search)
         self.search_chord=()
@@ -864,10 +885,10 @@ class MainWindow(finder.SearchWindow):
         self.footer.setSpacing(8)
         self.selection_count=QLabel()
         self.selection_count.setObjectName("selectionCount")
-        self.clear_button=CatalogButton("Clear selection")
+        self.clear_button=CatalogButton("Clear activated")
         self.clear_button.setObjectName("clearSelection")
         self.clear_button.clicked.connect(lambda:self.update_enabled(self.checked_ids,False))
-        self.select_all_button=CatalogButton("Select all")
+        self.select_all_button=CatalogButton("Activate all")
         self.select_all_button.setObjectName("selectAll")
         self.select_all_button.clicked.connect(lambda:self.update_enabled(self.unchecked_ids,True))
         self.train_button=CatalogButton("Train now")
@@ -877,16 +898,55 @@ class MainWindow(finder.SearchWindow):
         self.train_button.clicked.connect(self.choose_training)
         self.begin_button.clicked.connect(lambda:self.set_practice_running(not self.practice_running))
         set_icon(self.train_button,"play","on_primary")
-        for button,keys in ((self.add_button,"Ctrl+A"),(self.import_button,"Ctrl+I"),
-                            (self.export_button,"Ctrl+E"),(self.train_button,"Ctrl+T")):
-            button.setToolTip(f"{button.text()} ({keys})")
         self.footer.addWidget(self.selection_count,0,0)
         selection_actions=QHBoxLayout()
-        selection_actions.addWidget(self.clear_button)
-        selection_actions.addWidget(self.select_all_button)
+        selection_actions.setSpacing(0)
+        self.clear_hint = ActionHint(self.clear_button)
+        self.select_all_hint = ActionHint(self.select_all_button)
+        selection_actions.addWidget(self.clear_hint)
+        selection_actions.addWidget(self.select_all_hint)
         self.footer.addLayout(selection_actions,0,1)
         self.footer_stacked = False
         self.footer.setColumnStretch(2,1)
+        self.bulk_hint = QLabel("Hold Ctrl or Shift and select multiple shortcuts to apply bulk actions.")
+        self.bulk_hint.setObjectName("mutedText")
+        self.bulk_hint.setAlignment(Qt.AlignCenter)
+        self.bulk_hint.setWordWrap(True)
+        self.footer.addWidget(self.bulk_hint, 0, 2)
+        self.bulk_actions = QFrame()
+        self.bulk_actions.setObjectName("bulkActions")
+        actions = QHBoxLayout(self.bulk_actions)
+        actions.setContentsMargins(12, 4, 6, 4)
+        actions.setSpacing(8)
+        self.bulk_groups = QHBoxLayout()
+        actions.addLayout(self.bulk_groups)
+        heading = QHBoxLayout()
+        self.bulk_groups.addLayout(heading)
+        title = QLabel("Bulk actions")
+        title.setObjectName("bulkTitle")
+        heading.addWidget(title)
+        self.bulk_delete = CatalogButton("Delete")
+        self.bulk_delete.setObjectName("bulkDelete")
+        self.bulk_delete.setProperty("useAddStyle", True)
+        self.bulk_delete.clicked.connect(self.delete_selected)
+        heading.addWidget(self.bulk_delete)
+        edits = QHBoxLayout()
+        self.bulk_groups.addLayout(edits)
+        for field, tip in (
+            ("category", "Choose or create a category for the selected shortcuts."),
+            ("favorite", "Mark or unmark the selected shortcuts as favorites."),
+            ("priority", "Set practice priority from 1 to 10 for the selected shortcuts.\nHigher priorities appear more often."),
+        ):
+            button = CatalogButton(field.capitalize())
+            button.setProperty("useAddStyle", True)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda checked=False, b=button, f=field: self.edit_selected(b, f))
+            edits.addWidget(button)
+        dismiss = icon_button("close", "Clear highlighted rows", "muted", 16, button_type=CatalogIconButton)
+        dismiss.clicked.connect(self.table.clearSelection)
+        actions.addWidget(dismiss)
+        self.footer.addWidget(self.bulk_actions, 0, 2, Qt.AlignCenter)
+        self.bulk_actions.hide()
         self.footer.addWidget(self.train_button,0,3)
         self.footer.addWidget(self.begin_button,0,4)
         self.table.setContextMenuPolicy(Qt.ActionsContextMenu)
@@ -921,9 +981,8 @@ class MainWindow(finder.SearchWindow):
         right.addSpacing(18); right.addWidget(line()); right.addSpacing(13)
         right.addWidget(QLabel("Application")); editor_gap(4, 7)
         app_row=QHBoxLayout(); app_row.setSpacing(8)
-        self.app_combo=QComboBox()
+        self.app_combo=DropdownComboBox()
         self.app_combo.setObjectName("applicationPicker")
-        self.app_combo.setMaxVisibleItems(10)
         self.app_combo.setIconSize(QSize(16, 16))
         self.app_combo.view().setUniformItemSizes(True)
         self.app_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -938,7 +997,7 @@ class MainWindow(finder.SearchWindow):
         app_row.addWidget(browse)
         right.addLayout(app_row); editor_gap(14, 24)
         right.addWidget(QLabel("Shortcut type")); editor_gap(4, 7)
-        self.shortcut_mode=QComboBox(); self.shortcut_mode.addItems(TYPES)
+        self.shortcut_mode=ShortcutTypePicker()
         self.shortcut_mode.installEventFilter(self)
         right.addWidget(self.shortcut_mode); right.addSpacing(8)
         self.capture=KeyCaps(capture=True)
@@ -958,9 +1017,11 @@ class MainWindow(finder.SearchWindow):
         right.addWidget(self.action)
         editor_gap(14, 24); right.addWidget(QLabel("Category")); editor_gap(4, 7)
         self.practice_category=""
-        self.category=QComboBox(); self.category.setEditable(True)
+        self.category=DropdownComboBox()
+        self.category.setEditable(True)
         self.category.setObjectName("shortcutCategory")
-        self.category.setToolTip("Categories belong to the selected application. Type a new one or use +; Save keeps it for this application only.")
+        self.category.view().setUniformItemSizes(True)
+        self.category.setToolTip("Categories are app-specific. Reference shortcuts cannot have a category.")
         self.category.lineEdit().setPlaceholderText("No categories yet")
         self.category.addItems(self.store.categories(self.app_combo.currentData() or SYSTEM))
         self.app_combo.currentIndexChanged.connect(self.update_categories)
@@ -1008,8 +1069,6 @@ class MainWindow(finder.SearchWindow):
         header.setSectionsClickable(True)
         header.setSortIndicatorShown(False)
         header.sectionClicked.connect(self.sort_by_header)
-        header.setMouseTracking(True)
-        header.installEventFilter(self)
         # Keep the edit and delete columns at their existing logical indices.
         header.moveSection(9,7)
         header.moveSection(2,1)
@@ -1140,13 +1199,28 @@ class MainWindow(finder.SearchWindow):
         controls = (self.selection_count, self.clear_button, self.select_all_button,
                     self.train_button, self.begin_button)
         required = sum(widget.sizeHint().width() for widget in controls)
-        required += margins.left() + margins.right() + 5 * self.footer.spacing()
+        required += margins.left() + margins.right() + 4 * self.footer.spacing()
+        if not self.bulk_actions.isHidden():
+            # Keep the action bar inside the catalog even at the minimum window width.
+            available = self.width() - self.sidebar.width() - margins.left() - margins.right()
+            self.bulk_groups.setDirection(QBoxLayout.Direction.LeftToRight)
+            if self.bulk_actions.sizeHint().width() > available:
+                self.bulk_groups.setDirection(QBoxLayout.Direction.TopToBottom)
+            required += self.bulk_actions.sizeHint().width()
+        else:
+            required += self.bulk_hint.sizeHint().width()
         stacked = self.layout_mode[1] if getattr(self, "layout_mode", None) else False
         stacked = stacked or self.width() - self.sidebar.width() < required
         if self.footer_stacked != stacked:
             self.footer_stacked = stacked
-            self.footer.addWidget(self.train_button,int(stacked),0 if stacked else 3)
-            self.footer.addWidget(self.begin_button,int(stacked),1 if stacked else 4)
+            if stacked:
+                self.footer.addWidget(self.bulk_hint, 1, 0, 1, 5)
+                self.footer.addWidget(self.bulk_actions, 1, 0, 1, 5, Qt.AlignCenter)
+            else:
+                self.footer.addWidget(self.bulk_hint, 0, 2)
+                self.footer.addWidget(self.bulk_actions, 0, 2, Qt.AlignCenter)
+            self.footer.addWidget(self.train_button,2 if stacked else 0,0 if stacked else 3)
+            self.footer.addWidget(self.begin_button,2 if stacked else 0,1 if stacked else 4)
             self.footer.setColumnStretch(2,0 if stacked else 1)
         # Keep both separators level even when only one footer stacks its buttons.
         self.transfer_bar.setMinimumHeight(self.bulk_bar.sizeHint().height())
@@ -1184,7 +1258,7 @@ class MainWindow(finder.SearchWindow):
         for app_id in order:
             name=self.apps[app_id].name
             item=QListWidgetItem(self.app_icon(app_id),name,self.app_list)
-            item.setToolTip(f"{name}\nDrag to reorder this application")
+            item.setToolTip("Drag to reorder this application")
             item.setData(Qt.UserRole,app_id)
             item.setData(Qt.UserRole+1,counts[app_id])
             if app_id==self.active_app and not self.grouped:
@@ -1287,8 +1361,6 @@ class MainWindow(finder.SearchWindow):
         self.app_title.setToolTip(name)
         artwork=self.windowIcon() if self.grouped else self.app_icon(self.active_app)
         self.app_picture.setPixmap(artwork.pixmap(64,64))
-        if not self.search_action.isChecked():
-            self.table_search.setPlaceholderText("Search")
         root=QModelIndex() if self.grouped or self.multi_app or not self.table_groups else self.table.indexFromItem(self.table_groups[self.active_app][0])
         self.table.setRootIndex(root)
 
@@ -1400,12 +1472,6 @@ class MainWindow(finder.SearchWindow):
         if hasattr(self,"table") and watched is self.table.viewport() and event.type()==QEvent.Resize:
             QTimer.singleShot(0,self.resize_columns)
             self.control_timer.start()
-        if isinstance(watched, CatalogHeader):
-            if event.type()==QEvent.MouseMove:
-                column=watched.logicalIndexAt(event.position().toPoint())
-                watched.setCursor(Qt.PointingHandCursor if column in SORTABLE_COLUMNS else Qt.ArrowCursor)
-            elif event.type()==QEvent.Leave:
-                watched.unsetCursor()
         return super().eventFilter(watched,event)
 
     def resize_columns(self):
@@ -1471,8 +1537,7 @@ class MainWindow(finder.SearchWindow):
         direction="ascending" if self.sort_order==Qt.AscendingOrder else "descending"
         for column,title in HEADER_TITLES.items():
             item.setText(column,self.header_text(column))
-            if column==0:
-                item.setToolTip(column,"Check a shortcut to activate it for practice.")
+            if column in (0, 1, 2, 3):
                 continue
             tip=(f"Sorted {direction}. Click to reverse." if column==self.sort_column
                  else f"Sort by {title}")
@@ -1569,7 +1634,7 @@ class MainWindow(finder.SearchWindow):
         self.apply_column_sort()
 
     def refresh_passive_style(self):
-        use_add_style = self.theme.scheme == "github"
+        use_add_style = self.theme.scheme in ("github", "light")
         if self.begin_button.property("useAddStyle") != use_add_style:
             self.begin_button.setProperty("useAddStyle", use_add_style)
             self.begin_button.style().unpolish(self.begin_button)
@@ -1617,10 +1682,11 @@ class MainWindow(finder.SearchWindow):
         self.search_sequence=()
         perform=self.search_action.isChecked()
         self.table_search.setReadOnly(perform)
+        self.table_search.setCursor(Qt.PointingHandCursor if perform else Qt.IBeamCursor)
         self.clear_keys.setVisible(perform)
         self.table_search.clear()
         self.filter_table()
-        self.table_search.setPlaceholderText("Press a shortcut or type a sequence…" if perform else "Search")
+        self.table_search.setPlaceholderText("Press a shortcut or type a sequence…" if perform else CATALOG_SEARCH_PLACEHOLDER)
         self.table_search.setToolTip("Press Esc to search for Escape. Click the magnifier to search by action." if perform else "")
         self.table_search.setFocus(Qt.OtherFocusReason)
         if perform and self.table_search.hasFocus():
@@ -1675,14 +1741,18 @@ class MainWindow(finder.SearchWindow):
         searching=matches is not None or self.tabs.checkedId()!=0
         self.checked_ids=set()
         self.unchecked_ids=set()
+        has_references = False
         counts=dict.fromkeys(self.table_groups,0)
         scope = set(self.selected_apps)
         for s in self.shortcuts:
             in_scope = self.grouped or s.app_id in scope
             tab = self.tabs.checkedId() if self.grouped or s.app_id == self.active_app else self.app_tabs.get(s.app_id, 0)
-            if in_scope and not s.reference_only:
-                target = self.checked_ids if s.enabled else self.unchecked_ids
-                target.add(s.id)
+            if in_scope:
+                if s.reference_only:
+                    has_references = True
+                else:
+                    target = self.checked_ids if s.enabled else self.unchecked_ids
+                    target.add(s.id)
             match=(in_scope and s.app_id not in self.folded_apps and (matches is None or s.id in matches)
                    and (tab!=1 or s.enabled)
                    and (tab!=2 or s.favorite))
@@ -1707,13 +1777,21 @@ class MainWindow(finder.SearchWindow):
             name.setText(self.apps[app_id].name)
             counter.setText(f" ({count})")
         total=len(self.checked_ids)
-        self.selection_count.setText(f"{total} shortcut{'s' if total!=1 else ''} selected")
-        self.layout_footer()
-        self.clear_button.setEnabled(bool(total))
-        self.select_all_button.setEnabled(bool(self.unchecked_ids))
+        self.selection_count.setText(f"{total} activated")
+        self.selection_changed()
         scope_name = "selected applications" if self.multi_app else self.app_title.full_text
-        self.clear_button.setToolTip("Disable practice for all checked shortcuts in " + scope_name)
-        self.select_all_button.setToolTip("Enable practice for all shortcuts in " + scope_name)
+        self.clear_hint.set_availability(
+            bool(total), "Disable practice for all checked shortcuts in " + scope_name,
+            "No shortcuts are activated.")
+        if total:
+            select_reason = "All eligible shortcuts are already activated."
+        elif has_references:
+            select_reason = "Only Reference shortcuts are available. They can't be activated."
+        else:
+            select_reason = "There are no shortcuts available to activate."
+        self.select_all_hint.set_availability(
+            bool(self.unchecked_ids), "Enable practice for all shortcuts in " + scope_name,
+            select_reason)
         self.match_count=sum(counts.values())
         self.fit_catalog()
         self.table.viewport().update()
@@ -1833,12 +1911,9 @@ class MainWindow(finder.SearchWindow):
                 row.setData(0,Qt.UserRole,s.id)
                 self.size_row(row)
                 row.setText(2,f"{s.action}  · muted" if s.muted else s.action)
-                row.setToolTip(2,f"{s.action}\n{s.category}")
                 row.setText(4,f"{s.uses:,}")
                 row.setTextAlignment(4,Qt.AlignRight|Qt.AlignVCenter)
                 row.setText(3,s.category)
-                row.setToolTip(3,s.category)
-                row.setToolTip(1,finder.key_text(s.display_keys).replace("<","&lt;"))
                 additions.append(row)
                 self.rows[s.id]=row
             if additions:
@@ -2294,15 +2369,128 @@ class MainWindow(finder.SearchWindow):
                 if item.data(0,Qt.UserRole) and item.parent().isExpanded()}
 
     def selection_changed(self):
-        selected=bool(self.selected_ids())
+        count = len(self.selected_ids())
         for action in self.table.actions():
-            action.setEnabled(selected)
+            action.setEnabled(count > 0)
+        self.bulk_delete.setToolTip(f"Delete {count} selected shortcuts")
+        self.bulk_hint.setVisible(count < 2)
+        self.bulk_actions.setVisible(count > 1)
+        self.layout_footer()
 
     def set_selected_enabled(self,enabled):
         self.update_enabled(self.selected_ids(),enabled)
 
     def delete_selected(self):
         self.remove_shortcuts(self.selected_ids())
+
+    def choose_bulk_value(self, button, field, categories):
+        menu = QMenu(self)
+        new_category = None
+        if field == "category":
+            names = {key: name for app in categories.values() for key, name in app.items()}
+            for name in sorted(names.values(), key=str.casefold):
+                menu.addAction(name.replace("&", "&&")).setData(name)
+            if names:
+                menu.addSeparator()
+            new_category = menu.addAction("New category…")
+        elif field == "favorite":
+            menu.addAction("Add to favorites").setData(True)
+            menu.addAction("Remove from favorites").setData(False)
+        else:
+            for priority in range(1, 11):
+                menu.addAction(str(priority)).setData(priority)
+        choice = menu.exec(button.mapToGlobal(QPoint(0, -menu.sizeHint().height())))
+        menu.deleteLater()
+        if choice is None:
+            return
+        value = choice.data()
+        if choice is new_category:
+            value, accepted = QInputDialog.getText(self, "New category", "Category name")
+            if not accepted:
+                return
+            value = value.strip()
+            if not value or is_reference_category(value):
+                self.show_warning("Enter a nonblank category name other than Reference.")
+                return
+
+        return value
+
+    def confirm_bulk_edit(self, field, value, scope, skipped):
+        if field == "category":
+            message = f"Set the category to “{value}” for {scope}?"
+        elif field == "favorite":
+            message = f"Add {scope} to favorites?" if value else f"Remove {scope} from favorites?"
+        else:
+            message = f"Set priority to {value} for {scope}?"
+        if skipped:
+            message += f"\n\n{skipped} Reference shortcut{'s' if skipped != 1 else ''} will stay unchanged."
+        confirm = QMessageBox(QMessageBox.Question, f"Change {field}", "",
+                              QMessageBox.Yes | QMessageBox.No, self)
+        confirm.setTextFormat(Qt.PlainText)
+        confirm.setText(message)
+        confirm.setDefaultButton(QMessageBox.No)
+        accepted = confirm.exec() == QMessageBox.Yes
+        confirm.deleteLater()
+        return accepted
+
+    def edit_selected(self, button, field):
+        selected = self.selected_ids()
+        if len(selected) < 2:
+            return
+        targets = [s for s in self.shortcuts if s.id in selected and not s.reference_only]
+        if not targets:
+            QMessageBox.information(self, "Bulk actions",
+                "Category, favorite status and priority are locked for Reference shortcuts.")
+            return
+        # Preserve the spelling used by each application in a mixed selection.
+        categories = {}
+        if field == "category":
+            for app_id in sorted({s.app_id for s in targets}):
+                categories[app_id] = {name.casefold(): name for name in self.store.categories(app_id)}
+        value = self.choose_bulk_value(button, field, categories)
+        count = len(targets)
+        scope = f"{count} selected shortcut{'s' if count != 1 else ''}"
+        if value is None or not self.confirm_bulk_edit(field, value, scope, len(selected) - count):
+            return
+        if selected != self.selected_ids():
+            self.show_warning("The selection changed. Select the shortcuts again.")
+            return
+
+        # Read the current rows after the modal dialogs, then save the entire batch together.
+        updated = []
+        for target in targets:
+            current = self.shortcuts[self.shortcut_index[target.id]]
+            setting = categories[current.app_id].get(value.casefold(), value) if field == "category" else value
+            updated.append(replace(current, **{field: setting}))
+        try:
+            self.store.save_many(updated)
+        except (ValueError, sqlite3.Error) as error:
+            self.show_warning(f"Could not save {field}: {error}")
+            return
+        self.refresh_bulk_edits(updated, field)
+        self.status.setText(f"Updated {field} for {scope}")
+
+    def refresh_bulk_edits(self, updated, field):
+        for shortcut in updated:
+            self.shortcuts[self.shortcut_index[shortcut.id]] = shortcut
+            if field == "category":
+                self.rows[shortcut.id].setText(3, shortcut.category)
+        if field == "favorite":
+            self.apply_filter(self.catalog_matches)
+        # Sorting also rebinds visible controls and restores only still-visible selections.
+        self.apply_column_sort()
+        pending = self.trainer.pending
+        if not pending:
+            return
+        current = next((s for s in updated if s.id == pending.shortcut.id), None)
+        if current is None:
+            return
+        favorites_only = self.training_favorites_only if self.training_app else self.trainer.favorites_only
+        if field == "favorite" and favorites_only and not current.favorite:
+            self.cancel_prompt()
+        elif (field == "category" and self.training_app and self.training_category is not None
+              and current.category.casefold() not in self.training_category):
+            self.cancel_prompt()
 
     def add_category(self):
         if not self.category.isEnabled():
@@ -2831,7 +3019,6 @@ class MainWindow(finder.SearchWindow):
             QMessageBox.warning(self,"Import failed",f"No shortcuts imported. {error}")
             return
         if added:
-            self.undo_button.setVisible(True)
             self.apps={a.id:a for a in self.store.applications()}
             self.refresh_apps()
             self.collapsed.difference_update(selected)
@@ -2926,8 +3113,6 @@ class MainWindow(finder.SearchWindow):
         if created:
             self.apps={a.id:a for a in self.store.applications()}
             self.refresh_apps()
-        if batch is not None:
-            self.undo_button.setVisible(True)
         self.collapsed.difference_update(s.app_id for s in ready if s.id in imported)
         self.reload()
         saved=[s for s in ready if s.id in imported]
@@ -2957,116 +3142,72 @@ class MainWindow(finder.SearchWindow):
         except (sqlite3.Error, ValueError) as error:
             QMessageBox.warning(self,"Could not undo import",str(error))
             return
-        self.undo_button.setVisible(bool(self.store.import_history()))
         self.after_removal()
         noun="shortcut" if count==1 else "shortcuts"
         self.status.setText(f"Import reverted · {count} {noun} removed")
 
     def show_help(self):
-        dialog=QDialog(self); dialog.setWindowTitle("Click Less Help"); dialog.resize(720,760)
-        layout=QVBoxLayout(dialog)
-        content=QTextBrowser(); content.setOpenExternalLinks(False)
-        content.setMarkdown("""# Click Less
+        assets = Path(__file__).with_name("assets")
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Click Less Help")
+        dialog.resize(720, 760)
+        layout = QVBoxLayout(dialog)
+        content = QTextBrowser()
+        content.setOpenLinks(False)
+        content.setOpenExternalLinks(False)
+        content.document().setDefaultStyleSheet(f"""
+            h1 {{ color: {color("help_title").name()}; }}
+            h2 {{ color: {color("help_heading").name()}; margin-top: 20px; }}
+            a {{ color: {color("text").name()}; text-decoration: underline; }}
+            td.tip {{ background-color: {color("help_tip").name()}; }}
+        """)
+        content.setHtml((assets / "help.html").read_text(encoding="utf-8"))
 
-Practice shortcuts for the applications you use.
+        def open_help_link(url):
+            if url.hasFragment():
+                content.scrollToAnchor(url.fragment())
+                return
+            name = url.toString()
+            if name not in ("example-1.md", "example-2.md", "example-3.md"):
+                return
+            self.show_import_example(dialog, assets / name)
 
-## Add and edit shortcuts
-
-Choose **Add Shortcut**, then select an **Application** or use **Browse** for an unlisted program. Choose **System Wide** for a shortcut that works everywhere. Select **Key combination** to record keys pressed together, or **Typed sequence** for characters entered one after another. Enter an action, choose a category, and save. Categories belong to the selected application. A new application starts with none; saving shortcuts adds only the categories those shortcuts use, and **+** adds a category for that application only. The same name in another application is a separate category. Use the pencil to edit a shortcut. Choose **Save** to keep changes or **Cancel** to discard them. The row checkbox enables practice; the trash icon deletes the shortcut.
-
-Choose **Individual key** for a single character or named key. Case matters. Tap and release a modifier by itself to record it.
-
-## Reference shortcuts
-
-Typed sequences of four or more characters default to **Reference**. Expressions like `f{char}` appear in one keycap in the table and Shortcut Finder. Search by action, expression or **Reference**. These shortcuts are excluded from training and automatic practice.
-
-To practice a literal sequence, click the pencil, check **Practice as typed sequence**, choose a category and save. Uncheck it to return to **Reference**.
-
-## Back up and restore shortcuts
-
-Choose **Export** or press **Ctrl+E**. Check the applications to include and save one Markdown file. All shortcuts for those apps are included, even disabled and reference entries. The file contains application paths and usage counts.
-
-Choose **Import** and open the unedited backup. Select the apps to restore. Existing keys and actions are skipped. Use **Undo import** to reverse the additions for each app separately.
-
-## Import Markdown
-
-Unsupported imports and existing **Improper format** shortcuts appear under **Reference**.
-
-Use **Undo import** to choose a recorded import and remove its shortcuts and unused new categories, even after restarting. This includes edits and usage counts on those imported rows.
-
-For bulk changes, **Ctrl+click** individual rows or **Shift+click** a range. Choose **Check**, **Uncheck** or **Delete** below the table.
-
-Choose **Import**, open a UTF-8 Markdown file, and review the preview. Name the application with a `## ApplicationName` heading and a blank line above each table. Tables without that heading import into **System Wide**. Only ready rows are added. Existing entries are preserved.
-
-| Shortcut | Action | Category |
-| --- | --- | --- |
-| Ctrl+C | Copy | Editing |
-| x | Close tab | Navigation |
-| g$ | Last tab | Navigation |
-
-All tables with these headers are included. Use + between combination keys. Named keys like F5 and single characters are individual keys. Adjacent characters like tY are typed sequences.
-
-## Favorites
-
-Check **Favorite** in the table to save a shortcut as a favorite. The leftmost checkbox still controls whether you practice it. Choose **Favorites only** after pressing **Begin**, or check **Favorites only** in **Train**. Each choice applies to that session.
-
-## Priority
-
-Choose a **Priority** from 1 to 10 in the table. Changes save immediately. Shortcuts start at 5. Priority 10 carries 3.25 times the weight of priority 5. Automatic practice and Train both use Priority.
-
-## Times Used
-
-Each matching shortcut counts once while you work in its application, even if practice is off or the row is unchecked. System Wide shortcuts count across applications. Training and responses to automatic prompts never count.
-
-Select the chart icon next to the pencil to see daily uses. Choose **7 days**, **30 days**, or **All time** (from the first recorded use). Each range includes today. Hover over the line to see the exact date and count.
-
-## Automatic practice
-
-Press **Begin**, choose **All eligible shortcuts** or **Favorites only**, then select your applications. Press **Start** to begin automatic practice and **End** to stop it. Practice starts stopped each time you open the app. Training and Shortcut Finder remain available. Use **Settings** to configure prompts.
-
-## Appearance
-
-Choose a **Color scheme** in **Settings** to preview it immediately. **Save** keeps it and **Cancel** restores the previous scheme. Press **Ctrl+Shift+C** to edit custom colors. Saved colors remain available as **Custom** when you switch schemes.
-
-## Installed applications
-
-Open **Settings** and choose **Reload installed applications** to scan this computer again. If Click Less is not running as administrator, some applications may not be visible.
-
-## Training
-
-Choose **Train**, select a random application or choose one, and check the categories you want. Optionally enable **Hard mode** and set the time per shortcut. Switch to the chosen application to begin. **Training performs real actions in the active app**, including closing tabs or files. Automatic practice blocks the prompted shortcut. Each correct training response advances the session without changing **Times Used**. The final score appears when time runs out.
-
-## Keyboard shortcuts
-
-**Ctrl+Alt+Shift+S** opens the shortcut finder from any app while Click Less is running. Type part of the action or describe what you want to do, use the arrow keys to browse, and press **Esc** to return. Results include the active app and System Wide shortcuts, even if muted or disabled for practice.
-
-These apply while the main Click Less window is active:
-
-- **Ctrl+A** — Add Shortcut
-- **Ctrl+T** — Train
-- **Ctrl+S** — Settings
-- **Ctrl+F** — Focus the editor’s application picker
-- **Ctrl+B** — Begin or End automatic practice
-- **Ctrl+I** — Import
-- **Ctrl+E** — Export backup
-- **Ctrl+Shift+I** — Undo import
-- **Ctrl+Shift+C** — Customize colors
-- **F1** — Help
-- **Ctrl+O** — Browse for application
-- **Ctrl+Shift+N** — Add category
-- **Ctrl+Shift+E** — Check selected shortcuts
-- **Ctrl+Shift+D** — Uncheck selected shortcuts
-- **Ctrl+Shift+Delete** — Delete selected shortcuts
-- **Alt+S / Alt+C** — Save / Cancel shortcut changes
-- **Enter** on the focused Save button — save shortcut changes
-
-## Keep practicing
-
-After pressing Begin, minimize Click Less to keep automatic practice running. Use the system tray menu to begin or end reminders or quit. Closing the window exits the application.
-""")
+        content.anchorClicked.connect(open_help_link)
         layout.addWidget(content)
-        buttons=QDialogButtonBox(QDialogButtonBox.Close); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
         dialog.exec()
+        dialog.deleteLater()
+
+    def show_import_example(self, parent, example):
+        dialog = QDialog(parent)
+        dialog.setWindowTitle(f"Import example — {example.name}")
+        dialog.resize(640, 520)
+        layout = QVBoxLayout(dialog)
+        preview = QTextBrowser()
+        preview.setLineWrapMode(QTextBrowser.LineWrapMode.NoWrap)
+        preview.setStyleSheet("font-family: Consolas, monospace;")
+        data = example.read_bytes()
+        preview.setPlainText(data.decode("utf-8"))
+        layout.addWidget(preview)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        save = buttons.addButton("Save as…", QDialogButtonBox.ActionRole)
+        buttons.rejected.connect(dialog.reject)
+
+        def save_copy():
+            path, _ = QFileDialog.getSaveFileName(dialog, "Save import example", example.name, "Markdown (*.md)")
+            if not path:
+                return
+            output = QSaveFile(path)
+            if (not output.open(QIODevice.WriteOnly) or output.write(data) != len(data)
+                    or not output.commit()):
+                QMessageBox.warning(dialog, "Could not save example", output.errorString())
+
+        save.clicked.connect(save_copy)
+        layout.addWidget(buttons)
+        dialog.exec()
+        dialog.deleteLater()
 
     def choose_practice_apps(self):
         dialog=QDialog(self)
@@ -3327,7 +3468,8 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             button.setCheckable(True)
             mode_group.addButton(button); mode_buttons.addWidget(button)
         random_button.setChecked(True); layout.addLayout(mode_buttons)
-        applications=QComboBox()
+        applications=DropdownComboBox()
+        applications.view().setUniformItemSizes(True)
         applications.hide(); layout.addWidget(applications)
         layout.addWidget(QLabel("Shortcut categories"))
         categories=TrainingCategoryList(); categories.setAccessibleName("Training categories")
@@ -3577,7 +3719,6 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         self.practice_running=running
         self.begin_button.setText("Stop passive" if running else "Passive training")
         self.layout_footer()
-        self.begin_button.setToolTip(("End" if running else "Begin")+" automatic practice (Ctrl+B)")
         self.pause_action.setText(("End" if running else "Begin")+" automatic practice")
         if not self.training_app:
             self.dismiss_reminder()

@@ -4,12 +4,14 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QLockFile, QTimer, Qt, QRectF
+from PySide6.QtCore import QEvent, QLockFile, QTimer, Qt, QRectF
 from PySide6.QtGui import QPainter, QPen
-from PySide6.QtWidgets import QApplication, QMessageBox, QProxyStyle, QStyle, QPushButton
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSlider,
+                               QApplication, QComboBox, QHeaderView, QMenu, QMessageBox,
+                               QProxyStyle, QPushButton, QStyle, QTabBar, QWidget)
 from .storage import Store, data_directory
 from .search import worker, load_model
-from .ui import MainWindow
+from .ui import MainWindow, ShortcutTable
 from .theme import color
 
 
@@ -25,6 +27,59 @@ def square_window_frame(window):
 
 
 class ButtonFocusStyle(QProxyStyle):
+    """Shared cursor and focus feedback, including dynamically created controls."""
+
+    controls = (QAbstractButton, QComboBox, QAbstractSlider)
+
+    def polish(self, target):
+        super().polish(target)
+        # Qt checks the containing window when deciding whether to show a tooltip.
+        if isinstance(target, QWidget) and target.isWindow():
+            target.setAttribute(Qt.WA_AlwaysShowToolTips)
+        if isinstance(target, self.controls):
+            self.set_click_cursor(target, target.isEnabled())
+            target.installEventFilter(self)
+        elif isinstance(target, (QMenu, QTabBar)):
+            target.setMouseTracking(True)
+            target.installEventFilter(self)
+        elif isinstance(target, QAbstractItemView) and not isinstance(target, (QHeaderView, ShortcutTable)):
+            # Item views receive pointer events on the viewport, not the outer frame.
+            viewport = target.viewport()
+            viewport.setMouseTracking(True)
+            viewport.installEventFilter(self)
+
+    @staticmethod
+    def set_click_cursor(widget, clickable):
+        shape = Qt.PointingHandCursor if clickable else Qt.ArrowCursor
+        if not widget.testAttribute(Qt.WA_SetCursor) or widget.cursor().shape() != shape:
+            widget.setCursor(shape)
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if isinstance(watched, self.controls):
+            if kind in (QEvent.EnabledChange, QEvent.Enter):
+                self.set_click_cursor(watched, watched.isEnabled())
+        elif kind in (QEvent.Enter, QEvent.MouseMove):
+            pos = event.position().toPoint()
+            if isinstance(watched, QMenu):
+                action = watched.actionAt(pos)
+                clickable = action is not None and action.isEnabled() and not action.isSeparator()
+            elif isinstance(watched, QTabBar):
+                tab = watched.tabAt(pos)
+                clickable = tab >= 0 and watched.isTabEnabled(tab)
+            else:
+                view = watched.parentWidget()
+                if not isinstance(view, QAbstractItemView):
+                    return super().eventFilter(watched, event)
+                index = view.indexAt(pos)
+                flags = index.flags()
+                clickable = (index.isValid() and bool(flags & Qt.ItemIsEnabled)
+                             and bool(flags & (Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)))
+            self.set_click_cursor(watched, watched.isEnabled() and clickable)
+        elif kind == QEvent.Leave:
+            watched.unsetCursor()
+        return super().eventFilter(watched, event)
+
     def drawPrimitive(self, element, option, painter, widget=None):
         if element == QStyle.PE_FrameFocusRect and isinstance(widget, QPushButton):
             return

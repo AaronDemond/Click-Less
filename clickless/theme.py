@@ -47,6 +47,9 @@ _ROLES = {
     "pressed":          ("#472a0a", "#cbdfff", "#383f49"),
     "selection":        ("#293946", "#cfe2ff", "#193961"),
     "menu_selection":   ("#70400f", "#d2e4ff", "#1f4070"),
+    "help_title":       ("#5eead4", "#00746c", "#5eead4"),
+    "help_heading":     ("#90c5ff", "#1957a8", "#90c5ff"),
+    "help_tip":         ("#163929", "#dcfce7", "#163929"),
     "row_hover":        ("#1b252d", "#edf4ff", "#1c2128"),
     "add_edge":         ("#984400", "#e7f1ff", "#172d49"),
     "add_mid":          ("#6d2b00", "#d8e8ff", "#13233a"),
@@ -60,6 +63,8 @@ _ROLES = {
     "favorite": ("#ffbf33","#e9a200","#ffbf33"),
     "passive": ("#00863d",)*len(SCHEMES),
     "passive_hover": ("#006d35",)*len(SCHEMES),
+    "danger": ("#991b21",)*len(SCHEMES),
+    "danger_hover": ("#bb2329",)*len(SCHEMES),
     "focus":            ("#006bff", "#093b8e", "#58a6ff"),
     "dialog_focus":     ("#3fb950", "#000000", "#58a6ff"),
     "icon_highlight":   ("#3fb950", "#1555bb", "#3fb950"),
@@ -126,6 +131,10 @@ def _custom_palette(values):
         if label in groups and value != defaults[label]:
             for role in groups[label]:
                 palette[role] = value
+    if _ink(palette["surface"]) != _ink(PALETTES[base]["surface"]):
+        contrast = PALETTES["light" if _ink(palette["surface"]) != "#ffffff" else "github"]
+        for role in ("help_title", "help_heading", "help_tip"):
+            palette[role] = contrast[role]
     if palette["primary"] != PALETTES[base]["primary"]:
         palette["on_primary"] = _ink(palette["primary"])
     palette["dialog_checked_border"] = palette["primary_border"]
