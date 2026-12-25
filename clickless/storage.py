@@ -408,6 +408,52 @@ class Store:
         rows=self.db.execute("SELECT * FROM applications ORDER BY CASE WHEN id='system' THEN 0 ELSE 1 END, name COLLATE NOCASE").fetchall()
         return [Application(**dict(r), aliases=tuple(x[0] for x in self.db.execute("SELECT executable FROM app_aliases WHERE app_id=?",(r['id'],)))) for r in rows]
 
+    def remove_uninstalled_apps(self):
+        """Delete applications whose executable file is no longer on disk.
+
+        System Wide and other records with no executable stay. Callers that
+        recognized a newer path for the same product must merge first, so
+        those shortcuts are already on the version that still exists.
+        """
+        removed=[app.id for app in self.applications()
+                 if app.id!=SYSTEM and app.executable.strip() and not Path(app.executable).is_file()]
+        if not removed:
+            return []
+        with self.db:
+            for app_id in removed:
+                self.db.execute("DELETE FROM shortcuts WHERE app_id=?",(app_id,))
+                self.db.execute("DELETE FROM categories WHERE app_id=?",(app_id,))
+                self.db.execute("DELETE FROM app_aliases WHERE app_id=?",(app_id,))
+                self.db.execute("DELETE FROM imports WHERE app_id=?",(app_id,))
+                self.db.execute("DELETE FROM applications WHERE id=?",(app_id,))
+            self._forget_app_ids(removed)
+        return removed
+
+    def _forget_app_ids(self, removed):
+        removed=set(removed)
+        row=self.db.execute("SELECT value FROM metadata WHERE key='practice_settings'").fetchone()
+        if row:
+            try:
+                settings=json.loads(row[0])
+            except (ValueError, TypeError):
+                settings=None
+            if isinstance(settings, dict):
+                for key in ("apps","last_apps"):
+                    selected=settings.get(key)
+                    if isinstance(selected, list):
+                        settings[key]=[app_id for app_id in selected if app_id not in removed]
+                self.db.execute("UPDATE metadata SET value=? WHERE key='practice_settings'",(json.dumps(settings),))
+        row=self.db.execute("SELECT value FROM metadata WHERE key='app_order'").fetchone()
+        if not row:
+            return
+        try:
+            saved=json.loads(row[0])
+        except (ValueError, TypeError):
+            return
+        if isinstance(saved, list):
+            saved=[app_id for app_id in saved if app_id not in removed]
+            self.db.execute("UPDATE metadata SET value=? WHERE key='app_order'",(json.dumps(saved),))
+
     def shortcuts(self, include_references=False):
         rows = (Shortcut(r['id'],r['app_id'],tuple(json.loads(r['keys'])),r['action'],r['category'],
                          bool(r['muted']),bool(r['enabled']),r['uses'],r['priority'],bool(r['favorite']),
