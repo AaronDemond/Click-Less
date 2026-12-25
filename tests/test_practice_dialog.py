@@ -352,7 +352,7 @@ class PracticeDialogTests(unittest.TestCase):
             save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save)
             combo = dialog.findChild(QComboBox, "colorScheme")
             for name, expected in (("GitHub Dark", "#ffffff"), ("Light", "#000000"),
-                                   ("Classic", "#3fb950")):
+                                   ("Classic", "#000000")):
                 combo.setFocus()
                 combo.setCurrentText(name)
                 self.app.processEvents()
@@ -369,7 +369,8 @@ class PracticeDialogTests(unittest.TestCase):
 
     def test_focus_theme_borders(self):
         """Inspect rendered buttons, checkboxes, list rows and the Train picker.
-        Each must paint the active preset's focus color at its left edge.
+        Blue Settings Save takes the preset's blue-button edge, including
+        during hover. Other controls keep the normal dialog focus color.
         """
         def inspect(dialog):
             dialog.show()
@@ -391,10 +392,13 @@ class PracticeDialogTests(unittest.TestCase):
                 control.setFocus(Qt.TabFocusReason)
                 self.app.processEvents()
                 image = control.grab().toImage()
-                border = ("#ffffff" if scheme == "github" and control.objectName() == "settingsSave"
-                          else expected)
-                if scheme == "classic" and isinstance(control, QPushButton) and control.isChecked():
-                    border = "#000000"
+                border = expected
+                if control.objectName() == "settingsSave":
+                    border = "#ffffff" if scheme == "github" else "#000000"
+                    hovered = self.button_image(control, hover=True, focus=True)
+                    y = hovered.height() // 2
+                    self.assertEqual(hovered.pixelColor(0, y).name(), border)
+                    self.assertEqual(hovered.pixelColor(5, y).name(), "#12489f")
                 edge = max(sum(image.pixelColor(x, y).name() == border
                                for y in range(image.height()))
                            for x in range(min(image.width(), int(10 * image.devicePixelRatio()))))
@@ -416,17 +420,20 @@ class PracticeDialogTests(unittest.TestCase):
         self.app.processEvents()
         return self.window
 
-    def button_image(self, button, hover=False):
+    def button_image(self, button, hover=False, focus=False, surface=None):
         """Render with an explicit hover state independent of the system pointer."""
         option = QStyleOptionButton()
         button.initStyleOption(option)
-        option.state &= ~QStyle.State_HasFocus
+        if focus:
+            option.state |= QStyle.State_HasFocus
+        else:
+            option.state &= ~QStyle.State_HasFocus
         if hover:
             option.state |= QStyle.State_MouseOver
         else:
             option.state &= ~QStyle.State_MouseOver
         image = QImage(button.size(), QImage.Format_ARGB32)
-        image.fill(Qt.transparent)
+        image.fill(color(surface) if surface else Qt.transparent)
         with QPainter(image) as painter:
             button.style().drawControl(QStyle.CE_PushButton, option, painter, button)
         return image
@@ -471,20 +478,25 @@ class PracticeDialogTests(unittest.TestCase):
         self.open_dialog(inspect)
 
     def test_classic_orange_focus(self):
-        """Orange actions need black edges both on the main window and in
-        dialogs. Changing the selected mode must move the black exception."""
+        """Orange actions keep green focus. Switch the checked mode and
+        verify that hovering darkens its fill without covering the focus edge."""
         w = self.show_classic()
         self.assertEqual(self.button_fill(w.train_button), "#ff9100")
-        self.assert_focus_edge(w.train_button, "#000000")
+        self.assert_focus_edge(w.train_button, "#3fb950")
         w.add_shortcut()
         self.app.processEvents()
-        self.assert_focus_edge(w.save_button, "#000000")
+        self.assert_focus_edge(w.save_button, "#3fb950")
         w.editor.reject()
 
         def inspect(buttons, apps):
             for name in ("All apps", "Choose apps"):
                 buttons[name].click()
-                self.assert_focus_edge(buttons[name], "#000000")
+                self.assert_focus_edge(buttons[name], "#3fb950")
+                image = self.button_image(buttons[name], hover=True, focus=True)
+                y = image.height() // 2
+                self.assertEqual(image.pixelColor(1, y).name(), "#3fb950")
+                self.assertEqual(image.pixelColor(5, y), color("primary_hover"))
+                self.assertLess(color("primary_hover").lightness(), color("primary").lightness())
             buttons["Cancel"].click()
         self.open_dialog(inspect)
 
@@ -503,21 +515,32 @@ class PracticeDialogTests(unittest.TestCase):
         self.open_dialog(inspect)
 
     def test_classic_hover_running(self):
-        """Stop passive retains the thin outline. Both the launcher and
-        Begin should use the same hover color as Add shortcut."""
+        """Compare fills over the actual surface colors, including transparent
+        actions. Hover must leave both the edge and its thickness unchanged."""
         w = self.show_classic()
 
+        def check(button, surface):
+            rest = self.button_image(button, surface=surface)
+            hover = self.button_image(button, hover=True, surface=surface)
+            y = rest.height() // 2
+            self.assertEqual(hover.pixelColor(0, y), rest.pixelColor(0, y), button.text())
+            self.assertEqual(hover.pixelColor(1, y), hover.pixelColor(5, y), button.text())
+            self.assertLess(hover.pixelColor(5, y).lightness(),
+                            rest.pixelColor(5, y).lightness(), button.text())
+
         def start(buttons, apps):
-            self.assertEqual(self.button_fill(buttons["Begin"], hover=True), color("hover").name())
+            check(buttons["Cancel"], "panel")
+            check(buttons["Begin"], "panel")
             buttons["Begin"].click()
         self.open_dialog(start)
         self.assertEqual(w.begin_button.text(), "Stop passive")
         self.assert_outlined_button(w.begin_button)
         for button in (w.begin_button, w.add_button):
-            self.assertEqual(self.button_fill(button, hover=True), color("hover").name())
+            check(button, "surface")
+        self.assertEqual(self.button_fill(w.train_button, hover=True), color("primary_hover").name())
 
     def test_classic_switch(self):
-        """Live previews must undo Classic styling, including cached artwork.
+        """Live previews must restore passive hover and cached artwork.
         Custom based on Classic still uses its own text color for the plus."""
         w = self.show_classic()
         for scheme in ("light", "github", "custom"):
@@ -525,6 +548,7 @@ class PracticeDialogTests(unittest.TestCase):
                 w.theme.apply(scheme, {"base": "classic", "Text": "#abcdef"})
                 self.app.processEvents()
                 self.assertEqual(self.button_fill(w.begin_button), "#00863d")
+                self.assertEqual(self.button_fill(w.begin_button, hover=True), "#006d35")
                 icon = w.add_button.icon().pixmap(28).toImage()
                 ink = w.add_button.palette().color(QPalette.ButtonText).name()
                 self.assertNotEqual(ink, "#000000")

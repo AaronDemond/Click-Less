@@ -891,7 +891,6 @@ class MainWindow(finder.SearchWindow):
         self.train_button.clicked.connect(self.choose_training)
         self.begin_button.clicked.connect(lambda:self.set_practice_running(not self.practice_running))
         set_icon(self.train_button,"play","on_primary")
-        set_icon(self.begin_button,"monitor","white")
         for button,keys in ((self.add_button,"Ctrl+A"),(self.import_button,"Ctrl+I"),
                             (self.export_button,"Ctrl+E"),(self.train_button,"Ctrl+T")):
             button.setToolTip(f"{button.text()} ({keys})")
@@ -1040,8 +1039,8 @@ class MainWindow(finder.SearchWindow):
         self.search_inset.invalidate()
         for button in (self.import_button, self.export_button, self.add_button, self.app_combo):
             button.setIconSize(QSize(24, 24) if large else QSize(18, 18))
-        for button in (self.train_button, self.begin_button):
-            button.setIconSize(QSize(25, 25) if large else QSize(19, 19))
+        self.train_button.setIconSize(QSize(25, 25) if large else QSize(19, 19))
+        self.refresh_passive_style()
         self.editor.resize(440 if large else 410,
                            min(680 if large else 560, self.screen().availableGeometry().height()-80))
         self.editor_layout.setContentsMargins(*((24, 24, 18, 20) if large else (16, 16, 14, 14)))
@@ -1563,7 +1562,19 @@ class MainWindow(finder.SearchWindow):
         self._sort_pending=False
         self.apply_column_sort()
 
+    def refresh_passive_style(self):
+        use_add_style = self.theme.scheme == "github"
+        if self.begin_button.property("useAddStyle") != use_add_style:
+            self.begin_button.setProperty("useAddStyle", use_add_style)
+            self.begin_button.style().unpolish(self.begin_button)
+            self.begin_button.style().polish(self.begin_button)
+            self.begin_button.updateGeometry()
+        outlined = use_add_style or self.theme.scheme == "classic"
+        self.begin_button.setIcon(icon("monitor", "text" if outlined else "white"))
+        self.begin_button.setIconSize(self.add_button.iconSize() if outlined else self.train_button.iconSize())
+
     def refresh_theme_icons(self):
+        self.refresh_passive_style()
         self.setWindowIcon(icon("bolt", "accent", 64))
         self.tray.setIcon(self.windowIcon())
         if hasattr(self,"table"):

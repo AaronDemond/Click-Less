@@ -41,7 +41,10 @@ def icon(name, role="text", size=28):
     QSvgRenderer(svg.encode()).render(painter)
     painter.end()
     pix.setDevicePixelRatio(2)
-    return QIcon(pix)
+    artwork = QIcon(pix)
+    if name == "search" and classic_theme():
+        artwork.addPixmap(pix, QIcon.Active)
+    return artwork
 
 
 class ThemedIcon(QObject):
@@ -77,9 +80,19 @@ def set_icon(widget, name, role="text", size=28):
 ICON_HIGHLIGHT_SCALE = 1.10
 
 
+def classic_theme():
+    theme = getattr(QApplication.instance(), "shortcut_theme", None)
+    return theme is not None and theme.scheme == "classic"
+
+
 def uses_icon_highlight(widget):
     theme = getattr(QApplication.instance(), "shortcut_theme", None)
     return widget.isEnabled() and theme is not None and theme.scheme in PALETTES
+
+
+def icon_highlighted(widget):
+    # Qt can focus a row editor under the pointer only in an active window.
+    return widget.underMouse() or (widget.hasFocus() and not classic_theme())
 
 
 class PriorityPicker(QComboBox):
@@ -99,7 +112,9 @@ class PriorityPicker(QComboBox):
         self.initStyleOption(option)
         arrow = self.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxArrow, self)
         draw_arrow = uses_icon_highlight(self)
-        highlighted = draw_arrow and (self.underMouse() or self.hasFocus())
+        highlighted = draw_arrow and icon_highlighted(self)
+        if classic_theme():
+            option.state &= ~QStyle.State_HasFocus
         ink = color("icon_highlight") if highlighted else option.palette.buttonText().color()
         with QPainter(self) as painter:
             # Keep the native frame and popup, but position the value beside the arrow.
@@ -165,7 +180,7 @@ class CatalogIconButton(CatalogButton):
     def paintEvent(self, event):
         if not uses_icon_highlight(self):
             return super().paintEvent(event)
-        highlighted = self.underMouse() or self.hasFocus()
+        highlighted = icon_highlighted(self)
         size = self.iconSize().width()
         artwork = self.icon()
         side = size
@@ -285,11 +300,6 @@ class KeycapLayout:
                 painter.drawText(rect, Qt.AlignCenter, label)
 
 
-def classic_theme():
-    theme = getattr(QApplication.instance(), "shortcut_theme", None)
-    return theme is not None and theme.scheme == "classic"
-
-
 class KeyCaps(QWidget):
     clicked = Signal()
     def __init__(self, keys=(), parent=None, capture=False):
@@ -362,7 +372,7 @@ class FavoriteBox(QCheckBox):
         painter.setFont(font)
         if uses_icon_highlight(self):
             # Keep the star's center and silhouette fixed across both states.
-            highlighted = self.hasFocus() or self.underMouse()
+            highlighted = icon_highlighted(self)
             star = QPainterPath()
             star.moveTo(0, -10)
             for x, y in ((2.4, -3.1), (10, -3.1), (3.9, 1.5), (6.2, 9),
@@ -727,7 +737,9 @@ QFrame#catalog QLineEdit#catalogSearch {border-radius:17px; min-height:24px; pad
 QFrame#sidebar QPushButton#applications {text-align:left; padding-left:14px; font-weight:bold;}
 QListWidget#appList {background:transparent; border:none; font-size:14px; font-weight:500;}
 QLabel#appTitle {font-size:26px; font-weight:bold;}
-QFrame#catalog QPushButton#addShortcut {border:1px solid $border; padding:6px 14px;}
+QFrame#catalog QPushButton#addShortcut, QFrame#catalog QPushButton[useAddStyle="true"] {
+    border:1px solid $border; padding:6px 14px;
+}
 QFrame#catalog QPushButton#catalogTab {border:none; border-bottom:3px solid transparent; padding:6px 12px;}
 QFrame#catalog QPushButton#catalogTab:checked {color:$primary; border-bottom-color:$primary; font-weight:bold;}
 QTreeWidget#catalogTable {border-radius:0; font-size:14px;}
@@ -743,9 +755,9 @@ QLabel#selectionCount {font-weight:bold; font-size:14px;}
 QFrame#catalog QPushButton#clearSelection {color:$primary; text-decoration:underline; padding:2px 10px; border-left:1px solid $divider;}
 QFrame#catalog QPushButton#trainNow {background:$primary; color:$on_primary; padding:7px 20px;}
 QFrame#catalog QPushButton#trainNow:hover {background:$primary_hover;}
-QFrame#catalog QPushButton#passive {background:$passive; color:$white; padding:7px 18px;}
+QFrame#catalog QPushButton[useAddStyle="false"] {background:$passive; color:$white; padding:7px 18px;}
 QPushButton#practiceBegin:enabled {background:$passive; color:$white;}
-QPushButton#practiceBegin:enabled:hover, QFrame#catalog QPushButton#passive:hover {background:$passive_hover;}
+QPushButton#practiceBegin:enabled:hover, QFrame#catalog QPushButton[useAddStyle="false"]:hover {background:$passive_hover;}
 QTreeWidget#catalogTable QCheckBox {spacing:0;}
 QFrame#catalog[compact="true"] QPushButton, QFrame#sidebar[compact="true"] QPushButton,
 QFrame#catalog[compact="true"] QPushButton#catalogTab, QFrame#catalog[compact="true"] QPushButton#addShortcut,
@@ -756,38 +768,42 @@ QFrame#catalog[compact="true"] QLabel#selectionCount {font-size:13px;}
 QFrame#catalog[compact="true"] QLabel#appTitle {font-size:21px;}
 '''
 CLASSIC_CONTROLS = '''
-QFrame#catalog QPushButton#passive, QPushButton#practiceBegin:enabled {
+QTreeWidget#catalogTable QCheckBox {outline:none;}
+QTreeWidget#catalogTable QCheckBox::indicator:enabled:unchecked {
+    border:1px solid $border;
+}
+QTreeWidget#catalogTable QCheckBox::indicator:enabled:checked {
+    border:none; padding:1px; background:$primary;
+}
+QFrame#catalog QPushButton#addShortcut, QFrame#catalog QPushButton#passive,
+QPushButton#practiceBegin:enabled {
     background:transparent; color:$text; border:1px solid $border;
 }
-QPushButton:enabled:!checked:hover {
-    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $button_top,stop:1 $button);
+QPushButton:enabled:!checked:hover:!pressed {background:$field;}
+QPushButton:enabled:!checked:hover:!focus {border-color:$border;}
+QPushButton:enabled:checked:hover {background:$primary_hover;}
+QFrame#catalog QPushButton:enabled:hover, QFrame#sidebar QPushButton:enabled:hover,
+QFrame#catalog QPushButton#addShortcut:enabled:hover, QFrame#catalog QPushButton#passive:enabled:hover,
+QPushButton#practiceBegin:enabled:hover {
+    background:rgba(0,0,0,90);
 }
-QPushButton:enabled:!checked:hover, QPushButton:enabled:!checked:focus,
-QPushButton#settingsSave:hover,
-QLineEdit:enabled:hover, QLineEdit:enabled:focus, QComboBox:enabled:hover, QComboBox:enabled:focus,
+QFrame#catalog QPushButton#appDisclosure:enabled:hover,
+QFrame#catalog QPushButton#iconButton:enabled:hover,
+QPushButton#iconButton:enabled:hover {background:transparent;}
+QPushButton:enabled:focus, QPushButton#primary:focus,
+QFrame#catalog QPushButton:enabled:focus, QFrame#sidebar QPushButton:enabled:focus,
+QFrame#catalog QPushButton#catalogTab:focus, QFrame#catalog QPushButton#clearSelection:focus,
+QFrame#catalog QPushButton#addShortcut:focus, QFrame#catalog QPushButton#passive:focus,
+QPushButton#practiceBegin:enabled:focus, QPushButton#iconButton:focus,
+QListWidget:focus, QTreeWidget:focus,
+QDialog QLineEdit:enabled:hover, QLineEdit:enabled:focus, QComboBox:enabled:hover, QComboBox:enabled:focus,
 QDoubleSpinBox:enabled:hover, QDoubleSpinBox:enabled:focus,
-QFrame#catalog QLineEdit:hover, QFrame#catalog QLineEdit:focus,
-QFrame#sidebar QLineEdit:hover, QFrame#sidebar QLineEdit:focus,
-QCheckBox::indicator:enabled:!checked:hover, QCheckBox::indicator:enabled:!checked:focus {
+QFrame#catalog QLineEdit:focus, QFrame#sidebar QLineEdit:focus,
+QCheckBox::indicator:enabled:!checked:hover, QCheckBox::indicator:enabled:focus {
     border:2px solid $dialog_focus;
-}
-QFrame#catalog QPushButton:enabled:hover, QFrame#catalog QPushButton:enabled:focus,
-QFrame#sidebar QPushButton:enabled:hover, QFrame#sidebar QPushButton:enabled:focus,
-QFrame#catalog QPushButton#addShortcut:hover, QFrame#catalog QPushButton#addShortcut:focus,
-QFrame#catalog QPushButton#passive:hover, QFrame#catalog QPushButton#passive:focus,
-QFrame#catalog QPushButton#appDisclosure:hover, QFrame#catalog QPushButton#appDisclosure:focus,
-QFrame#catalog QPushButton#catalogTab:hover, QFrame#catalog QPushButton#catalogTab:focus,
-QFrame#catalog QPushButton#clearSelection:hover, QFrame#catalog QPushButton#clearSelection:focus,
-QPushButton#practiceBegin:enabled:hover, QPushButton#practiceBegin:enabled:focus,
-QPushButton#iconButton:hover, QPushButton#iconButton:focus {
-    background:transparent; border:2px solid $dialog_focus;
 }
 QComboBox QLineEdit:enabled:hover, QComboBox QLineEdit:enabled:focus,
 QDoubleSpinBox QLineEdit:enabled:hover, QDoubleSpinBox QLineEdit:enabled:focus {border:none;}
-QFrame#catalog QPushButton#trainNow:focus {border:2px solid $black;}
-QPushButton#primary:focus, QDialog#shortcutDialog QPushButton#editorSave:focus,
-QDialog#practiceDialog QPushButton:checked:focus, QDialog#trainingDialog QPushButton:checked:focus,
-QDialog QPushButton:checked:focus {border-color:$black;}
 '''
 ICON_CONTROLS = '''
 QFrame#catalog CatalogIconButton#iconButton:hover, QFrame#catalog CatalogIconButton#iconButton:focus {
@@ -798,6 +814,9 @@ QTreeWidget#catalogTable PriorityPicker::down-arrow:enabled {image:none; width:0
 '''
 SCHEME_CONTROLS = {scheme: ICON_CONTROLS for scheme in PALETTES}
 SCHEME_CONTROLS["classic"] = CLASSIC_CONTROLS + ICON_CONTROLS
+SCHEME_CONTROLS["github"] += '''
+QFrame#catalog QPushButton#trainNow:hover {background:$passive_hover;}
+'''
 STYLE = stylesheet(STYLE_TEMPLATE + SCHEME_CONTROLS["classic"], PALETTES["classic"])
 
 
@@ -824,11 +843,11 @@ QFrame#catalog QLineEdit#catalogSearch {border-radius:22px; min-height:28px; pad
 QFrame#sidebar QPushButton#applications {padding-left:22px;}
 QListWidget#appList, QLabel#selectionCount {font-size:19px;}
 QLabel#appTitle {font-size:40px;}
-QFrame#catalog QPushButton#addShortcut {padding:10px 24px;}
+QFrame#catalog QPushButton#addShortcut, QFrame#catalog QPushButton[useAddStyle="true"] {padding:10px 24px;}
 QFrame#catalog QPushButton#catalogTab {border-bottom-width:5px; padding:10px 18px;}
 QTreeWidget#catalogTable {font-size:18px;}
 QTreeWidget#catalogTable PriorityPicker {margin:5px; padding:0 12px; font-size:17px;}
 QFrame#catalog QPushButton#clearSelection {padding:2px 16px;}
 QFrame#catalog QPushButton#trainNow {padding:13px 35px;}
-QFrame#catalog QPushButton#passive {padding:13px 29px;}
+QFrame#catalog QPushButton[useAddStyle="false"] {padding:13px 29px;}
 '''

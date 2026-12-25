@@ -40,7 +40,7 @@ _ROLES = {
     "emphasis":         ("#ffb454", "#124fae", "#79c0ff"),
     "error":            ("#ffb454", "#ac241c", "#ff7b72"),
     "primary":          ("#ff9100", "#1758c1", "#238636"),
-    "primary_hover":    ("#ffab2f", "#12489f", "#287f3c"),
+    "primary_hover":    ("#e58200", "#12489f", "#287f3c"),
     "primary_border":   ("#ffaa20", "#104fac", "#3fb950"),
     "on_primary":       ("#070a0c", "#ffffff", "#ffffff"),
     "hover":            ("#332414", "#e3edff", "#30363d"),
@@ -63,7 +63,7 @@ _ROLES = {
     "focus":            ("#006bff", "#093b8e", "#58a6ff"),
     "dialog_focus":     ("#3fb950", "#000000", "#58a6ff"),
     "icon_highlight":   ("#3fb950", "#1555bb", "#3fb950"),
-    "blue_button_focus": ("#3fb950", "#000000", "#ffffff"),
+    "blue_button_focus": ("#000000", "#000000", "#ffffff"),
     "dialog_checked_border": ("#0c1013", "#104fac", "#0d1117"),
 }
 

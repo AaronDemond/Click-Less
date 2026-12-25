@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QWidget
+from PySide6.QtGui import QImage, QRegion
 from PySide6.QtCore import Qt, QPoint, QTimer
 from PySide6.QtTest import QTest
 
@@ -37,6 +38,114 @@ class CatalogWindowCase(unittest.TestCase):
         # Let queued layout and editor mounting finish before inspecting visible rows.
         for _ in range(3):
             self.app.processEvents()
+
+
+class ClassicIconHoverTests(CatalogWindowCase):
+    """Render the real editors, including custom painting and Qt stylesheet borders."""
+
+    def setUp(self):
+        super().setUp()
+        w = self.window
+        w.theme.apply("classic")
+        w.activateWindow()
+        self.settle()
+        row = w.rows["open"]
+        self.actions = [w.table.itemWidget(row, column) for column in (9, 7, 8)]
+        self.priority = w.table.itemWidget(row, 5)
+        self.star = w.table.itemWidget(row, 6).findChild(QCheckBox)
+        self.icons = [*self.actions, self.priority, self.star, w.settings_button]
+
+    def render(self, widget):
+        # Exclude the parent row so the normal row hover tint cannot hide a box.
+        image = QImage(widget.size(), QImage.Format_ARGB32)
+        image.fill(Qt.transparent)
+        widget.render(image, QPoint(), QRegion(), QWidget.DrawChildren)
+        return image
+
+    def hover(self, widget):
+        QTest.mouseMove(widget, widget.rect().center())
+        self.settle()
+        self.assertTrue(widget.underMouse(), widget.accessibleName())
+        return self.render(widget)
+
+    def green_columns(self, image):
+        # A four-pixel band also catches Priority's inset frame. Allow antialiasing
+        # on the artwork, but require complete transparency outside it.
+        columns = set()
+        for x in range(image.width()):
+            for y in range(image.height()):
+                pixel = image.pixelColor(x, y)
+                if min(x, y, image.width()-1-x, image.height()-1-y) < 4:
+                    self.assertEqual(pixel.alpha(), 0, (x, y, pixel.name()))
+                if pixel.alpha() > 80 and pixel.green() > pixel.red() + 60:
+                    columns.add(x)
+        self.assertTrue(columns, "Missing green artwork")
+        return columns
+
+    def test_action_artwork(self):
+        """Each row action must tint the actual graph, pencil or trash artwork
+        without filling the hit area or tracing its edges."""
+        for action in self.actions:
+            with self.subTest(action=action.accessibleName()):
+                self.green_columns(self.hover(action))
+
+    def test_priority_pair(self):
+        """Look for green strokes on both sides of the gap between the number
+        and chevron, with no green frame connecting them."""
+        columns = sorted(self.green_columns(self.hover(self.priority)))
+        self.assertGreater(max(b - a for a, b in zip(columns, columns[1:])), 3)
+
+    def test_window_activation(self):
+        """A separate top-level window takes focus. Compare every hovered pixel
+        with the same icon under the pointer after reactivating the catalog."""
+        other = QWidget()
+        self.addCleanup(other.close)
+        other.resize(20, 20)
+        other.move(0, 0)
+        other.show()
+        for icon in self.icons:
+            with self.subTest(icon=icon.accessibleName()):
+                other.activateWindow()
+                self.settle()
+                inactive = self.hover(icon)
+                self.assertFalse(self.window.isActiveWindow())
+                self.window.activateWindow()
+                icon.setFocus()
+                self.settle()
+                self.assertTrue(self.window.isActiveWindow())
+                self.assertTrue(icon.hasFocus())
+                self.assertEqual(inactive, self.hover(icon))
+
+    def test_focused_hover(self):
+        """Force simultaneous focus and hover, including on the separately
+        painted favorite star and Settings gear. Neither may draw a rectangle."""
+        for icon in self.icons:
+            with self.subTest(icon=icon.accessibleName()):
+                icon.setFocus()
+                image = self.hover(icon)
+                self.assertTrue(icon.hasFocus())
+                self.green_columns(image)
+
+    def test_leave_and_regular_button(self):
+        """Focus alone must not re-tint the pencil after pointer exit. A labeled
+        button still darkens on hover and keeps its green keyboard outline."""
+        pencil = self.actions[1]
+        button = self.window.add_button
+        self.hover(pencil)
+        rest = button.grab().toImage()
+        self.hover(button)
+        self.assertFalse(pencil.underMouse())
+        pencil.setFocus()
+        self.settle()
+        self.assertTrue(pencil.hasFocus())
+        focused = self.render(pencil)
+        button.setFocus()
+        self.settle()
+        self.assertEqual(focused, self.render(pencil))
+        hovered = button.grab().toImage()
+        y = hovered.height() // 2
+        self.assertEqual(hovered.pixelColor(0, y).name(), "#3fb950")
+        self.assertLess(hovered.pixelColor(5, y).lightness(), rest.pixelColor(5, y).lightness())
 
 
 class CatalogHeaderTests(CatalogWindowCase):
