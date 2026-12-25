@@ -31,6 +31,10 @@ class DuplicateShortcut(sqlite3.IntegrityError):
     """A key combination or action is already taken in this application."""
 
 
+class AppChangeError(ValueError):
+    """A Change app correction could not be saved."""
+
+
 def canonical_keys(keys):
     if keys and keys[0] == REFERENCE_PREFIX:
         # A missing category can make a recognizable combination Finder-only.
@@ -66,6 +70,7 @@ class Application:
     executable: str = ""
     icon_path: str = ""
     aliases: tuple[str, ...] = ()
+    user_named: bool = False
 
 @dataclass(frozen=True)
 class Shortcut:
@@ -146,6 +151,10 @@ class Store:
                 batch INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE
             );
         ''')
+        app_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(applications)")}
+        if "user_named" not in app_columns:
+            self.db.execute("""ALTER TABLE applications ADD COLUMN user_named INTEGER NOT NULL
+                DEFAULT 0 CHECK(user_named IN (0,1))""")
         columns = {row["name"] for row in self.db.execute("PRAGMA table_info(shortcuts)")}
         if "frequency" in columns:
             self.db.execute("ALTER TABLE shortcuts DROP COLUMN frequency")
@@ -269,6 +278,9 @@ class Store:
                     self.db.execute("DELETE FROM categories WHERE app_id=?",(b.id,))
                     self.db.execute("DELETE FROM app_aliases WHERE app_id=?",(b.id,))
                     self.db.execute("DELETE FROM applications WHERE id=?",(b.id,))
+                    if b.user_named and not a.user_named:
+                        self.db.execute("UPDATE applications SET name=?, user_named=1 WHERE id=?",
+                                        (b.name, a.id))
                     remapped[b.id]=a.id
             # Older builds kept prior versions as aliases. A same-name
             # executable in a different version directory is not a launcher.
@@ -400,13 +412,131 @@ class Store:
 
     def upsert_apps(self, apps):
         with self.db:
-            self.db.executemany('''INSERT INTO applications VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                name=excluded.name, executable=excluded.executable, icon_path=excluded.icon_path''',
-                [(a.id,a.name,a.executable,a.icon_path) for a in apps])
+            self.db.executemany('''INSERT INTO applications(id,name,executable,icon_path,user_named)
+                VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                name=CASE WHEN applications.user_named THEN applications.name ELSE excluded.name END,
+                executable=excluded.executable, icon_path=excluded.icon_path''',
+                [(a.id,a.name,a.executable,a.icon_path,int(a.user_named)) for a in apps])
 
     def applications(self):
         rows=self.db.execute("SELECT * FROM applications ORDER BY CASE WHEN id='system' THEN 0 ELSE 1 END, name COLLATE NOCASE").fetchall()
-        return [Application(**dict(r), aliases=tuple(x[0] for x in self.db.execute("SELECT executable FROM app_aliases WHERE app_id=?",(r['id'],)))) for r in rows]
+        apps=[]
+        for row in rows:
+            data=dict(row)
+            data["user_named"]=bool(data.get("user_named"))
+            apps.append(Application(**data, aliases=tuple(x[0] for x in self.db.execute(
+                "SELECT executable FROM app_aliases WHERE app_id=?",(row['id'],)))))
+        return apps
+
+    def change_application(self, app_id, name, executable=None, bind_app_id=None):
+        """Rename an application and optionally bind it to a program file.
+
+        Returns the surviving application ID. A bind that lands on an executable
+        already owned by another app moves shortcuts onto that owner.
+        """
+        name = (name or "").strip()
+        if not name:
+            raise AppChangeError("Enter an application name.")
+        if name.casefold() == "system wide":
+            raise AppChangeError("That name is reserved.")
+        apps = {app.id: app for app in self.applications()}
+        source = apps.get(app_id)
+        if source is None or app_id == SYSTEM:
+            raise AppChangeError("Could not update this application. No shortcuts were changed.")
+        target_path = source.executable
+        if bind_app_id:
+            bound = apps.get(bind_app_id)
+            if bound is None or bound.id == SYSTEM:
+                raise AppChangeError("Could not update this application. No shortcuts were changed.")
+            if not bound.executable.strip():
+                raise AppChangeError(f"“{bound.name}” has no program file. Browse for the program instead.")
+            target_path = bound.executable
+        elif executable is not None:
+            target_path = self._validated_executable(executable)
+        owner = None
+        if target_path:
+            wanted = os.path.normcase(os.path.normpath(target_path))
+            owner = next((app for app in apps.values()
+                          if app.id not in (SYSTEM, app_id) and app.executable
+                          and os.path.normcase(os.path.normpath(app.executable)) == wanted), None)
+        survivor_id = owner.id if owner else app_id
+        try:
+            with self._shortcut_transaction():
+                if owner:
+                    self._absorb_application(owner.id, source.id)
+                elif target_path != source.executable:
+                    icon = target_path or source.icon_path
+                    self.db.execute("UPDATE applications SET executable=?, icon_path=? WHERE id=?",
+                                    (target_path, icon, app_id))
+                # The name submitted from the fix dialog always wins, including an
+                # imported heading the user left unchanged. A browsed executable
+                # must not replace that name with the destination app's label.
+                self.db.execute("UPDATE applications SET name=?, user_named=1 WHERE id=?",
+                                (name, survivor_id))
+                self._collapse_practice_duplicates()
+        except AppChangeError:
+            raise
+        except (OSError, sqlite3.Error, ValueError) as error:
+            raise AppChangeError("Could not update this application. No shortcuts were changed.") from error
+        return survivor_id
+
+    def _validated_executable(self, path):
+        path = os.path.normpath(os.path.expandvars(str(path).strip('"')))
+        if Path(path).suffix.lower() != ".exe" or not Path(path).is_file():
+            if Path(path).suffix.lower() == ".exe":
+                raise AppChangeError("That program file is no longer available.")
+            raise AppChangeError("Choose an existing .exe file.")
+        return path
+
+    def _absorb_application(self, survivor_id, donor_id):
+        """Move one app's shortcuts onto another inside the caller's transaction."""
+        conflicts = self._shortcut_conflicts(donor_id, survivor_id)
+        for old_id, new_id in conflicts:
+            self._merge_shortcut_usage(old_id, new_id)
+            self.db.execute("DELETE FROM shortcuts WHERE id=?", (old_id,))
+        donor = next(app for app in self.applications() if app.id == donor_id)
+        survivor = next(app for app in self.applications() if app.id == survivor_id)
+        paths = list(donor.aliases)
+        if (donor.executable and survivor.executable
+                and os.path.normcase(os.path.normpath(donor.executable))
+                == os.path.normcase(os.path.normpath(survivor.executable))):
+            paths.append(donor.executable)
+        self.db.executemany("INSERT OR IGNORE INTO app_aliases(app_id,executable) VALUES(?,?)",
+                            [(survivor_id, path) for path in paths if path])
+        self.db.execute("UPDATE shortcuts SET app_id=? WHERE app_id=?", (survivor_id, donor_id))
+        self.db.execute("UPDATE imports SET app_id=? WHERE app_id=?", (survivor_id, donor_id))
+        self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) SELECT ?,name FROM categories WHERE app_id=?",
+                        (survivor_id, donor_id))
+        self.db.execute("DELETE FROM categories WHERE app_id=?", (donor_id,))
+        self.db.execute("DELETE FROM app_aliases WHERE app_id=?", (donor_id,))
+        self.db.execute("DELETE FROM applications WHERE id=?", (donor_id,))
+        self._remap_app_ids({donor_id: survivor_id})
+
+    def _remap_app_ids(self, remapped):
+        if not remapped:
+            return
+        row = self.db.execute("SELECT value FROM metadata WHERE key='practice_settings'").fetchone()
+        if row:
+            settings = json.loads(row[0])
+            for key in ("apps", "last_apps"):
+                selected = settings.get(key)
+                if selected is not None:
+                    settings[key] = list(dict.fromkeys(remapped.get(x, x) for x in selected))
+            self.db.execute("UPDATE metadata SET value=? WHERE key='practice_settings'", (json.dumps(settings),))
+        row = self.db.execute("SELECT value FROM metadata WHERE key='app_order'").fetchone()
+        if not row:
+            return
+        try:
+            saved = json.loads(row[0])
+        except ValueError:
+            return
+        if isinstance(saved, list):
+            mapped = []
+            for app_id in saved:
+                app_id = remapped.get(app_id, app_id)
+                if isinstance(app_id, str) and app_id not in mapped:
+                    mapped.append(app_id)
+            self.db.execute("UPDATE metadata SET value=? WHERE key='app_order'", (json.dumps(mapped),))
 
     def remove_uninstalled_apps(self):
         """Delete applications whose executable file is no longer on disk.
@@ -546,8 +676,9 @@ class Store:
                     shortcut, history = item if isinstance(item, tuple) else (item, ())
                     shortcuts.append(shortcut)
                     usage[shortcut.id] = history
-                created = self.db.execute("INSERT OR IGNORE INTO applications VALUES(?,?,?,?)",
-                    (app.id, app.name, app.executable, app.icon_path)).rowcount
+                created = self.db.execute(
+                    "INSERT OR IGNORE INTO applications(id,name,executable,icon_path,user_named) VALUES(?,?,?,?,?)",
+                    (app.id, app.name, app.executable, app.icon_path, int(app.user_named))).rowcount
                 if created:
                     self.db.executemany("INSERT OR IGNORE INTO app_aliases VALUES(?,?)",
                                         ((app.id, path) for path in app.aliases))

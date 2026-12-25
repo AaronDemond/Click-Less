@@ -28,6 +28,8 @@ The application and priority dropdowns open under their fields. [ApplicationPick
 
 Native discovery still needs separate Windows validation. See [applications](features/APPLICATIONS.md).
 
+[ChangeAppTests](../tests/test_change_app.py) covers **Fix linked app** rename, name-match bind, browse merge, submitted-name retention and discovery name lock against a disposable store. Those checks mock the file picker. They do not prove that Times Used increments after a live browse to the correct executable.
+
 ## Training shortcut consumption
 
 **Fixed in source, native verification pending.** Before `81246ae`, answering a Train prompt could also run the command in the target app. For example, Ctrl+S could save the document while earning a point. [MainWindow.arm_prompt](../clickless/ui.py) now reserves the current answer through [PracticeInterception](../clickless/interception.py) in both modes. See the [Train check](features/TRAIN.md#evidence-and-repeatable-check) for a harmless reproduction.

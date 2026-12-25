@@ -21,8 +21,8 @@ from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QBoxLayout, QHBoxL
     QDialog, QDialogButtonBox, QInputDialog, QButtonGroup, QTextBrowser,
     QGridLayout, QScrollArea, QColorDialog, QSizePolicy, QSpacerItem)
 from .theme import Theme, DEFAULTS, SCHEMES, color, custom_colors, editable_colors, selected_scheme
-from .storage import (DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATEGORY, is_reference_category,
-                      REFERENCE_PREFIX, MAX_AUTO_SEQUENCE)
+from .storage import (AppChangeError, DuplicateShortcut, Store, Shortcut, SYSTEM, REFERENCE_CATEGORY,
+                      is_reference_category, REFERENCE_PREFIX, MAX_AUTO_SEQUENCE)
 from . import finder
 from .backup import format_backup, parse_backup
 from .backup_dialog import BackupDialog
@@ -583,6 +583,136 @@ class Reminder(QWidget):
         self.footer.set_full_text(f"{self.app_name}  ·  Try it in {max(0,math.ceil(self.deadline-time.monotonic()))}s")
 
 
+class ChangeAppDialog(QDialog):
+    """Correct one catalog application's name or program file."""
+
+    def __init__(self, parent, app, applications):
+        super().__init__(parent)
+        self.setObjectName("changeAppDialog")
+        self.setWindowTitle("Change app")
+        self.app = app
+        self.applications = [candidate for candidate in applications if candidate.id != SYSTEM]
+        self.chosen_name = app.name
+        self.chosen_executable = None
+        self.chosen_app_id = None
+        self.pending_executable = app.executable
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(8)
+        heading = QLabel("Change app")
+        heading.setObjectName("heading")
+        layout.addWidget(heading)
+        layout.addWidget(QLabel(f"Current name: {app.name}"))
+        self.executable_label = QLabel()
+        self.executable_label.setWordWrap(True)
+        self.executable_label.setTextFormat(Qt.PlainText)
+        layout.addWidget(self.executable_label)
+        layout.addWidget(QLabel("Application name"))
+        self.name_edit = QLineEdit(app.name)
+        self.name_edit.setAccessibleName("Application name")
+        layout.addWidget(self.name_edit)
+        self.browse_button = QPushButton("Browse for program…")
+        self.browse_button.clicked.connect(self.browse_program)
+        layout.addWidget(self.browse_button)
+        self.matches = QListWidget()
+        self.matches.setAccessibleName("Matching applications")
+        self.matches.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.matches.hide()
+        layout.addWidget(self.matches)
+        self.error = QLabel()
+        self.error.setObjectName("mutedText")
+        self.error.setWordWrap(True)
+        self.error.hide()
+        layout.addWidget(self.error)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.save)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.save_button = buttons.button(QDialogButtonBox.Save)
+        self.cancel_button = buttons.button(QDialogButtonBox.Cancel)
+        self.refresh_executable_label()
+        configure_dialog_keyboard(self, self.name_edit, self.browse_button,
+                                  self.save_button, self.cancel_button)
+        self.setTabOrder(self.browse_button, self.matches)
+        self.setTabOrder(self.matches, self.save_button)
+        self.name_edit.setFocus()
+        self.name_edit.selectAll()
+        self.resize(420, 280)
+
+    def refresh_executable_label(self):
+        path = self.pending_executable.strip()
+        self.executable_label.setText(f"Current program: {path}" if path else "Current program: No program file")
+
+    def show_error(self, message):
+        self.error.setText(message)
+        self.error.setVisible(True)
+
+    def browse_program(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose an application", "", "Windows applications (*.exe)")
+        if not path:
+            return
+        chosen = Path(path)
+        if chosen.suffix.lower() != ".exe" or not chosen.is_file():
+            self.show_error("Choose an existing .exe file.")
+            return
+        self.pending_executable = str(chosen)
+        self.chosen_executable = str(chosen)
+        self.chosen_app_id = None
+        self.matches.hide()
+        self.error.hide()
+        self.refresh_executable_label()
+        # Browsing changes only the program file. The typed or imported name stays.
+
+    def matching_apps(self, name):
+        wanted = name.casefold()
+        return [candidate for candidate in self.applications
+                if candidate.id != self.app.id and candidate.name.casefold() == wanted]
+
+    def save(self):
+        name = self.name_edit.text().strip()
+        if not name:
+            self.show_error("Enter an application name.")
+            return
+        if name.casefold() == "system wide":
+            self.show_error("That name is reserved.")
+            return
+        if self.chosen_executable:
+            if not Path(self.chosen_executable).is_file():
+                self.show_error("That program file is no longer available.")
+                return
+            self.chosen_name = name
+            self.accept()
+            return
+        matches = self.matching_apps(name)
+        if len(matches) > 1:
+            selected = self.matches.currentItem()
+            if self.matches.isHidden() or selected is None:
+                self.matches.clear()
+                for candidate in matches:
+                    item = QListWidgetItem(f"{candidate.name} — {candidate.executable or 'No program file'}")
+                    item.setData(Qt.UserRole, candidate.id)
+                    self.matches.addItem(item)
+                self.matches.show()
+                self.show_error("Choose which application to use.")
+                return
+            bind_id = selected.data(Qt.UserRole)
+            bound = next(candidate for candidate in matches if candidate.id == bind_id)
+        elif len(matches) == 1:
+            bound = matches[0]
+        else:
+            bound = None
+        if bound is not None:
+            if not bound.executable.strip():
+                self.show_error(f"“{bound.name}” has no program file. Browse for the program instead.")
+                return
+            self.chosen_app_id = bound.id
+        elif name == self.app.name and (self.pending_executable or "") == (self.app.executable or ""):
+            self.reject()
+            return
+        self.chosen_name = name
+        self.accept()
+
+
 class MainWindow(finder.SearchWindow):
     def __init__(self,store=None,monitor=True,discover=True):
         super().__init__(None,Qt.Window|Qt.WindowMinMaxButtonsHint|Qt.WindowCloseButtonHint)
@@ -788,6 +918,15 @@ class MainWindow(finder.SearchWindow):
         self.app_title = AppTitle()
         title.addWidget(self.app_title)
         self.disclosure = app_disclosure(title, lambda: self.toggle_app_table(self.active_app))
+        self.change_app_button = CatalogButton("Fix linked app")
+        self.change_app_button.setObjectName("fixAppLocation")
+        self.change_app_button.setAccessibleName("Fix linked app")
+        self.change_app_button.setToolTip("Correct this application's name or program file")
+        self.change_app_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
+        self.change_app_button.clicked.connect(self.change_app)
+        set_icon(self.change_app_button, "caution", "black", 16)
+        # Keep the caution action immediately after the disclosure arrow, before the heading stretch.
+        title.insertWidget(title.indexOf(self.disclosure) + 1, self.change_app_button)
         self.help_button=icon_button("help","Help (F1)",button_type=CatalogIconButton,show_tooltip=False)
         self.settings_button=icon_button("settings","Settings (Ctrl+S)",button_type=CatalogIconButton,show_tooltip=False)
         self.help_button.clicked.connect(self.show_help)
@@ -1092,6 +1231,9 @@ class MainWindow(finder.SearchWindow):
         self.search_inset.invalidate()
         for button in (self.import_button, self.export_button, self.add_button, self.app_combo):
             button.setIconSize(QSize(24, 24) if large else QSize(18, 18))
+        caution_size = 18 if large else 16
+        set_icon(self.change_app_button, "caution", "black", caution_size)
+        self.change_app_button.setIconSize(QSize(caution_size, caution_size))
         self.train_button.setIconSize(QSize(25, 25) if large else QSize(19, 19))
         self.refresh_passive_style()
         self.editor.resize(440 if large else 410,
@@ -1310,6 +1452,7 @@ class MainWindow(finder.SearchWindow):
         folded = self.active_app in self.folded_apps and not self.grouped
         self.position_app_heading()
         self.disclosure.setVisible(not self.grouped)
+        self.change_app_button.setVisible(not self.grouped and self.active_app != SYSTEM)
         update_disclosure(self.disclosure, self.app_title.full_text, folded, self.theme.large_mode)
         for button in self.tabs.buttons():
             button.setVisible(not folded)
@@ -1361,6 +1504,7 @@ class MainWindow(finder.SearchWindow):
         self.app_title.setToolTip(name)
         artwork=self.windowIcon() if self.grouped else self.app_icon(self.active_app)
         self.app_picture.setPixmap(artwork.pixmap(64,64))
+        self.change_app_button.setVisible(not self.grouped and self.active_app != SYSTEM)
         root=QModelIndex() if self.grouped or self.multi_app or not self.table_groups else self.table.indexFromItem(self.table_groups[self.active_app][0])
         self.table.setRootIndex(root)
 
@@ -2893,8 +3037,10 @@ class MainWindow(finder.SearchWindow):
         new_ids=snapshot.difference(self.apps)
         metadata_changed=any(
             app.id in self.apps and (
-                self.apps[app.id].name, self.apps[app.id].executable, self.apps[app.id].icon_path
-            ) != (app.name, app.executable, app.icon_path)
+                ((not self.apps[app.id].user_named) and self.apps[app.id].name != app.name)
+                or self.apps[app.id].executable != app.executable
+                or self.apps[app.id].icon_path != app.icon_path
+            )
             for app in apps
         )
         remapped={}
@@ -2954,6 +3100,57 @@ class MainWindow(finder.SearchWindow):
         self.practice_settings=self.store.get_settings()
         self.trainer.settings=self.practice_settings.copy()
         self.app_order=self.store.app_order()
+
+    def change_app(self):
+        """Let the user correct the selected application's name or program file."""
+        if self.grouped or self.active_app == SYSTEM or self.active_app not in self.apps:
+            return
+        dialog = ChangeAppDialog(self, self.apps[self.active_app], self.apps.values())
+        if dialog.exec() != QDialog.Accepted:
+            return
+        source = self.apps[self.active_app]
+        try:
+            survivor = self.store.change_application(
+                source.id, dialog.chosen_name, dialog.chosen_executable, dialog.chosen_app_id)
+        except AppChangeError as error:
+            self.status.setText(str(error))
+            self.show_warning(str(error))
+            return
+        except (OSError, sqlite3.Error):
+            message = "Could not update this application. No shortcuts were changed."
+            self.status.setText(message)
+            self.show_warning(message)
+            return
+        self.apps = {app.id: app for app in self.store.applications()}
+        self.shortcuts = self.store.shortcuts(include_references=True)
+        self.observer.configure(self.shortcuts, self.apps)
+        self.practice_settings = self.store.get_settings()
+        self.trainer.settings = self.practice_settings.copy()
+        self.app_order = self.store.app_order()
+        if source.id != survivor:
+            self.selected_apps = [survivor if key == source.id else key for key in self.selected_apps]
+            self.selected_apps = list(dict.fromkeys(self.selected_apps))
+            self.folded_apps = {survivor if key == source.id else key for key in self.folded_apps}
+            self.collapsed = {survivor if key == source.id else key for key in self.collapsed}
+            if self.training_app == source.id:
+                self.training_app = survivor
+        self.active_app = survivor
+        self.selected_apps = [survivor]
+        self.grouped = False
+        self.icons.clear()
+        self.refresh_table()
+        self.refresh_apps(survivor)
+        app = self.apps[survivor]
+        exe_name = Path(app.executable).name if app.executable else ""
+        if app.executable and Path(app.executable).is_file():
+            if dialog.chosen_executable or dialog.chosen_app_id:
+                message = f"Linked “{app.name}” to {exe_name}. Use a shortcut in that program to confirm registration."
+            else:
+                message = f"Saved “{app.name}”. Shortcuts still match {exe_name}."
+        else:
+            message = f"Saved “{app.name}”. Shortcuts cannot register until this app is linked to a program file."
+        self.status.setText(message)
+        QMessageBox.information(self, "Change app", message)
 
     def browse_app(self):
         path,_=QFileDialog.getOpenFileName(self.editor,"Choose an application","","Windows applications (*.exe)")

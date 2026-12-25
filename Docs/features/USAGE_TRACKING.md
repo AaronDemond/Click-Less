@@ -13,9 +13,9 @@ Times Used measures matching ordinary keyboard input while Click Less runs. It i
 
 ## Matching boundaries
 
-Disabled or muted practice rows still participate in ordinary usage matching. Reference entries do not: `UsageMatcher` skips `reference_only` rows, so those shortcuts record neither a Times Used total nor daily usage dates from ordinary input. App executable/aliases and System Wide are separate scopes and both can match one event. Returned IDs are a set, preventing duplicate increments for the same row within one matching call.
+Disabled or muted practice rows still participate in ordinary usage matching. Reference entries do not: `UsageMatcher` skips `reference_only` rows, so those shortcuts record neither a Times Used total nor daily usage dates from ordinary input. App executable/aliases and System Wide are separate scopes and both can match one event. A catalog app with a blank executable has no path scope, so its shortcuts cannot record Times Used until the app is linked to a program file. Returned IDs are a set, preventing duplicate increments for the same row within one matching call.
 
-A same-ID discovery refresh can update the stored executable spelling used for that matching. After the refresh, `on_discovered` rebuilds observer matching from the updated application records. A metadata-only refresh does not rewrite Times Used totals or daily history. See [application discovery](APPLICATIONS.md#behavior).
+A same-ID discovery refresh can update the stored executable spelling used for that matching. After the refresh, `on_discovered` rebuilds observer matching from the updated application records. A metadata-only refresh does not rewrite Times Used totals or daily history. See [application discovery](APPLICATIONS.md#behavior). Linking a pathless app through [Fix linked app](APPLICATIONS.md#fix-linked-app) also rebuilds matching from the stored executable.
 
 The matcher rejects missing foreground/executable and Click Less's own process. Sequence progress resets on executable/PID change. Prefix nodes support overlapping saved sequences without keeping a general text log. Blocked practice input, training and recording reset matching state. Global Finder and performed-search capture also reset ordinary matching in their hook paths.
 

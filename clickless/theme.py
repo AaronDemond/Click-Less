@@ -70,6 +70,10 @@ _ROLES = {
     "icon_highlight":   ("#3fb950", "#1555bb", "#3fb950"),
     "blue_button_focus": ("#000000", "#000000", "#ffffff"),
     "dialog_checked_border": ("#0c1013", "#104fac", "#0d1117"),
+    "warning_fill":     ("#3d3414", "#fff4c2", "#3d3414"),
+    "warning_hover":    ("#524616", "#ffe89a", "#524616"),
+    "warning_border":   ("#c9a227", "#d4a017", "#d4a017"),
+    "warning_text":     ("#ffe08a", "#6a4b00", "#ffe08a"),
 }
 
 PALETTES = {

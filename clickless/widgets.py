@@ -28,6 +28,7 @@ PATHS = {
     "max": '<rect x="6" y="6" width="16" height="16" rx="2"/>',
     "resize": '<path d="M5 23 23 5M15 23l8-8"/>',
     "info": '<circle cx="14" cy="14" r="11"/><path d="M14 12v8M14 7v1"/>',
+    "caution": '<path d="M14 3.5 25.5 24H2.5Z"/><path d="M14 11v6.5M14 21v.2"/>',
     "bolt": '<path fill="currentColor" stroke="none" d="M13 1 4 16h8l-3 11L25 11h-9L22 1Z"/>',
     "check": '<path d="m5 14 6 6L24 6"/>',
     "muted": '<path d="M3 11h5l6-5v16l-6-5H3ZM19 10l7 8M26 10l-7 8"/>',
@@ -881,6 +882,13 @@ QTreeWidget#catalogTable {border-radius:0; font-size:14px;}
 QFrame#catalog QPushButton#iconButton {padding:0; border-radius:0;}
 QFrame#catalog QPushButton#appDisclosure {padding:0; border-radius:0; color:$text;}
 QFrame#catalog QPushButton#appDisclosure:hover {background:$hover;}
+QFrame#catalog QPushButton#fixAppLocation {
+    background:$warning_fill; color:$warning_text; border:1px solid $black;
+    padding:3px 8px; font-size:12px; font-weight:500;
+}
+QFrame#catalog QPushButton#fixAppLocation:hover {background:$warning_hover; border:1px solid $black;}
+QFrame#catalog QPushButton#fixAppLocation:pressed {background:$warning_hover; border:1px solid $black;}
+QFrame#catalog QPushButton#fixAppLocation:focus {border:2px solid $black; padding:2px 7px;}
 QTreeWidget#catalogTable PriorityPicker {border-radius:0; border:none; background:transparent; margin:3px; padding:0 7px; font-size:14px;}
 QTreeWidget#catalogTable PriorityPicker::drop-down {width:19px;}
 QTreeWidget#catalogTable PriorityPicker:hover, QTreeWidget#catalogTable PriorityPicker:focus {border:1px solid $accent;}
@@ -944,6 +952,8 @@ QPushButton#practiceBegin:enabled:hover {
 QFrame#catalog QPushButton#appDisclosure:enabled:hover,
 QFrame#catalog QPushButton#iconButton:enabled:hover,
 QPushButton#iconButton:enabled:hover {background:transparent;}
+QFrame#catalog QPushButton#fixAppLocation:enabled:hover {background:$warning_hover; border:1px solid $black;}
+QFrame#catalog QPushButton#fixAppLocation:enabled:focus {border:2px solid $black;}
 QPushButton:enabled:focus, QPushButton#primary:focus,
 QFrame#catalog QPushButton:enabled:focus, QFrame#sidebar QPushButton:enabled:focus,
 QFrame#catalog QPushButton#catalogTab:focus, QFrame#catalog QPushButton#clearSelection:focus,
@@ -1007,4 +1017,6 @@ QTreeWidget#catalogTable PriorityPicker {margin:5px; padding:0 12px; font-size:1
 QFrame#catalog QPushButton#clearSelection, QFrame#catalog QPushButton#selectAll {padding:2px 16px;}
 QFrame#catalog QPushButton#trainNow {padding:13px 35px;}
 QFrame#catalog QPushButton[useAddStyle="false"] {padding:13px 29px;}
+QFrame#catalog QPushButton#fixAppLocation {padding:5px 10px; font-size:14px;}
+QFrame#catalog QPushButton#fixAppLocation:focus {padding:4px 9px;}
 '''

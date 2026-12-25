@@ -9,6 +9,7 @@
 | Read catalog | `applications`, `shortcuts`, `categories` | New immutable values; references excluded from shortcuts unless requested. |
 | Save row(s) | `save`, `save_many` | Classification, validation and duplicate checks within `_shortcut_transaction`. |
 | Import | `upsert_apps`, `import_shortcuts`, `import_backup` | Markdown import may create heading-named apps, then `import_shortcuts` groups by `app_id` with one undo batch per app in one transaction; conflicts skipped, accepted IDs recorded; backup restore also writes validated daily rows for inserted IDs; non-duplicate failures roll back transaction. |
+| Fix linked app | `change_application` | Renames the app, optionally stores a browsed executable, and moves shortcuts onto an existing owner of that path. The submitted name is kept and `user_named` is set. Failures raise `AppChangeError` and leave the previous catalog unchanged. |
 | Delete / bulk enable | `delete_many`, `set_enabled` | Transactional batches; `delete_many` also drops a category name for that app when no remaining shortcut uses it; reference category protected from bulk enable. |
 | Usage | `increment`, `stored_usage`, `usage_history` | Total/day increment together; `stored_usage` returns saved dates without gap filling; graph reads fill date gaps. |
 | Preferences | `save_settings`, `save_color_scheme`, `save_large_mode`, `save_app_order`, geometry/color helpers | JSON or scalar metadata; separate calls do not form a global UI transaction. |
@@ -21,7 +22,7 @@ This is the owning page for how shortcuts and metadata are stored. Merge behavio
 
 | Table | What it stores | Notes |
 | --- | --- | --- |
-| `applications` | App ID, name, executable, icon path | System Wide uses ID `system`. |
+| `applications` | App ID, name, executable, icon path, `user_named` | System Wide uses ID `system`. `user_named` keeps a label saved from **Fix linked app** when later discovery upserts the same ID. |
 | `app_aliases` | Extra executables for one app | Used for runtime matching and related launcher merges. |
 | `shortcuts` | One saved shortcut | See the field list below. |
 | `shortcut_usage` | Daily Times Used by shortcut ID and local date | Cascades when the shortcut is deleted. |

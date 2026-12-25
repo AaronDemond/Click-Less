@@ -7,6 +7,7 @@
 | Toggle a favorite | [FavoriteBox](../../clickless/widgets.py) | ShortcutDelegate | Named presets trace the star while retaining the full hit area and checked fill. |
 | Select practice priority | [PriorityPicker](../../clickless/widgets.py) | ShortcutDelegate | Right-aligned 1–10 and arrow share a highlight. The list opens below the cell and shows all ten values. The wheel is ignored. The owner persists changes. |
 | Choose an application while adding a shortcut | `QComboBox#applicationPicker` in [ui.py](../../clickless/ui.py) | Shortcut editor | At most ten visible rows, small icons, opened directly under the field. |
+| Fix a catalog app's name or program file | `QPushButton#fixAppLocation` in [ui.py](../../clickless/ui.py) | Catalog heading | Yellow fill, black border and a caution icon. Label is **Fix linked app**. Opens `ChangeAppDialog`. Hidden for System Wide and Show all applications. |
 | Highlight an icon without a frame | [CatalogIconButton](../../clickless/widgets.py) | MainWindow.build_ui and ShortcutDelegate.createEditor | Help, Settings, usage graph, edit and delete. Use the [preset interaction rules](DESIGN_SYSTEM.md#interaction-guide). |
 | Show another theme-aware icon action | [icon_button / set_icon](../../clickless/widgets.py) | App disclosure and other compact controls | Preserve the tooltip, accessible name and live artwork refresh. |
 | Show long title without losing full text | [ElidingLabel](../../clickless/widgets.py) | Reminder and UsageDialog | Plain text, retained full text, resized elision. |

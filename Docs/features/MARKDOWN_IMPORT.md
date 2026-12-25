@@ -31,7 +31,7 @@ Each table imports into one application only. Rows are not copied into every app
 | --- | --- |
 | `# appname`, one blank line, then a recognized table | Import that table into the application named `appname`. |
 | Heading text matches an existing application name | Use that existing app (case-insensitive). |
-| Proper heading, no matching application | Create an application named by the heading, then import into it. |
+| Proper heading, no matching application | Create an application named by the heading, then import into it. The new record has no executable until the user links one, usually by browsing to the correct file in [Fix linked app](APPLICATIONS.md#fix-linked-app). |
 | No heading, `##` or deeper heading, extra blank lines, heading jammed against the table, or extra columns | Skip the table. |
 
 There is no destination application list in the preview dialog. The preview Application column reports the resolved name. New heading-created apps are written with `upsert_apps` only after the user confirms Import, and only for destinations that have ready rows.

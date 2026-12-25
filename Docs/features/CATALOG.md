@@ -14,7 +14,7 @@ The catalog is the user's saved library, edited through Add Shortcut, row contro
 
 ## Navigation and selection
 
-The sidebar lists applications with saved rows and their counts. An empty library falls back to System Wide. **Find an app** filters the sidebar by name without narrowing the current table. The **Applications** menu contains Show all applications, Settings, Customize colors, Help and Search by actual shortcut. Undo import appears when import history exists. Import and Export sit below the app list. Help, Settings and Add Shortcut sit beside the active app heading.
+The sidebar lists applications with saved rows and their counts. An empty library falls back to System Wide. **Find an app** filters the sidebar by name without narrowing the current table. The **Applications** menu contains Show all applications, Settings, Customize colors, Help and Search by actual shortcut. Undo import appears when import history exists. Import and Export sit below the app list. Help, Settings and Add Shortcut sit beside the active app heading. **Fix linked app** sits on that heading, immediately right of the disclosure arrow, and opens the [fix linked app](APPLICATIONS.md#fix-linked-app) recovery dialog.
 
 | Gesture or control | Result |
 | --- | --- |
@@ -22,6 +22,7 @@ The sidebar lists applications with saved rows and their counts. An empty librar
 | Ctrl+click | Add a section in click order or remove it. The last open app stays selected. |
 | Shift+click | Replace the stack with the range from the anchor to the clicked app in visible sidebar order. Ctrl+Shift+click adds that range without duplicates. |
 | Disclosure arrow | Fold or reopen one app. Its tab survives folding. The first app supplies the main heading and the default for Add Shortcut. |
+| Fix linked app | Open **Change app** for the selected catalog application. Hidden for System Wide and Show all applications. |
 | All shortcuts, Selected, Favorites | Filter each open section independently by all rows, practice enabled or favorite respectively. One [shortcut search](FINDER.md) applies across the open apps. |
 
 [MainWindow](../../clickless/ui.py) determines which shortcuts change according to the control used.
