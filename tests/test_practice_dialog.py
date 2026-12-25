@@ -5,11 +5,14 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage, QPainter, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-                               QDoubleSpinBox, QLineEdit, QListWidget, QMessageBox, QPushButton)
+                               QDoubleSpinBox, QLineEdit, QListWidget, QMessageBox, QPushButton,
+                               QStyle, QStyleOptionButton)
 
 from clickless.storage import Application, Shortcut, Store
+from clickless.theme import color
 from clickless.trainer import Foreground
 from clickless.ui import MainWindow
 
@@ -390,6 +393,8 @@ class PracticeDialogTests(unittest.TestCase):
                 image = control.grab().toImage()
                 border = ("#ffffff" if scheme == "github" and control.objectName() == "settingsSave"
                           else expected)
+                if scheme == "classic" and isinstance(control, QPushButton) and control.isChecked():
+                    border = "#000000"
                 edge = max(sum(image.pixelColor(x, y).name() == border
                                for y in range(image.height()))
                            for x in range(min(image.width(), int(10 * image.devicePixelRatio()))))
@@ -404,6 +409,129 @@ class PracticeDialogTests(unittest.TestCase):
                     self.window.practice_dialog()
                     self.window.choose_training()
                     self.window.choose_practice_apps()
+
+    def show_classic(self):
+        self.window.theme.apply("classic")
+        self.window.show()
+        self.app.processEvents()
+        return self.window
+
+    def button_image(self, button, hover=False):
+        """Render with an explicit hover state independent of the system pointer."""
+        option = QStyleOptionButton()
+        button.initStyleOption(option)
+        option.state &= ~QStyle.State_HasFocus
+        if hover:
+            option.state |= QStyle.State_MouseOver
+        else:
+            option.state &= ~QStyle.State_MouseOver
+        image = QImage(button.size(), QImage.Format_ARGB32)
+        image.fill(Qt.transparent)
+        with QPainter(image) as painter:
+            button.style().drawControl(QStyle.CE_PushButton, option, painter, button)
+        return image
+
+    def button_fill(self, button, hover=False):
+        image = self.button_image(button, hover)
+        return image.pixelColor(5, image.height() // 2).name()
+
+    def assert_outlined_button(self, button):
+        image = self.button_image(button)
+        y = image.height() // 2
+        self.assertEqual(image.pixelColor(0, y), color("border"))
+        self.assertEqual(image.pixelColor(1, y).alpha(), 0)
+        self.assertEqual(button.palette().color(QPalette.ButtonText), color("text"))
+
+    def assert_focus_edge(self, button, expected):
+        button.setFocus(Qt.TabFocusReason)
+        self.app.processEvents()
+        self.assertTrue(button.hasFocus())
+        image = button.grab().toImage()
+        self.assertEqual(image.pixelColor(0, image.height() // 2).name(), expected, button.text())
+
+    def test_classic_add_button(self):
+        """The plus artwork is rendered separately from the label. Both must
+        use the normal theme text color over the transparent surface."""
+        button = self.show_classic().add_button
+        self.assert_outlined_button(button)
+        icon = button.icon().pixmap(28).toImage()
+        center = icon.pixelColor(icon.width() // 2, icon.height() // 2)
+        self.assertEqual(center.name(), color("text").name())
+        self.assertGreater(center.alpha(), 200)
+
+    def test_classic_passive_buttons(self):
+        """Follow the action from the footer into the real picker. Begin
+        must use the same thin outline while letting the dialog show through."""
+        self.assert_outlined_button(self.show_classic().begin_button)
+
+        def inspect(buttons, apps):
+            self.assertTrue(buttons["Begin"].isEnabled())
+            self.assert_outlined_button(buttons["Begin"])
+            buttons["Cancel"].click()
+        self.open_dialog(inspect)
+
+    def test_classic_orange_focus(self):
+        """Orange actions need black edges both on the main window and in
+        dialogs. Changing the selected mode must move the black exception."""
+        w = self.show_classic()
+        self.assertEqual(self.button_fill(w.train_button), "#ff9100")
+        self.assert_focus_edge(w.train_button, "#000000")
+        w.add_shortcut()
+        self.app.processEvents()
+        self.assert_focus_edge(w.save_button, "#000000")
+        w.editor.reject()
+
+        def inspect(buttons, apps):
+            for name in ("All apps", "Choose apps"):
+                buttons[name].click()
+                self.assert_focus_edge(buttons[name], "#000000")
+            buttons["Cancel"].click()
+        self.open_dialog(inspect)
+
+    def test_classic_green_focus(self):
+        """Outlined buttons, ordinary Cancel and an unselected mode keep green
+        keyboard focus even when a different mode has an orange background."""
+        w = self.show_classic()
+        for button in (w.add_button, w.begin_button):
+            self.assert_focus_edge(button, "#3fb950")
+
+        def inspect(buttons, apps):
+            buttons["All apps"].click()
+            for name in ("Begin", "Cancel", "Choose apps"):
+                self.assert_focus_edge(buttons[name], "#3fb950")
+            buttons["Cancel"].click()
+        self.open_dialog(inspect)
+
+    def test_classic_hover_running(self):
+        """Stop passive retains the thin outline. Both the launcher and
+        Begin should use the same hover color as Add shortcut."""
+        w = self.show_classic()
+
+        def start(buttons, apps):
+            self.assertEqual(self.button_fill(buttons["Begin"], hover=True), color("hover").name())
+            buttons["Begin"].click()
+        self.open_dialog(start)
+        self.assertEqual(w.begin_button.text(), "Stop passive")
+        self.assert_outlined_button(w.begin_button)
+        for button in (w.begin_button, w.add_button):
+            self.assertEqual(self.button_fill(button, hover=True), color("hover").name())
+
+    def test_classic_switch(self):
+        """Live previews must undo Classic styling, including cached artwork.
+        Custom based on Classic still uses its own text color for the plus."""
+        w = self.show_classic()
+        for scheme in ("light", "github", "custom"):
+            with self.subTest(scheme=scheme):
+                w.theme.apply(scheme, {"base": "classic", "Text": "#abcdef"})
+                self.app.processEvents()
+                self.assertEqual(self.button_fill(w.begin_button), "#00863d")
+                icon = w.add_button.icon().pixmap(28).toImage()
+                ink = w.add_button.palette().color(QPalette.ButtonText).name()
+                self.assertNotEqual(ink, "#000000")
+                self.assertEqual(icon.pixelColor(icon.width() // 2, icon.height() // 2).name(), ink)
+                w.theme.apply("classic")
+                self.assert_outlined_button(w.add_button)
+                self.assert_outlined_button(w.begin_button)
 
     def test_all_apps(self):
         """All apps clears an earlier restriction and admits ordinary and favorite rows

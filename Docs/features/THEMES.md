@@ -40,7 +40,7 @@ Settings places **Large mode** beside the color scheme and arranges automatic pr
 
 Use semantic roles and existing shared controls. Add a role consistently to palettes and consuming styles; do not hardcode a preset color in new painting logic. Use `set_icon` for artwork that must refresh. Keep persistence and transient preview separate.
 
-GitHub Dark uses blue focus borders except on blue buttons, which use white. See [dialog focus styling](../ui/DESIGN_SYSTEM.md#dialog-focus-styling) for the shared color roles. [ColorSchemes.md](../ColorSchemes.md) preserves the README's guide link without duplicating those documents.
+Use the [interaction guide](../ui/DESIGN_SYSTEM.md#interaction-guide) to choose between icon, button and field treatments. The [preset colors](../ui/DESIGN_SYSTEM.md#preset-colors) and [dialog exceptions](../ui/DESIGN_SYSTEM.md#dialog-focus-styling) are maintained there. The [color scheme guide](../ColorSchemes.md) links to both from the README.
 
 ## Evidence and repeatable check
 

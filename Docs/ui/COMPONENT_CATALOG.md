@@ -4,9 +4,10 @@
 | --- | --- | --- | --- |
 | Display or record shortcut keys | [KeyCaps and KeycapLayout](../../clickless/widgets.py) | Editor, rows, Reminder, Finder delegate | KeyCaps handles recording and scaling. KeycapLayout measures and paints keys. |
 | Show a stack of applications | [AppSection and AppTitle](../../clickless/ui.py) | MainWindow.sync_sections | Each section uses the shared table model and column widths. |
-| Toggle a favorite | [FavoriteBox](../../clickless/widgets.py) | ShortcutDelegate | Star with a focus rectangle and a full control hit area. |
-| Select practice priority | [PriorityPicker](../../clickless/widgets.py) | ShortcutDelegate | Values 1–10; wheel ignored; caller persists. |
-| Show theme-aware icon action | [icon_button / set_icon](../../clickless/widgets.py) | Main UI and row actions | Accessible tooltip/name; refresh artwork on theme changes. |
+| Toggle a favorite | [FavoriteBox](../../clickless/widgets.py) | ShortcutDelegate | Named presets trace the star while retaining the full hit area and checked fill. |
+| Select practice priority | [PriorityPicker](../../clickless/widgets.py) | ShortcutDelegate | Right-aligned 1–10 and arrow share a highlight. The wheel is ignored. The owner persists changes. |
+| Highlight an icon without a frame | [CatalogIconButton](../../clickless/widgets.py) | MainWindow.build_ui and ShortcutDelegate.createEditor | Help, Settings, usage graph, edit and delete. Use the [preset interaction rules](DESIGN_SYSTEM.md#interaction-guide). |
+| Show another theme-aware icon action | [icon_button / set_icon](../../clickless/widgets.py) | App disclosure and other compact controls | Preserve the tooltip, accessible name and live artwork refresh. |
 | Show long title without losing full text | [ElidingLabel](../../clickless/widgets.py) | Reminder and UsageDialog | Plain text, retained full text, resized elision. |
 | Reuse row controls while scrolling | [ShortcutDelegate](../../clickless/widgets.py) | Main table | Binds current ID; blocks value signals during refresh. |
 | Sort catalog columns | [CatalogHeader](../../clickless/ui.py) | Main table | Shows direction in the active header label; sectionClicked → `sort_by_header`. |
@@ -21,7 +22,7 @@
 
 Use KeyCaps for existing key encodings rather than assembling labels independently. `windows.key_labels` is the shared text conversion, including modifier ordering and reference display.
 
-Use icon_button for compact actions that need consistent artwork and accessible naming. Calling `icon` alone creates a snapshot; `set_icon` adds live refresh behavior.
+Use `icon_button(name, tooltip, button_type=CatalogIconButton)` for actions that highlight the artwork itself. Use `set_icon` for artwork inside a labeled button such as Add shortcut. Calling `icon` alone creates a snapshot. See [theme-aware controls](../patterns/COMPONENTS.md#theme-aware-controls).
 
 For row changes, inspect [component conventions](../patterns/COMPONENTS.md) and both creation and rebinding. Recycled controls must update identity, values, tooltips, accessible names and enabled state.
 

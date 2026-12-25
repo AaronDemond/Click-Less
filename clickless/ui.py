@@ -30,8 +30,8 @@ from .usage_dialog import UsageDialog
 from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows, resolve_destination
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
-from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, icon, icon_button, set_icon, ElidingLabel,
-                      KeyCaps, ShortcutDelegate, AppDelegate, CheckListDelegate, CatalogButton)
+from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, SCHEME_CONTROLS, icon, icon_button, set_icon, ElidingLabel,
+                      KeyCaps, ShortcutDelegate, AppDelegate, CheckListDelegate, CatalogButton, CatalogIconButton)
 
 
 # Logical columns whose header click reorders shortcut rows. Action columns stay put.
@@ -576,7 +576,7 @@ class MainWindow(finder.SearchWindow):
         self.store=store or Store()
         app = QApplication.instance()
         if not hasattr(app, "shortcut_theme"):
-            app.shortcut_theme = Theme(app, STYLE_TEMPLATE)
+            app.shortcut_theme = Theme(app, STYLE_TEMPLATE, SCHEME_CONTROLS)
         self.theme = app.shortcut_theme
         self.configure_density(self.store.get_large_mode())
         custom = custom_colors(self.store.get_colors())
@@ -782,8 +782,8 @@ class MainWindow(finder.SearchWindow):
         self.app_title = AppTitle()
         title.addWidget(self.app_title)
         self.disclosure = app_disclosure(title, lambda: self.toggle_app_table(self.active_app))
-        self.help_button=icon_button("help","Help (F1)")
-        self.settings_button=icon_button("settings","Settings (Ctrl+S)")
+        self.help_button=icon_button("help","Help (F1)",button_type=CatalogIconButton)
+        self.settings_button=icon_button("settings","Settings (Ctrl+S)",button_type=CatalogIconButton)
         self.help_button.clicked.connect(self.show_help)
         self.settings_button.clicked.connect(self.practice_dialog)
         self.title_bar.addWidget(self.help_button)

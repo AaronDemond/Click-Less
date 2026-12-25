@@ -56,11 +56,13 @@ _ROLES = {
     "key_bottom":       ("#101416", "#dce5f3", "#161b22"),
     "key_border":       ("#777f85", "#75849c", "#6e7681"),
     "white": ("#ffffff",)*len(SCHEMES),
+    "black": ("#000000",)*len(SCHEMES),
     "favorite": ("#ffbf33","#e9a200","#ffbf33"),
     "passive": ("#00863d",)*len(SCHEMES),
     "passive_hover": ("#006d35",)*len(SCHEMES),
     "focus":            ("#006bff", "#093b8e", "#58a6ff"),
     "dialog_focus":     ("#3fb950", "#000000", "#58a6ff"),
+    "icon_highlight":   ("#3fb950", "#1555bb", "#3fb950"),
     "blue_button_focus": ("#3fb950", "#000000", "#ffffff"),
     "dialog_checked_border": ("#0c1013", "#104fac", "#0d1117"),
 }
@@ -160,10 +162,11 @@ def large_mode():
 class Theme(QObject):
     changed = Signal()
 
-    def __init__(self, app, template):
+    def __init__(self, app, template, scheme_styles=None):
         super().__init__(app)
         self.app = app
         self.template = template
+        self.scheme_styles = scheme_styles or {}
         self.large_mode = False
         # Only legacy custom styles need literal substitution. Keep the normal
         # widget event path free of application-wide Python callbacks.
@@ -185,7 +188,7 @@ class Theme(QObject):
         for role in (QPalette.Text, QPalette.WindowText, QPalette.ButtonText):
             palette.setColor(QPalette.Disabled, role, color("disabled"))
         self.app.setPalette(palette)
-        self.app.setStyleSheet(stylesheet(self.template, _active))
+        self.app.setStyleSheet(stylesheet(self.template + self.scheme_styles.get(scheme, ""), _active))
         if leaving_custom:
             self.app.removeEventFilter(self)
         self.changed.emit()

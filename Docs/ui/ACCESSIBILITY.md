@@ -7,7 +7,7 @@ Current evidence is control-level: accessible names, keyboard handlers, focus po
 | Interaction | Observed behavior | Source / evidence |
 | --- | --- | --- |
 | Editor entry | Opens with application picker focus; Ctrl+F focuses picker | [MainWindow.show_editor/focus_app_search](../../clickless/ui.py) |
-| Save/cancel | Alt+S/Alt+C; explicit Enter handling on focused Save | MainWindow build_ui/eventFilter; [ButtonFocusStyle](../../clickless/__main__.py) |
+| Save/cancel | Alt+S and Alt+C invoke the editor actions. [Enter and keypad Enter](KEYBOARD_SHORTCUTS.md) activate the focused Save or Cancel button. | [MainWindow.build_ui and eventFilter](../../clickless/ui.py) |
 | Capture exit | Focus loss/editor close/app switch stops recording | MainWindow eventFilter/editor_closed/tick |
 | Finder | Search focus/retries, Up/Down navigation, Escape dismissal | [ShortcutFinder](../../clickless/finder.py); [Finder tests](../../tests/test_finder.py) |
 | Reminder | Nonactivating popup avoids taking keyboard focus | [Reminder](../../clickless/ui.py); [test_popup_cannot_accept_keyboard_focus](../../tests/test_ui.py) |
@@ -16,7 +16,7 @@ Current evidence is control-level: accessible names, keyboard handlers, focus po
 | Shortcut type | Enter with the popup closed focuses text for Typed sequence or Reference and starts recording for the other types. | MainWindow.eventFilter |
 | Settings, Train now and Passive training | [Dialog Tab order](#dialog-tab-order) and [focus styling](DESIGN_SYSTEM.md#dialog-focus-styling) | [configure_dialog_keyboard](../../clickless/ui.py) |
 | Catalog column sort | Clickable header labels with sort-direction tooltips; enable/edit/delete columns are not sortable | [CatalogHeader](../../clickless/ui.py), `sort_by_header` |
-| Icon buttons | Tooltip and accessible name supplied | widgets.icon_button |
+| Icon buttons | Keep an accessible name and tooltip even when [only the artwork changes](DESIGN_SYSTEM.md#interaction-guide). Check keyboard focus after [pointer exit](../KNOWN_ISSUES.md#theme-and-control-feedback). | [icon_button and CatalogIconButton](../../clickless/widgets.py) |
 | Long content | ElidingLabel retains full text; Finder wraps columns | [widgets.py](../../clickless/widgets.py), Finder ResultDelegate |
 | Chart | Accessible name “Uses per day”; range buttons and textual footer | [DailyChart / UsageDialog](../../clickless/usage_dialog.py) |
 

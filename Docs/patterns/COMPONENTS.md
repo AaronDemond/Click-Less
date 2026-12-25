@@ -16,7 +16,11 @@ Evidence: [UiTests.test_scrolling_rebinds_controls_and_keeps_offscreen_changes](
 
 **Reference:** `set_icon`, `ThemedIcon`, `icon_button`, `KeyCaps`, `ElidingLabel` in [widgets.py](../../clickless/widgets.py).
 
-ThemedIcon is owned by its widget and refreshes cached artwork on Theme.changed. Custom painters call `color(role)` when painting. ElidingLabel preserves full text for resizing and uses plain text. icon_button sets tooltip and accessible name.
+`ThemedIcon` is owned by its widget and refreshes artwork on `Theme.changed`. The [catalog icon button](../ui/COMPONENT_CATALOG.md) caches highlighted artwork by icon name, size and resolved color. Keep all three in the cache key so changing themes at the same size cannot reuse the previous tint. Resolve colors at paint time and use the same scale for the normal and Large layouts. Preserve the full clickable area and accessible name.
+
+For row controls, check pointer leave, keyboard focus, popup navigation and reuse separately. `ShortcutDelegate.eventFilter` handles leave and hide. `destroyEditor` closes Priority's popup before pooling. Mouse activation and keyboard navigation use different paths in `PriorityPicker`. See [known focus gaps](../KNOWN_ISSUES.md#theme-and-control-feedback).
+
+`ElidingLabel` retains the full plain text as the available width changes. `icon_button` sets both a tooltip and an accessible name. Rebind both for each shortcut.
 
 Use these helpers where their contract fits. A standalone painter such as DailyChart is an observed specialized component, not a mandate to build all visualization with that API. Tokens and sizing observations belong in [design system](../ui/DESIGN_SYSTEM.md).
 

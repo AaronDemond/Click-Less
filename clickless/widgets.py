@@ -1,9 +1,9 @@
 from __future__ import annotations
-from PySide6.QtCore import Qt, QRectF, QSize, Signal, QSignalBlocker, QObject
-from PySide6.QtGui import QIcon, QPainter, QPen, QPixmap, QLinearGradient, QFont, QFontMetrics
+from PySide6.QtCore import Qt, QEvent, QRectF, QSize, Signal, QSignalBlocker, QObject
+from PySide6.QtGui import QIcon, QPainter, QPainterPath, QPen, QPixmap, QLinearGradient, QFont, QFontMetrics
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QWidget, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-                              QStyledItemDelegate, QStyleOptionViewItem, QStyle, QFrame, QComboBox, QCheckBox)
+                              QStyledItemDelegate, QStyleOptionViewItem, QStyleOptionComboBox, QStyle, QFrame, QComboBox, QCheckBox)
 from .windows import key_labels
 from .theme import PALETTES, color, stylesheet, large_mode
 
@@ -74,6 +74,14 @@ def set_icon(widget, name, role="text", size=28):
         widget.themed_icon = ThemedIcon(widget, name, role, size)
 
 
+ICON_HIGHLIGHT_SCALE = 1.10
+
+
+def uses_icon_highlight(widget):
+    theme = getattr(QApplication.instance(), "shortcut_theme", None)
+    return widget.isEnabled() and theme is not None and theme.scheme in PALETTES
+
+
 class PriorityPicker(QComboBox):
     def __init__(self, shortcut):
         super().__init__()
@@ -82,6 +90,55 @@ class PriorityPicker(QComboBox):
         self.addItems([str(value) for value in range(1, 11)])
         self.setCurrentText(str(shortcut.priority))
         self.setFocusPolicy(Qt.StrongFocus)
+        self._mouse_selection = False
+        self.view().viewport().installEventFilter(self)
+        self.activated.connect(self._release_mouse_focus)
+
+    def paintEvent(self, event):
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        arrow = self.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxArrow, self)
+        draw_arrow = uses_icon_highlight(self)
+        highlighted = draw_arrow and (self.underMouse() or self.hasFocus())
+        ink = color("icon_highlight") if highlighted else option.palette.buttonText().color()
+        with QPainter(self) as painter:
+            # Keep the native frame and popup, but position the value beside the arrow.
+            self.style().drawComplexControl(QStyle.CC_ComboBox, option, painter, self)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.translate(arrow.center())
+            width = painter.fontMetrics().horizontalAdvance(option.currentText)
+            if highlighted:
+                # Scale the pair around its midpoint without resizing the editor.
+                center = -(width + 5) / 2
+                painter.translate(center, 0)
+                painter.scale(ICON_HIGHLIGHT_SCALE, ICON_HIGHLIGHT_SCALE)
+                painter.translate(-center, 0)
+            painter.setPen(ink)
+            label = QRectF(-self.width(), -self.height() / 2, self.width() - 11, self.height())
+            painter.drawText(label, Qt.AlignRight | Qt.AlignVCenter, option.currentText)
+            if not draw_arrow:
+                return
+            painter.setPen(QPen(ink, 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            path = QPainterPath()
+            path.moveTo(-6, -3)
+            path.lineTo(0, 3)
+            path.lineTo(6, -3)
+            painter.drawPath(path)
+
+    def eventFilter(self, watched, event):
+        # Qt handles popup clicks on the viewport before the view emits clicked.
+        if event.type() == QEvent.MouseButtonRelease:
+            self._mouse_selection = event.button() == Qt.LeftButton
+        return super().eventFilter(watched, event)
+
+    def showPopup(self):
+        self._mouse_selection = False
+        super().showPopup()
+
+    def _release_mouse_focus(self):
+        if self._mouse_selection:
+            self._mouse_selection = False
+            self.clearFocus()
 
     def wheelEvent(self, event):
         # Scrolling the table should never change a saved priority.
@@ -97,8 +154,38 @@ class CatalogButton(QPushButton):
         super().mousePressEvent(event)
 
 
-def icon_button(name, tooltip, role="text", size=28):
-    button = CatalogButton()
+class CatalogIconButton(CatalogButton):
+    """Scale and recolor the artwork without resizing the click target."""
+
+    def leaveEvent(self, event):
+        if uses_icon_highlight(self):
+            self.clearFocus()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event):
+        if not uses_icon_highlight(self):
+            return super().paintEvent(event)
+        highlighted = self.underMouse() or self.hasFocus()
+        size = self.iconSize().width()
+        artwork = self.icon()
+        side = size
+        if highlighted:
+            side *= ICON_HIGHLIGHT_SCALE
+            key = (self.themed_icon.name, size, color("icon_highlight").name())
+            if getattr(self, "_highlight_key", None) != key:
+                self._highlight_icon = icon(self.themed_icon.name, "icon_highlight", round(side))
+                self._highlight_key = key
+            artwork = self._highlight_icon
+        target = QRectF(0, 0, side, side)
+        target.moveCenter(QRectF(self.rect()).center())
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            pixmap = artwork.pixmap(round(side * self.devicePixelRatioF()))
+            painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
+
+
+def icon_button(name, tooltip, role="text", size=28, *, button_type=CatalogButton):
+    button = button_type()
     button.setObjectName("iconButton")
     set_icon(button, name, role, size)
     button.setIconSize(QSize(size,size))
@@ -198,6 +285,11 @@ class KeycapLayout:
                 painter.drawText(rect, Qt.AlignCenter, label)
 
 
+def classic_theme():
+    theme = getattr(QApplication.instance(), "shortcut_theme", None)
+    return theme is not None and theme.scheme == "classic"
+
+
 class KeyCaps(QWidget):
     clicked = Signal()
     def __init__(self, keys=(), parent=None, capture=False):
@@ -208,6 +300,7 @@ class KeyCaps(QWidget):
         self.setMinimumHeight(38 if large_mode() else 30)
         self.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Preferred)
         if capture:
+            self.setAttribute(Qt.WA_Hover)
             self.setObjectName("keyCapture")
             self.setCursor(Qt.PointingHandCursor)
             self.setFocusPolicy(Qt.StrongFocus)
@@ -242,7 +335,7 @@ class KeyCaps(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         if self.capture:
-            highlighted = self.hasFocus() or self.recording
+            highlighted = self.hasFocus() or self.recording or (classic_theme() and self.underMouse())
             painter.setPen(QPen(color("dialog_focus" if highlighted else "border"), 2 if highlighted else 1.6))
             gradient = QLinearGradient(0,0,0,self.height())
             gradient.setColorAt(0,color("field")); gradient.setColorAt(1,color("window_mid"))
@@ -267,6 +360,29 @@ class FavoriteBox(QCheckBox):
         font=QFont("Segoe UI Symbol")
         font.setPixelSize(35 if large_mode() else 25)
         painter.setFont(font)
+        if uses_icon_highlight(self):
+            # Keep the star's center and silhouette fixed across both states.
+            highlighted = self.hasFocus() or self.underMouse()
+            star = QPainterPath()
+            star.moveTo(0, -10)
+            for x, y in ((2.4, -3.1), (10, -3.1), (3.9, 1.5), (6.2, 9),
+                         (0, 4.5), (-6.2, 9), (-3.9, 1.5), (-10, -3.1), (-2.4, -3.1)):
+                star.lineTo(x, y)
+            star.closeSubpath()
+            painter.translate(QRectF(self.rect()).center())
+            scale = 1.35 if large_mode() else 1.0
+            if highlighted:
+                scale *= ICON_HIGHLIGHT_SCALE
+            painter.scale(scale, scale)
+            painter.setRenderHint(QPainter.Antialiasing)
+            role = "favorite" if self.isChecked() else "text"
+            pen = QPen(color("icon_highlight" if highlighted else role), 1.5)
+            pen.setJoinStyle(Qt.RoundJoin)
+            painter.setPen(pen)
+            if self.isChecked():
+                painter.setBrush(color("favorite"))
+            painter.drawPath(star.translated(0, 0.5))
+            return
         role="favorite" if self.isChecked() else "text"
         painter.setPen(color(role if self.isEnabled() else "disabled"))
         painter.drawText(self.rect(),Qt.AlignCenter,"★" if self.isChecked() else "☆")
@@ -287,7 +403,7 @@ class CheckListDelegate(QStyledItemDelegate):
 
     def paint(self, painter, option, index):
         super().paint(painter, option, index)
-        if option.state & QStyle.State_HasFocus:
+        if option.state & QStyle.State_HasFocus or (classic_theme() and option.state & QStyle.State_MouseOver):
             item = QStyleOptionViewItem(option)
             self.initStyleOption(item, index)
             rect = item.widget.style().subElementRect(QStyle.SE_ItemViewItemCheckIndicator,
@@ -339,6 +455,8 @@ class ShortcutDelegate(QStyledItemDelegate):
                 layout.setContentsMargins(0,0,0,0)
                 layout.setAlignment(Qt.AlignCenter)
                 check=QCheckBox() if column==0 else FavoriteBox()
+                if column == 6:
+                    check.installEventFilter(self)
                 layout.addWidget(check)
                 callback=self.window.toggle_enabled if column==0 else self.window.update_favorite
                 check.toggled.connect(lambda checked:callback(widget.sid,checked))
@@ -350,13 +468,15 @@ class ShortcutDelegate(QStyledItemDelegate):
                 widget.setParent(parent)
                 widget.currentIndexChanged.connect(lambda value:self.window.update_priority(widget.sid,value+1))
             else:
-                widget=icon_button(self.actions[column][0],"",size=20)
+                widget=icon_button(self.actions[column][0],"",size=20,button_type=CatalogIconButton)
                 widget.setMaximumSize(16777215,16777215)
                 widget.setMinimumSize(0,0)
                 widget.setParent(parent)
                 callback={9:self.window.open_usage, 7:self.window.open_editor, 8:self.window.delete}[column]
                 widget.clicked.connect(lambda:callback(widget.sid))
         widget.control_column=column
+        if column == 5 or column in self.actions:
+            widget.installEventFilter(self)
         self.size_editor(widget)
         return widget
 
@@ -408,10 +528,19 @@ class ShortcutDelegate(QStyledItemDelegate):
             return super().destroyEditor(widget,index)
         if column==5:
             widget.hidePopup()
+        if column == 5 or column in self.actions:
+            widget.clearFocus()
         widget.hide()
         self.available[column].append(widget)
 
     def eventFilter(self,widget,event):
+        # A focused editor can outlive its hover and be reused for another row.
+        if event.type() in (QEvent.Leave, QEvent.Hide) and isinstance(widget, (CatalogButton, FavoriteBox, PriorityPicker)):
+            # Moving from the picker into its popup must leave the list usable.
+            if isinstance(widget, PriorityPicker) and event.type() == QEvent.Leave and widget.view().isVisible():
+                return False
+            widget.clearFocus()
+            widget.update()
         # These controls save on their own signals, without Qt editing the text cells.
         return False
 
@@ -626,7 +755,50 @@ QFrame#sidebar[compact="true"] QListWidget, QFrame#sidebar[compact="true"] QLine
 QFrame#catalog[compact="true"] QLabel#selectionCount {font-size:13px;}
 QFrame#catalog[compact="true"] QLabel#appTitle {font-size:21px;}
 '''
-STYLE = stylesheet(STYLE_TEMPLATE, PALETTES["classic"])
+CLASSIC_CONTROLS = '''
+QFrame#catalog QPushButton#passive, QPushButton#practiceBegin:enabled {
+    background:transparent; color:$text; border:1px solid $border;
+}
+QPushButton:enabled:!checked:hover {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 $button_top,stop:1 $button);
+}
+QPushButton:enabled:!checked:hover, QPushButton:enabled:!checked:focus,
+QPushButton#settingsSave:hover,
+QLineEdit:enabled:hover, QLineEdit:enabled:focus, QComboBox:enabled:hover, QComboBox:enabled:focus,
+QDoubleSpinBox:enabled:hover, QDoubleSpinBox:enabled:focus,
+QFrame#catalog QLineEdit:hover, QFrame#catalog QLineEdit:focus,
+QFrame#sidebar QLineEdit:hover, QFrame#sidebar QLineEdit:focus,
+QCheckBox::indicator:enabled:!checked:hover, QCheckBox::indicator:enabled:!checked:focus {
+    border:2px solid $dialog_focus;
+}
+QFrame#catalog QPushButton:enabled:hover, QFrame#catalog QPushButton:enabled:focus,
+QFrame#sidebar QPushButton:enabled:hover, QFrame#sidebar QPushButton:enabled:focus,
+QFrame#catalog QPushButton#addShortcut:hover, QFrame#catalog QPushButton#addShortcut:focus,
+QFrame#catalog QPushButton#passive:hover, QFrame#catalog QPushButton#passive:focus,
+QFrame#catalog QPushButton#appDisclosure:hover, QFrame#catalog QPushButton#appDisclosure:focus,
+QFrame#catalog QPushButton#catalogTab:hover, QFrame#catalog QPushButton#catalogTab:focus,
+QFrame#catalog QPushButton#clearSelection:hover, QFrame#catalog QPushButton#clearSelection:focus,
+QPushButton#practiceBegin:enabled:hover, QPushButton#practiceBegin:enabled:focus,
+QPushButton#iconButton:hover, QPushButton#iconButton:focus {
+    background:transparent; border:2px solid $dialog_focus;
+}
+QComboBox QLineEdit:enabled:hover, QComboBox QLineEdit:enabled:focus,
+QDoubleSpinBox QLineEdit:enabled:hover, QDoubleSpinBox QLineEdit:enabled:focus {border:none;}
+QFrame#catalog QPushButton#trainNow:focus {border:2px solid $black;}
+QPushButton#primary:focus, QDialog#shortcutDialog QPushButton#editorSave:focus,
+QDialog#practiceDialog QPushButton:checked:focus, QDialog#trainingDialog QPushButton:checked:focus,
+QDialog QPushButton:checked:focus {border-color:$black;}
+'''
+ICON_CONTROLS = '''
+QFrame#catalog CatalogIconButton#iconButton:hover, QFrame#catalog CatalogIconButton#iconButton:focus {
+    background:transparent; border:none;
+}
+QTreeWidget#catalogTable PriorityPicker:hover, QTreeWidget#catalogTable PriorityPicker:focus {border:none;}
+QTreeWidget#catalogTable PriorityPicker::down-arrow:enabled {image:none; width:0; height:0;}
+'''
+SCHEME_CONTROLS = {scheme: ICON_CONTROLS for scheme in PALETTES}
+SCHEME_CONTROLS["classic"] = CLASSIC_CONTROLS + ICON_CONTROLS
+STYLE = stylesheet(STYLE_TEMPLATE + SCHEME_CONTROLS["classic"], PALETTES["classic"])
 
 
 # Size overrides only. Color, interaction and narrow-window rules stay shared.

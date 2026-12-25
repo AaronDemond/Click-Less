@@ -25,7 +25,7 @@ For Tab, Shift+Tab and focused Enter handling in Settings, Train now and Passive
 | Ctrl+Shift+N | Add category / add_category | Editor QShortcut |
 | Alt+S / Alt+C | Save / cancel | Editor |
 | Enter on Shortcut type | Focus the text field or begin capture | Editor, with the type list closed |
-| Enter on Save | save_button.click | Focused editor Save, explicit event filter |
+| Return or keypad Enter on Save or Cancel | Click the focused button once. Cancel rejects the editor and discards the draft. | Add/Edit Shortcut, [MainWindow.eventFilter](../../clickless/ui.py) ignores automatic repeats |
 | Escape | `_cancel_group_drag` or `clear_main_focus` | Main window. During an application-group drag the event filter consumes Escape and does not clear focus. |
 | Ctrl+Alt+Shift+S | Finder invocation | Global Windows hotkey with hook fallback |
 | Up/Down | Browse matches | Finder search field |

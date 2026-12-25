@@ -59,8 +59,10 @@ class SquareCornerTests(unittest.TestCase):
                         w.browse_button, w.add_category_button, w.save_button, w.cancel_button):
             with self.subTest(control=control):
                 image = self.focus_image(control)
-                self.assert_border(image, color("dialog_focus"))
-                self.assertEqual(image.pixelColor(1, image.height() // 2).name(), expected)
+                orange = scheme == "classic" and control is w.save_button
+                self.assert_border(image, color("black" if orange else "dialog_focus"))
+                self.assertEqual(image.pixelColor(1, image.height() // 2).name(),
+                                 "#000000" if orange else expected)
 
     def test_light_editor_focus(self):
         """Every field and button gets a square black two-pixel focus border,
@@ -74,8 +76,8 @@ class SquareCornerTests(unittest.TestCase):
         self.assertEqual(color("blue_button_focus").name(), "#ffffff")
 
     def test_classic_editor_focus(self):
-        """Classic shares the green focus color with the other dialogs.
-        The orange primary fill must remain independent of that focus color."""
+        """Classic uses green except for the black border on orange Save.
+        The primary fill must remain orange when the button receives focus."""
         self.check_editor_focus("classic", "#3fb950")
         self.assertEqual(color("primary").name(), "#ff9100")
 
