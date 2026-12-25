@@ -45,12 +45,75 @@ class SquareCornerTests(unittest.TestCase):
                 role = "primary_border" if widget is w.save_button else "border"
                 self.assert_border(widget.grab().toImage(), color(role))
 
+    def focus_image(self, control):
+        control.setFocus(Qt.TabFocusReason)
+        self.app.processEvents()
+        self.assertTrue(control.hasFocus())
+        return control.grab().toImage()
+
+    def check_editor_focus(self, scheme, expected):
+        w = self.window
+        w.theme.apply(scheme)
+        self.assertEqual(color("dialog_focus").name(), expected)
+        for control in (w.app_combo, w.shortcut_mode, w.action, w.category,
+                        w.browse_button, w.add_category_button, w.save_button, w.cancel_button):
+            with self.subTest(control=control):
+                image = self.focus_image(control)
+                self.assert_border(image, color("dialog_focus"))
+                self.assertEqual(image.pixelColor(1, image.height() // 2).name(), expected)
+
+    def test_light_editor_focus(self):
+        """Every field and button gets a square black two-pixel focus border,
+        including the editable category combo and narrow plus button."""
+        self.check_editor_focus("light", "#000000")
+
+    def test_github_editor_focus(self):
+        """GitHub Dark uses blue edges even on the green editor Save button.
+        The white focus exception belongs to blue buttons such as Settings Save."""
+        self.check_editor_focus("github", "#58a6ff")
+        self.assertEqual(color("blue_button_focus").name(), "#ffffff")
+
+    def test_classic_editor_focus(self):
+        """Classic shares the green focus color with the other dialogs.
+        The orange primary fill must remain independent of that focus color."""
+        self.check_editor_focus("classic", "#3fb950")
+        self.assertEqual(color("primary").name(), "#ff9100")
+
+    def test_focus_moves(self):
+        """Moving focus off Save returns its ordinary primary border.
+        The next button must carry the focus outline on all four corners."""
+        w = self.window
+        self.assert_border(self.focus_image(w.save_button), color("dialog_focus"))
+        self.assert_border(self.focus_image(w.cancel_button), color("dialog_focus"))
+        self.assert_border(w.save_button.grab().toImage(), color("primary_border"))
+
+    def test_large_focus_geometry(self):
+        """In Large mode, moving focus through the form must keep the field
+        and button rectangles stable while preserving the focused outline."""
+        w = self.window
+        w.preview_density(True, None)
+        self.app.processEvents()
+        controls = (w.app_combo, w.action, w.category, w.browse_button, w.save_button, w.cancel_button)
+        initial = [control.geometry() for control in controls]
+        for control in controls:
+            self.assert_border(self.focus_image(control), color("dialog_focus"))
+            self.assertEqual([item.geometry() for item in controls], initial)
+
     def test_recording_border(self):
-        """Starting capture replaces the prompt and highlights the frame.
-        Its accent stroke should still reach all four inside corners."""
-        capture = self.window.capture
-        capture.recording = True
-        self.assert_border(capture.grab().toImage(), color("accent"), inset=1)
+        """Tab into recording, then switch to sequence entry. The custom frame,
+        text field and checkbox indicator all follow the same focus palette."""
+        w = self.window
+        ink = color("dialog_focus")
+        self.assert_border(self.focus_image(w.capture), ink, inset=1)
+        self.assertTrue(w.capture.recording)
+        w.shortcut_mode.setCurrentIndex(1)
+        self.assert_border(self.focus_image(w.sequence_input), ink)
+        w.sequence_input.setText("long sequence")
+        for checked in (False, True):
+            w.sequence_override.setChecked(checked)
+            image = self.focus_image(w.sequence_override)
+            self.assertGreaterEqual(max(sum(image.pixelColor(x, y) == ink for y in range(image.height()))
+                                        for x in range(10)), 10)
 
     def test_keyboard_focus(self):
         """Tab focus needs a visible rectangular cue on both button backgrounds.
@@ -61,7 +124,7 @@ class SquareCornerTests(unittest.TestCase):
                 button.setFocus(Qt.TabFocusReason)
                 self.app.processEvents()
                 self.assertTrue(button.hasFocus())
-                self.assert_border(button.grab().toImage(), color("focus"))
+                self.assert_border(button.grab().toImage(), color("dialog_focus"))
                 option = QStyleOptionButton()
                 option.initFrom(button)
                 image = QImage(button.size(), QImage.Format_ARGB32)

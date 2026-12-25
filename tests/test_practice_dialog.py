@@ -349,7 +349,7 @@ class PracticeDialogTests(unittest.TestCase):
             save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save)
             combo = dialog.findChild(QComboBox, "colorScheme")
             for name, expected in (("GitHub Dark", "#ffffff"), ("Light", "#000000"),
-                                   ("Classic", "#ff9100")):
+                                   ("Classic", "#3fb950")):
                 combo.setFocus()
                 combo.setCurrentText(name)
                 self.app.processEvents()
@@ -397,7 +397,7 @@ class PracticeDialogTests(unittest.TestCase):
             dialog.reject()
             return dialog.result()
         with patch.object(QDialog, "exec", inspect):
-            for scheme, expected in (("light", "#000000"), ("classic", "#ff9100"),
+            for scheme, expected in (("light", "#000000"), ("classic", "#3fb950"),
                                      ("github", "#58a6ff")):
                 with self.subTest(scheme=scheme):
                     self.window.theme.apply(scheme)

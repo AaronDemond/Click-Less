@@ -242,7 +242,8 @@ class KeyCaps(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         if self.capture:
-            painter.setPen(QPen(color("accent" if self.hasFocus() or self.recording else "border"),1.6))
+            highlighted = self.hasFocus() or self.recording
+            painter.setPen(QPen(color("dialog_focus" if highlighted else "border"), 2 if highlighted else 1.6))
             gradient = QLinearGradient(0,0,0,self.height())
             gradient.setColorAt(0,color("field")); gradient.setColorAt(1,color("window_mid"))
             painter.setBrush(gradient)
@@ -482,6 +483,7 @@ QLabel#error { color: $error; font-size:10px; }
 QLineEdit, QComboBox, QDoubleSpinBox { border: 1px solid $border; border-radius:0; padding: 5px 10px; min-height: 21px; background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 $field_top,stop:1 $field); selection-background-color: $selection; selection-color: $text; }
 QLineEdit:focus,QComboBox:focus,QDoubleSpinBox:focus { border: 1px solid $accent; }
 QDialog#trainingDialog QComboBox:focus, QDialog#settingsDialog QComboBox:focus,
+QDialog#shortcutDialog QComboBox:focus, QDialog#shortcutDialog QFrame#panel > QLineEdit:focus,
 QDialog#settingsDialog QLineEdit:focus { border:2px solid $dialog_focus; padding:4px 9px; }
 QComboBox::drop-down { border:none; width:30px; }
 PriorityPicker { margin:4px 8px; min-height:0; padding:0 7px; border-radius:0; }
@@ -498,12 +500,13 @@ QPushButton:pressed { background: $pressed; }
 QPushButton#primary, QPushButton#editorSave, QPushButton:checked { background: $primary; color: $on_primary; border: 1px solid $primary_border; font-weight:600; }
 QPushButton#primary:hover, QPushButton#editorSave:hover { background: $primary_hover; }
 QPushButton:focus { border-color: $accent; }
-QPushButton#editorSave:focus, QPushButton#editorCancel:focus { border:3px solid $focus; }
-QCheckBox#largeMode, QDialog#trainingDialog QCheckBox { outline:none; padding:4px; }
+QCheckBox#largeMode, QDialog#trainingDialog QCheckBox, QDialog#shortcutDialog QCheckBox { outline:none; padding:4px; }
 QDialog#practiceDialog QPushButton:checked, QDialog#trainingDialog QPushButton:checked {
     border-color:$dialog_checked_border;
 }
+QDialog#shortcutDialog QCheckBox::indicator:focus,
 QCheckBox#largeMode::indicator:focus, QDialog#trainingDialog QCheckBox::indicator:focus { border-color:$dialog_focus; }
+QDialog#shortcutDialog QPushButton:focus,
 QDialog#settingsDialog QDialogButtonBox QPushButton:focus,
 QDialog#practiceDialog QPushButton:focus, QDialog#trainingDialog QPushButton:focus {
     border:2px solid $dialog_focus; padding:5px 11px;
@@ -529,11 +532,13 @@ QCheckBox { spacing:8px; background:transparent; }
 QCheckBox::indicator, QDialog#trainingDialog QListWidget::indicator {
     width:15px; height:15px; border:1px solid $border; border-radius:0; background:$window;
 }
+QDialog#shortcutDialog QCheckBox::indicator,
 QCheckBox#largeMode::indicator, QDialog#trainingDialog QCheckBox::indicator,
 QDialog#trainingDialog QListWidget::indicator { border-width:2px; }
 QCheckBox::indicator:checked, QDialog#trainingDialog QListWidget::indicator:checked {
     background:$primary; border:2px solid $primary_border;
 }
+QDialog#shortcutDialog QCheckBox::indicator:checked:!focus,
 QCheckBox#largeMode::indicator:checked:!focus, QDialog#trainingDialog QCheckBox::indicator:checked:!focus,
 QDialog#trainingDialog QListWidget::indicator:checked { border-color:$dialog_checked_border; }
 QCheckBox::indicator:hover { border-color:$accent; }
@@ -630,9 +635,11 @@ QWidget {font-size:15px;}
 QLabel#heading {font-size:19px;}
 QLineEdit, QComboBox, QDoubleSpinBox {padding:9px 16px; min-height:27px;}
 QDialog#trainingDialog QComboBox:focus, QDialog#settingsDialog QComboBox:focus,
+QDialog#shortcutDialog QComboBox:focus, QDialog#shortcutDialog QFrame#panel > QLineEdit:focus,
 QDialog#settingsDialog QLineEdit:focus {padding:8px 15px;}
 PriorityPicker {min-height:0; padding:0 7px;}
 QPushButton {padding:9px 18px;}
+QDialog#shortcutDialog QPushButton:focus {padding:8px 17px;}
 QPushButton#add {font-size:16px; padding:5px 16px;}
 QListWidget::item {padding:6px;}
 QHeaderView::section {font-size:15px; height:40px;}

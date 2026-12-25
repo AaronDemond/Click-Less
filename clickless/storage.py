@@ -692,6 +692,29 @@ class Store:
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO metadata(key,value) VALUES('practice_settings',?)",(json.dumps(settings),))
 
+    def catalog_view(self):
+        row = self.db.execute("SELECT value FROM metadata WHERE key='catalog_view'").fetchone()
+        if not row:
+            return None
+        try:
+            view = json.loads(row[0])
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(view, dict) or not isinstance(view.get("grouped"), bool):
+            return None
+        for key in ("selected", "folded", "expanded"):
+            ids = view.get(key)
+            if not isinstance(ids, list) or not all(isinstance(app_id, str) for app_id in ids):
+                return None
+        return view
+
+    def save_catalog_view(self, selected, folded, grouped, expanded):
+        view = dict(selected=selected, folded=sorted(folded), grouped=grouped, expanded=sorted(expanded))
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO metadata(key,value) VALUES('catalog_view',?)",
+                (json.dumps(view),))
+
     def app_order(self):
         row=self.db.execute("SELECT value FROM metadata WHERE key='app_order'").fetchone()
         if not row:

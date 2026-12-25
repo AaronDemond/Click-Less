@@ -60,8 +60,8 @@ _ROLES = {
     "passive": ("#00863d",)*len(SCHEMES),
     "passive_hover": ("#006d35",)*len(SCHEMES),
     "focus":            ("#006bff", "#093b8e", "#58a6ff"),
-    "dialog_focus":     ("#ff9100", "#000000", "#58a6ff"),
-    "blue_button_focus": ("#ff9100", "#000000", "#ffffff"),
+    "dialog_focus":     ("#3fb950", "#000000", "#58a6ff"),
+    "blue_button_focus": ("#3fb950", "#000000", "#ffffff"),
     "dialog_checked_border": ("#0c1013", "#104fac", "#0d1117"),
 }
 

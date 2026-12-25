@@ -139,7 +139,7 @@ class SchemeTests(unittest.TestCase):
                     self.assertEqual(window.theme.scheme, "classic")
                     self.assertEqual(store.get_color_scheme(), retired)
                     self.assertEqual(store.get_colors(), custom)
-                    self.assertEqual(color("dialog_focus").name(), "#ff9100")
+                    self.assertEqual(color("dialog_focus").name(), "#3fb950")
                 finally:
                     window.close()
 
@@ -148,7 +148,7 @@ class SchemeTests(unittest.TestCase):
         both to the original Light palette without persisting the preview.
         """
         self.open_window()
-        for name, expected in (("Classic", "#ff9100"), ("GitHub Dark", "#58a6ff")):
+        for name, expected in (("Classic", "#3fb950"), ("GitHub Dark", "#58a6ff")):
             def inspect(combo):
                 self.assertEqual(color("dialog_focus").name(), expected)
                 self.assertIn("border:2px solid " + expected, self.app.styleSheet())

@@ -641,6 +641,7 @@ class MainWindow(finder.SearchWindow):
         self.build_ui()
         self.size_controls()
         self.refresh_apps()
+        self.restore_catalog_view(merged)
         self.refresh_table()
         self.setup_tray()
         self.theme.changed.connect(self.refresh_theme_icons)
@@ -909,6 +910,7 @@ class MainWindow(finder.SearchWindow):
         self.empty.setAlignment(Qt.AlignCenter); self.empty.setObjectName("mutedText"); self.empty.setStyleSheet("font-size:13px;")
 
         self.editor=QDialog(self)
+        self.editor.setObjectName("shortcutDialog")
         self.editor.setMinimumWidth(400)
         self.editor.finished.connect(self.editor_closed)
         editor_layout=QVBoxLayout(self.editor)
@@ -984,11 +986,12 @@ class MainWindow(finder.SearchWindow):
         self.save_button.clicked.connect(self.save)
         self.save_button.setShortcut(QKeySequence("Alt+S"))
         self.save_button.setToolTip("Save (Alt+S)")
-        self.save_button.installEventFilter(self)
         self.cancel_button=QPushButton("Cancel"); self.cancel_button.setObjectName("editorCancel")
         self.cancel_button.clicked.connect(self.editor.reject)
         self.cancel_button.setShortcut(QKeySequence("Alt+C"))
         self.cancel_button.setToolTip("Cancel (Alt+C)")
+        for button in (self.save_button, self.cancel_button):
+            button.installEventFilter(self)
         buttons.addWidget(self.save_button); buttons.addWidget(self.cancel_button); right.addLayout(buttons)
         for button in (browse,self.add_category_button,self.save_button,self.cancel_button):
             button.setAutoDefault(False)
@@ -1142,6 +1145,22 @@ class MainWindow(finder.SearchWindow):
         self.transfer_bar.setMinimumHeight(self.bulk_bar.sizeHint().height())
         self.bulk_bar.setMinimumHeight(self.transfer_bar.sizeHint().height())
         self.resize_columns()
+
+    def restore_catalog_view(self, remapped):
+        view = self.store.catalog_view()
+        if view is None:
+            return
+
+        def mapped_ids(key):
+            return (remapped.get(app_id, app_id) for app_id in view[key])
+
+        # The first sidebar rebuild removes unavailable selections and chooses a fallback.
+        self.selected_apps = list(dict.fromkeys(mapped_ids("selected")))
+        self.grouped = view["grouped"]
+        if not self.grouped:
+            self.folded_apps = set(mapped_ids("folded")).intersection(self.selected_apps)
+        # Newly discovered groups keep the default collapsed state.
+        self.collapsed.difference_update(mapped_ids("expanded"))
 
     def rebuild_sidebar(self):
         counts=Counter(s.app_id for s in self.shortcuts)
@@ -1370,10 +1389,10 @@ class MainWindow(finder.SearchWindow):
                 self.capture.recording=True; self.capture.update()
                 self.start_capture()
             return True
-        if (hasattr(self,"save_button") and watched is self.save_button
+        if (hasattr(self,"cancel_button") and watched in (self.save_button, self.cancel_button)
                 and event.type()==QEvent.KeyPress and not event.isAutoRepeat()
                 and event.key() in (Qt.Key_Return,Qt.Key_Enter)):
-            self.save_button.click()
+            watched.click()
             return True
         if hasattr(self,"table") and watched is self.table.viewport() and event.type()==QEvent.Resize:
             QTimer.singleShot(0,self.resize_columns)
@@ -2648,6 +2667,7 @@ class MainWindow(finder.SearchWindow):
         if new_ids:
             remapped=self.store.merge_discovered_apps(apps)
             self.selected_apps = list(dict.fromkeys(remapped.get(key, key) for key in self.selected_apps))
+            self.folded_apps = {remapped.get(key, key) for key in self.folded_apps}
             self.app_anchor = remapped.get(self.app_anchor, self.app_anchor)
             self.active_app=remapped.get(self.active_app,self.active_app)
             self.app_order=self.store.app_order()
@@ -3498,6 +3518,11 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
     def closeEvent(self,event):
         if not self._closing:
             self._cancel_group_drag()
+            try:
+                self.store.save_catalog_view(self.selected_apps, self.folded_apps, self.grouped,
+                                             self.table_groups.keys() - self.collapsed)
+            except sqlite3.Error as error:
+                self.show_warning(f"Could not save the application view: {error}")
             self.cancel_search()
             self.theme.changed.disconnect(self.refresh_theme_icons)
             self.finder.close()
