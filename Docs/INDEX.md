@@ -11,6 +11,7 @@ Choose the row closest to your task. Follow related links only as needed. For a 
 | Run background work                                     | [Async operations](patterns/ASYNC_OPERATIONS.md)                                       | [Errors](patterns/ERROR_HANDLING.md)                   |
 | Find an existing control                                | [Component catalog](ui/COMPONENT_CATALOG.md)                                           | [Design system](ui/DESIGN_SYSTEM.md)                   |
 | Create or extend a component                            | [Component conventions](patterns/COMPONENTS.md)                                        | [Accessibility](ui/ACCESSIBILITY.md)                   |
+| Change dialog focus or Tab order                        | [Dialog Tab order](ui/ACCESSIBILITY.md#dialog-tab-order)                               | [Focus styling](ui/DESIGN_SYSTEM.md#dialog-focus-styling) |
 | Add a command or key binding                            | [Keyboard shortcuts](ui/KEYBOARD_SHORTCUTS.md)                                         | [Event handling](patterns/EVENT_HANDLING.md)           |
 | Define a feature or change its behavior                 | [Feature template](features/TEMPLATE.md)                                               | [Change workflow](workflows/CHANGE.md)                 |
 | Handle external input or sensitive data                 | [Trust boundaries](security/BOUNDARIES.md)                                             | [Errors](patterns/ERROR_HANDLING.md)                   |

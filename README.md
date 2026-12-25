@@ -122,7 +122,7 @@ Import history is available for imports made since the history feature was added
 
 ## Customize the appearance
 
-Open **Settings → Color scheme** to preview Classic (the default), Light, Midnight Forest, Amethyst, or GitHub Dark. **Save** remembers your choice. **Cancel** or closing Settings restores the previous appearance.
+Open **Settings → Color scheme** to preview Classic, Light (the default), or GitHub Dark. **Save** remembers your choice. **Cancel** or closing Settings restores the previous appearance.
 
 Press **Ctrl+Shift+C** to customize background, text, accent, and border colors. Save to make **Custom** available in Settings. Switching to a preset keeps your saved custom colors. **Reset colors** previews Classic.
 

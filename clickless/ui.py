@@ -10,9 +10,9 @@ import threading
 import time
 import uuid
 
-from PySide6.QtCore import (Qt, QItemSelectionModel, QModelIndex, QPoint, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
+from PySide6.QtCore import (Qt, QItemSelectionModel, QModelIndex, QLocale, QPoint, QRect, QSize, QFileInfo, QObject, Signal, QTimer, QEvent,
                             QSaveFile, QIODevice, QEasingCurve, QVariantAnimation)
-from PySide6.QtGui import (QAction, QColor, QCursor, QFont, QIcon, QPainter, QPixmap,
+from PySide6.QtGui import (QAction, QColor, QCursor, QDoubleValidator, QIntValidator, QFont, QIcon, QPainter, QPixmap,
                            QShortcut, QKeySequence, QRegion)
 from PySide6.QtWidgets import (QApplication, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
     QLabel, QPushButton, QLineEdit, QListWidget, QListWidgetItem, QTreeWidget,
@@ -30,13 +30,115 @@ from .usage_dialog import UsageDialog
 from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows, resolve_destination
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import WindowsObserver, discover_applications, app_from_path, key_labels
-from .widgets import STYLE_TEMPLATE, LARGE_STYLE, icon, icon_button, set_icon, ElidingLabel, KeyCaps, ShortcutDelegate, AppDelegate
+from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, icon, icon_button, set_icon, ElidingLabel,
+                      KeyCaps, ShortcutDelegate, AppDelegate, CheckListDelegate, CatalogButton)
 
 
 # Logical columns whose header click reorders shortcut rows. Action columns stay put.
 
 SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
 HEADER_TITLES = {1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite"}
+
+
+class TrainingCategoryList(QListWidget):
+    """Treat each category as a Tab stop, leaving the list at either end."""
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() == Qt.TabFocusReason:
+            self.setCurrentRow(0)
+        elif event.reason() == Qt.BacktabFocusReason:
+            self.setCurrentRow(self.count() - 1)
+
+    def focusNextPrevChild(self, forward):
+        row = self.currentRow() + (1 if forward else -1)
+        if self.hasFocus() and 0 <= row < self.count():
+            self.setCurrentRow(row)
+            return True
+        return super().focusNextPrevChild(forward)
+
+
+class ModeButton(QPushButton):
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        # Qt gives an exclusive group one Tab stop on focus. Keep every mode reachable.
+        if self.group():
+            for button in self.group().buttons():
+                button.setFocusPolicy(Qt.StrongFocus)
+
+
+def configure_dialog_keyboard(dialog, *order):
+    """Tab through the form in reading order and activate only the focused control."""
+    for current, following in zip(order, order[1:]):
+        dialog.setTabOrder(current, following)
+    next(control for control in order if control.isEnabled()).setFocus()
+
+    for control in order:
+        if isinstance(control, (QPushButton, QCheckBox)):
+            activate = control.click
+        elif isinstance(control, QListWidget):
+            control.setItemDelegate(CheckListDelegate(control, inset=isinstance(control, TrainingCategoryList)))
+
+            def activate(view=control):
+                item = view.currentItem()
+                if item is not None and not item.isHidden():
+                    item.setCheckState(Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked)
+        else:
+            continue
+        for key in (Qt.Key_Return, Qt.Key_Enter):
+            shortcut = QShortcut(QKeySequence(key), control)
+            shortcut.setContext(Qt.WidgetShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(activate)
+
+
+class PracticeNumberEdit(QLineEdit):
+    """Keep manual-entry validation while allowing keyboard and wheel adjustments."""
+
+    def __init__(self, value, minimum, maximum, decimals, step):
+        super().__init__()
+        self.decimals = decimals
+        self.step = step
+        self.wheel_delta = 0
+        locale = self.locale()
+        locale.setNumberOptions(QLocale.RejectGroupSeparator | QLocale.OmitGroupSeparator)
+        if decimals:
+            validator = QDoubleValidator(minimum, maximum, decimals, self)
+            validator.setNotation(QDoubleValidator.StandardNotation)
+        else:
+            validator = QIntValidator(minimum, maximum, self)
+        validator.setLocale(locale)
+        self.setValidator(validator)
+        self.setText(locale.toString(float(value), "f", decimals))
+        self.setToolTip(f"Enter a value from {minimum} to {maximum}.")
+
+    def value(self):
+        locale = self.validator().locale()
+        if self.decimals:
+            return locale.toDouble(self.text())[0]
+        return locale.toInt(self.text())[0]
+
+    def adjust_value(self, steps):
+        if not self.hasAcceptableInput():
+            return
+        validator = self.validator()
+        value = max(validator.bottom(), min(validator.top(), self.value() + steps * self.step))
+        self.setText(validator.locale().toString(float(value), "f", self.decimals))
+        self.selectAll()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Up, Qt.Key_Down):
+            self.adjust_value(1 if event.key() == Qt.Key_Up else -1)
+            return
+        super().keyPressEvent(event)
+
+    def wheelEvent(self, event):
+        self.wheel_delta += event.angleDelta().y()
+        steps = int(self.wheel_delta / 120)
+        if steps:
+            self.wheel_delta -= steps * 120
+            self.adjust_value(steps)
+        event.accept()
 
 
 class ShortcutTable(QTreeWidget):
@@ -130,10 +232,18 @@ def line(name="separator"):
     return widget
 
 
+class CatalogTab(QPushButton):
+    def sizeHint(self):
+        # Qt caches the initial label width even when selection changes its weight.
+        size = super().sizeHint()
+        size.setWidth(size.width() + self.fontMetrics().horizontalAdvance(" "))
+        return size
+
+
 def catalog_tabs(parent):
     tabs = QButtonGroup(parent)
     for index, label in enumerate(("All shortcuts", "Selected", "Favorites")):
-        button = QPushButton(label)
+        button = CatalogTab(label)
         button.setObjectName("catalogTab")
         button.setCheckable(True)
         tabs.addButton(button, index)
@@ -607,7 +717,7 @@ class MainWindow(finder.SearchWindow):
         self.search_gap = inset.itemAt(inset.count()-1).spacerItem()
         inset.addWidget(line())
         side.addLayout(inset)
-        self.app_menu=QPushButton("Applications")
+        self.app_menu=CatalogButton("Applications")
         self.app_menu.setObjectName("applications")
         self.app_menu.setToolTip("All applications, settings and help")
         menu=QMenu(self.app_menu)
@@ -640,8 +750,8 @@ class MainWindow(finder.SearchWindow):
         self.transfer=QGridLayout()
         transfer_layout.addLayout(self.transfer)
         transfer_layout.addStretch()
-        self.import_button=QPushButton("Import")
-        self.export_button=QPushButton("Export")
+        self.import_button=CatalogButton("Import")
+        self.export_button=CatalogButton("Export")
         self.import_button.clicked.connect(self.import_markdown)
         self.export_button.clicked.connect(self.export_backup)
         for col,(button,name) in enumerate(((self.import_button,"import"),(self.export_button,"export"))):
@@ -677,7 +787,7 @@ class MainWindow(finder.SearchWindow):
         self.settings_button.clicked.connect(self.practice_dialog)
         self.title_bar.addWidget(self.help_button)
         self.title_bar.addWidget(self.settings_button)
-        self.add_button=QPushButton("Add shortcut")
+        self.add_button=CatalogButton("Add shortcut")
         self.add_button.setObjectName("addShortcut")
         set_icon(self.add_button,"plus")
         self.add_button.clicked.connect(self.add_shortcut)
@@ -688,9 +798,11 @@ class MainWindow(finder.SearchWindow):
         self.filters.setSpacing(0)
         self.tabs = catalog_tabs(self)
         for index, button in enumerate(self.tabs.buttons()):
-            self.filters.addWidget(button, 0, index, Qt.AlignBottom)
+            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Minimum)
+            self.filters.addWidget(button, 1, index)
         self.tabs.idClicked.connect(lambda tab: self.filter_app_tab(self.active_app, tab))
         self.table_search=QLineEdit()
+        self.table_search.setObjectName("catalogSearch")
         self.table_search.setAccessibleName("Search shortcuts")
         self.table_search.installEventFilter(self)
         self.table_search.setClearButtonEnabled(True)
@@ -708,12 +820,12 @@ class MainWindow(finder.SearchWindow):
         self.search_sequence=()
         self.search_container=QWidget()
         self.search_layout=QVBoxLayout(self.search_container)
-        self.search_layout.setContentsMargins(0,0,0,5)
+        self.search_layout.setContentsMargins(0, 0, 0, 0)
         self.search_layout.addWidget(self.table_search)
-        self.filters.addWidget(self.search_container,0,4)
+        self.filters.addWidget(self.search_container, 1, 4, 2, 1)
         self.filters.setColumnStretch(3,1)
         self.filter_line = line()
-        self.filters.addWidget(self.filter_line,2,0,1,5)
+        self.filters.addWidget(self.filter_line,2,0,1,3)
         self.content.addLayout(self.filters)
         self.table_search.textEdited.connect(self.filter_table)
         self.table=ShortcutTable()
@@ -768,11 +880,11 @@ class MainWindow(finder.SearchWindow):
         self.footer.setSpacing(8)
         self.selection_count=QLabel()
         self.selection_count.setObjectName("selectionCount")
-        self.clear_button=QPushButton("Clear selection")
+        self.clear_button=CatalogButton("Clear selection")
         self.clear_button.setObjectName("clearSelection")
         self.clear_button.clicked.connect(lambda:self.update_enabled(self.checked_ids,False))
-        self.train_button=QPushButton("Train now")
-        self.begin_button=QPushButton("Passive training")
+        self.train_button=CatalogButton("Train now")
+        self.begin_button=CatalogButton("Passive training")
         self.train_button.setObjectName("trainNow")
         self.begin_button.setObjectName("passive")
         self.train_button.clicked.connect(self.choose_training)
@@ -916,6 +1028,7 @@ class MainWindow(finder.SearchWindow):
 
     def size_controls(self):
         large = self.theme.large_mode
+        self.table_search.setFixedHeight(44 if large else 34)
         self.table.header().large = large
         self.table.header().setFixedHeight(self.row_height)
         self.side_layout.setContentsMargins(0, 14 if large else 9, 0, 0)
@@ -995,21 +1108,25 @@ class MainWindow(finder.SearchWindow):
         self.content.setSpacing(6 if narrow else (20 if large else 10))
         self.app_picture.setFixedSize(picture, picture)
         self.app_picture.setScaledContents(True)
-        self.table_search.setMinimumWidth(0 if stacked else round(self.width()*.33))
+        catalog_width = self.width() - self.sidebar.width()
+        self.table_search.setMinimumWidth(0 if stacked else round(catalog_width * .265))
         vertical_transfer=self.sidebar.width() < (245 if large else 205)
         if getattr(self,"layout_mode",None)!=(narrow,stacked,vertical_transfer):
             self.layout_mode=narrow,stacked,vertical_transfer
             self.position_app_heading()
             self.transfer.addWidget(self.export_button,1 if vertical_transfer else 0,0 if vertical_transfer else 1)
-            self.filters.addWidget(self.search_container,1 if stacked else 0,0 if stacked else 4,1,5 if stacked else 1)
-            self.search_layout.setContentsMargins(0,4 if stacked else 0,0,(8 if stacked else 10) if large else (4 if stacked else 5))
+            if stacked:
+                self.filters.addWidget(self.search_container, 0, 0, 1, 5)
+            else:
+                self.filters.addWidget(self.search_container, 1, 4, 2, 1)
+            self.search_layout.setContentsMargins(0, 0, 0, self.content.spacing() if stacked else 0)
+            for column in range(3):
+                self.filters.setColumnStretch(column, int(stacked))
+            self.filters.setColumnStretch(3, 0 if stacked else 1)
             for button in (self.help_button,self.settings_button):
                 size=(22 if narrow else 28) if large else (18 if narrow else 21)
                 button.setIconSize(QSize(size,size))
                 button.setFixedSize(size+12,size+12)
-            for column in range(3):
-                self.filters.setColumnStretch(column,int(stacked))
-            self.filters.setColumnStretch(3,0 if stacked else 1)
             margins = (18, 15, 14, 15) if large else (12, 8, 12, 8)
             self.footer.setContentsMargins(*((4, 8, 4, 8) if narrow else margins))
             self.footer.setSpacing(4 if narrow else (12 if large else 8))
@@ -1085,12 +1202,8 @@ class MainWindow(finder.SearchWindow):
 
     def position_app_heading(self):
         if self.multi_app and self.active_app in self.folded_apps:
-            # When search takes a whole row, keep the heading below it.
-            stacked = self.layout_mode[1] if getattr(self, "layout_mode", None) else False
-            row = 2 if stacked else 0
-            index = self.filters.indexOf(self.app_heading)
-            if index < 0 or self.filters.getItemPosition(index)[0] != row:
-                self.filters.addWidget(self.app_heading, row, 0, 1, 5 if stacked else 4)
+            if self.filters.indexOf(self.app_heading) < 0:
+                self.filters.addWidget(self.app_heading, 1, 0, 2, 4)
         elif self.title_bar.indexOf(self.app_heading) < 0:
             self.title_bar.insertWidget(0, self.app_heading)
 
@@ -1305,6 +1418,7 @@ class MainWindow(finder.SearchWindow):
         # When Qt hides the scrollbar, reserve its width outside the table frame.
         gap = self.table.verticalScrollBar().sizeHint().width() if minimum == maximum else 0
         self.table_layout.setContentsMargins(0, 0, gap, 0)
+        self.filters.setContentsMargins(0, 0, gap, 0)
 
     def fit_catalog(self):
         if self.grouped:
@@ -2856,9 +2970,9 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
 
         modes=QButtonGroup(dialog)
         row=QHBoxLayout()
-        all_apps=QPushButton("All apps")
-        choose=QPushButton("Choose apps")
-        favorites=QPushButton("Favorites")
+        all_apps=ModeButton("All apps")
+        choose=ModeButton("Choose apps")
+        favorites=ModeButton("Favorites")
         for button in (all_apps,choose,favorites):
             button.setCheckable(True)
             button.setAutoDefault(False)
@@ -2914,14 +3028,24 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
                 search.setFocus()
 
         def filter_apps(text):
+            first_visible = -1
+            query = text.casefold()
             for i in range(app_list.count()):
                 item=app_list.item(i)
-                item.setHidden(text.casefold() not in item.text().casefold())
+                item.setHidden(query not in item.text().casefold())
+                if first_visible == -1 and not item.isHidden():
+                    first_visible = i
+            app_list.setFocusPolicy(Qt.StrongFocus if first_visible != -1 else Qt.NoFocus)
+            if not app_list.currentItem() or app_list.currentItem().isHidden():
+                app_list.setCurrentRow(first_visible)
 
         search.textChanged.connect(filter_apps)
+        filter_apps(search.text())
         app_list.itemChanged.connect(update_selection)
         choose.toggled.connect(show_selector)
         show_selector(False)
+        configure_dialog_keyboard(dialog, all_apps, choose, favorites, search, app_list,
+                                  start, buttons.button(QDialogButtonBox.Cancel))
         if dialog.exec()!=QDialog.Accepted:
             return False
         if choose.isChecked():
@@ -2945,7 +3069,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         custom = custom_colors(self.store.get_colors())
         appearance = QHBoxLayout()
         label = QLabel("Color scheme")
-        scheme = QComboBox()
+        scheme = QComboBox(dialog)
         scheme.setObjectName("colorScheme")
         scheme.setAccessibleName(label.text())
         label.setBuddy(scheme)
@@ -2974,16 +3098,15 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         layout.addSpacing(8)
         layout.addWidget(line())
         heading=QLabel("Automatic practice"); heading.setObjectName("heading"); layout.addWidget(heading)
-        chance=QDoubleSpinBox(); chance.setRange(0,1); chance.setDecimals(2); chance.setSingleStep(.05)
-        chance.setValue(self.practice_settings["chance"])
-        interval=QDoubleSpinBox(); interval.setRange(.1,1440); interval.setDecimals(1); interval.setSingleStep(1)
-        interval.setValue(self.practice_settings["interval"])
-        seconds=QDoubleSpinBox(); seconds.setDecimals(0); seconds.setRange(1,3600)
-        seconds.setValue(self.practice_settings["seconds"])
-        visibility=QComboBox()
-        for label,value in (("Show shortcut","show"),("Hide shortcut","hide"),("Reveal button","reveal")):
-            visibility.addItem(label,value)
-        visibility.setCurrentIndex(max(0,visibility.findData(self.practice_settings["visibility"])))
+        chance = PracticeNumberEdit(self.practice_settings["chance"], 0, 1, 2, .05)
+        interval = PracticeNumberEdit(self.practice_settings["interval"], .1, 1440, 1, 1)
+        seconds = PracticeNumberEdit(self.practice_settings["seconds"], 1, 3600, 0, 1)
+        labels = {"show": "Show shortcut", "hide": "Hide shortcut", "reveal": "Reveal button"}
+        visibility = QComboBox(dialog)
+        visibility.setAccessibleName("Shortcut display")
+        for mode, label in labels.items():
+            visibility.addItem(label, mode)
+        visibility.setCurrentIndex(max(0, visibility.findData(self.practice_settings["visibility"])))
         fields = QGridLayout()
         fields.setHorizontalSpacing(12)
         fields.setColumnStretch(0, 1)
@@ -3003,7 +3126,20 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         note=QLabel("System Wide shortcuts apply within the selected applications. Priority determines how often each eligible shortcut appears.")
         note.setWordWrap(True); note.setObjectName("mutedText"); note.setStyleSheet("font-size:10px;"); layout.addWidget(note)
         buttons=QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Save).setObjectName("settingsSave")
+        save = buttons.button(QDialogButtonBox.Save)
+        save.setObjectName("settingsSave")
+        cancel = buttons.button(QDialogButtonBox.Cancel)
+        configure_dialog_keyboard(dialog, scheme, large, chance, interval, seconds, visibility,
+                                  save, cancel)
+
+        def validate_fields():
+            valid = all(field.hasAcceptableInput() for field in (chance, interval, seconds))
+            save.setEnabled(valid and visibility.currentData() in labels)
+
+        for field in (chance, interval, seconds):
+            field.textChanged.connect(validate_fields)
+        visibility.currentIndexChanged.connect(validate_fields)
+        validate_fields()
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
         dialog.adjustSize()
         if dialog.exec() != QDialog.Accepted:
@@ -3013,8 +3149,9 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             return
         self.store.save_color_scheme(scheme.currentData())
         self.store.save_large_mode(large.isChecked())
-        settings={**self.practice_settings,"chance":chance.value(),"interval":interval.value(),
-                                "seconds":int(seconds.value()),"visibility":visibility.currentData()}
+        settings = {**self.practice_settings, "chance": chance.value(),
+                    "interval": interval.value(), "seconds": seconds.value(),
+                    "visibility": visibility.currentData()}
         if settings == self.practice_settings:
             self.status.setText("Settings saved")
             return
@@ -3052,7 +3189,7 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
             layout.addWidget(note)
         layout.addWidget(QLabel("Choose an application, then switch to it to begin."))
         mode_buttons=QHBoxLayout(); mode_buttons.setSpacing(10)
-        random_button=QPushButton("Random app"); choose_button=QPushButton("Choose app")
+        random_button=ModeButton("Random app"); choose_button=ModeButton("Choose app")
         mode_group=QButtonGroup(dialog); mode_group.setExclusive(True)
         for button in (random_button,choose_button):
             button.setCheckable(True)
@@ -3061,7 +3198,8 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         applications=QComboBox()
         applications.hide(); layout.addWidget(applications)
         layout.addWidget(QLabel("Shortcut categories"))
-        categories=QListWidget(); categories.setAccessibleName("Training categories")
+        categories=TrainingCategoryList(); categories.setAccessibleName("Training categories")
+        categories.setSelectionMode(QAbstractItemView.NoSelection)
         categories.setMaximumHeight(150)
         layout.addWidget(categories)
         all_categories=QCheckBox("Select all categories"); all_categories.setChecked(True)
@@ -3130,6 +3268,9 @@ After pressing Begin, minimize Click Less to keep automatic practice running. Us
         seconds.setFixedHeight(start.sizeHint().height())
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject)
         time_row.addWidget(buttons); layout.addLayout(time_row)
+        configure_dialog_keyboard(dialog, favorites, random_button, choose_button, applications,
+                                  categories, all_categories, hard_mode, seconds, start,
+                                  buttons.button(QDialogButtonBox.Cancel))
         if dialog.exec() != QDialog.Accepted:
             return
         category={categories.item(i).data(Qt.UserRole) for i in range(categories.count())

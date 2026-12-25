@@ -5,7 +5,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QDialog, QListWidget, QPushButton
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+                               QDoubleSpinBox, QLineEdit, QListWidget, QMessageBox, QPushButton)
 
 from clickless.storage import Application, Shortcut, Store
 from clickless.trainer import Foreground
@@ -61,6 +63,347 @@ class PracticeDialogTests(unittest.TestCase):
         self.assertIsNone(w.trainer.settings["apps"])
         return {s.id for s in w.shortcuts if w.trainer.eligible(
             s, Foreground(w.apps[s.app_id].executable, 123456), w.apps)}
+
+    def keyboard_dialog(self, train, exercise):
+        """Use the real popup and inspect focus synchronously, outside Qt's nested loop."""
+        def execute(dialog):
+            dialog.show()
+            dialog.activateWindow()
+            self.app.processEvents()
+            controls = {b.text(): b for b in dialog.findChildren(QPushButton)}
+            controls["Cancel"] = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Cancel)
+            controls["list"] = dialog.findChild(QListWidget)
+            if train:
+                for box in dialog.findChildren(QCheckBox):
+                    controls[box.text().split(" mode")[0]] = box
+                controls["app"] = dialog.findChild(QComboBox)
+                controls["time"] = dialog.findChild(QDoubleSpinBox)
+            else:
+                controls["search"] = dialog.findChild(QLineEdit)
+            exercise(dialog, controls)
+            if dialog.isVisible():
+                dialog.reject()
+            return dialog.result()
+
+        with patch.object(QDialog, "exec", execute), patch.object(QMessageBox, "information"):
+            if train:
+                self.window.choose_training()
+            else:
+                self.window.set_practice_running(True)
+
+    def tab(self, controls, *names, reverse=False):
+        """Send each key to the current focus owner so skipped stops fail immediately."""
+        for name in names:
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Tab,
+                           Qt.ShiftModifier if reverse else Qt.NoModifier)
+            self.assertIs(self.app.focusWidget(), controls[name], name)
+
+    def test_keyboard_train_cycle(self):
+        """Reveal the app picker with Enter and visit every remaining field before wrapping."""
+        def exercise(dialog, c):
+            self.assertIs(self.app.focusWidget(), c["Favorites only"])
+            self.tab(c, "Random app", "Choose app")
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
+            self.tab(c, "app", "list", "Select all categories", "Hard", "time",
+                     "Start", "Cancel", "Favorites only")
+        self.keyboard_dialog(True, exercise)
+
+    def test_keyboard_passive_cycle(self):
+        """An unrestricted session skips the hidden picker and wraps from Cancel to All apps."""
+        def exercise(dialog, c):
+            self.assertIs(self.app.focusWidget(), c["All apps"])
+            self.tab(c, "Choose apps", "Favorites", "Begin", "Cancel", "All apps")
+        self.keyboard_dialog(False, exercise)
+
+    def test_keyboard_reverse_without_favorites(self):
+        """With ordinary shortcuts only, reverse traversal skips Favorites and hidden inputs."""
+        self.window.shortcuts = [s for s in self.window.shortcuts if not s.favorite]
+        def train(dialog, c):
+            self.assertIs(self.app.focusWidget(), c["Random app"])
+            self.tab(c, "Cancel", "Start", "time", "Hard", "Select all categories",
+                     "list", "Choose app", "Random app", reverse=True)
+        def passive(dialog, c):
+            self.assertIs(self.app.focusWidget(), c["All apps"])
+            self.tab(c, "Cancel", "Begin", "Choose apps", "All apps", reverse=True)
+        self.keyboard_dialog(True, train)
+        self.keyboard_dialog(False, passive)
+
+    def test_keyboard_train_checkboxes(self):
+        """Enter toggles each checkbox in place, even when the categories are repopulated."""
+        def exercise(dialog, c):
+            for name, path in (("Favorites only", ()), ("Select all categories",
+                               ("Random app", "Choose app", "list", "Select all categories")),
+                               ("Hard", ("Hard",))):
+                self.tab(c, *path)
+                before = c[name].isChecked()
+                QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
+                self.assertNotEqual(c[name].isChecked(), before)
+                self.assertIs(self.app.focusWidget(), c[name])
+                self.assertTrue(dialog.isVisible())
+        self.keyboard_dialog(True, exercise)
+        self.assertIsNone(self.window.training_app)
+
+    def test_keyboard_category(self):
+        """Unchecking a row clears Select all without advancing focus or accepting Train."""
+        def exercise(dialog, c):
+            self.tab(c, "Random app", "Choose app", "list")
+            row = c["list"].currentItem()
+            self.assertEqual(row.checkState(), Qt.Checked)
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
+            self.assertEqual(row.checkState(), Qt.Unchecked)
+            self.assertFalse(c["Select all categories"].isChecked())
+            self.assertIs(self.app.focusWidget(), c["list"])
+        self.keyboard_dialog(True, exercise)
+
+    def test_keyboard_choose_apps(self):
+        """Choose apps sends focus to search. Only checking a visible result enables Begin."""
+        def exercise(dialog, c):
+            self.tab(c, "Choose apps")
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
+            self.assertIs(self.app.focusWidget(), c["search"])
+            self.assertFalse(c["Begin"].isEnabled())
+            self.tab(c, "Favorites", "Choose apps", "All apps", reverse=True)
+            self.tab(c, "Choose apps", "Favorites", "search")
+            QTest.keyClicks(c["search"], "Beta")
+            self.tab(c, "list")
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
+            self.assertEqual(c["list"].currentItem().text(), "Beta")
+            self.assertEqual(c["list"].currentItem().checkState(), Qt.Checked)
+            self.tab(c, "Begin", "Cancel", "All apps")
+        self.keyboard_dialog(False, exercise)
+
+    def test_keyboard_start_sessions(self):
+        """Return must accept both primary actions and start the corresponding session."""
+        def exercise(dialog, c):
+            self.tab(c, "Cancel", "Start" if "Start" in c else "Begin", reverse=True)
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
+            self.assertEqual(dialog.result(), QDialog.Accepted)
+        self.keyboard_dialog(False, exercise)
+        self.assertTrue(self.window.practice_running)
+        self.window.set_practice_running(False)
+        self.keyboard_dialog(True, exercise)
+        self.assertIsNotNone(self.window.training_app)
+
+    def test_keyboard_cancel_sessions(self):
+        """Keypad Enter on Cancel must override any default action in either popup."""
+        def exercise(dialog, c):
+            self.tab(c, "Cancel", reverse=True)
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Enter, Qt.KeypadModifier)
+            self.assertFalse(dialog.isVisible())
+            self.assertEqual(dialog.result(), QDialog.Rejected)
+        for train in (False, True):
+            self.keyboard_dialog(train, exercise)
+            self.assertFalse(self.window.practice_running)
+            self.assertIsNone(self.window.training_app)
+
+    def multiple_categories(self):
+        """Add two Alpha categories while leaving Beta with just Edit."""
+        self.window.shortcuts = [*self.window.shortcuts,
+            Shortcut("f", "Alpha", (17, 70), "Find", category="Search"),
+            Shortcut("g", "Alpha", (17, 71), "Go", category="Navigation")]
+
+    def test_focus_categories_forward(self):
+        """Each Tab visits one category in display order before reaching Select all."""
+        self.multiple_categories()
+        def exercise(dialog, c):
+            self.tab(c, "Random app", "Choose app")
+            for name in ("Edit", "Navigation", "Search"):
+                self.tab(c, "list")
+                self.assertEqual(c["list"].currentItem().text(), name)
+            self.tab(c, "Select all categories")
+        self.keyboard_dialog(True, exercise)
+
+    def test_focus_categories_reverse(self):
+        """Backtab enters from below at the last row and leaves above the first.
+        Re-entering forward must restart at the top.
+        """
+        self.multiple_categories()
+        def exercise(dialog, c):
+            c["Select all categories"].setFocus()
+            for name in ("Search", "Navigation", "Edit"):
+                self.tab(c, "list", reverse=True)
+                self.assertEqual(c["list"].currentItem().text(), name)
+            self.tab(c, "Choose app", reverse=True)
+            self.tab(c, "list")
+            self.assertEqual(c["list"].currentRow(), 0)
+        self.keyboard_dialog(True, exercise)
+
+    def test_focus_category_enter(self):
+        """Return on the middle category must leave both neighbors checked and retain focus."""
+        self.multiple_categories()
+        def exercise(dialog, c):
+            self.tab(c, "Random app", "Choose app", "list", "list")
+            view = c["list"]
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
+            self.assertIs(self.app.focusWidget(), view)
+            self.assertEqual(view.currentRow(), 1)
+            self.assertEqual([view.item(i).checkState() for i in range(view.count())],
+                             [Qt.Checked, Qt.Unchecked, Qt.Checked])
+        self.keyboard_dialog(True, exercise)
+
+    def test_focus_single_category(self):
+        """A lone row must never trap Tab or Shift+Tab inside the list."""
+        def exercise(dialog, c):
+            self.assertEqual(c["list"].count(), 1)
+            self.tab(c, "Random app", "Choose app", "list", "Select all categories")
+            self.tab(c, "list", "Choose app", reverse=True)
+        self.keyboard_dialog(True, exercise)
+
+    def test_focus_after_app_change(self):
+        """Switch from a three-row application to Beta and verify its only row is reachable."""
+        self.multiple_categories()
+        def exercise(dialog, c):
+            self.tab(c, "Random app", "Choose app")
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
+            self.tab(c, "app")
+            c["app"].setCurrentIndex(c["app"].findData("Alpha"))
+            self.tab(c, "list", "list", "list")
+            self.assertEqual(c["list"].currentRow(), 2)
+            c["app"].setFocus()
+            c["app"].setCurrentIndex(c["app"].findData("Beta"))
+            self.tab(c, "list")
+            self.assertEqual(c["list"].currentItem().text(), "Edit")
+            self.tab(c, "Select all categories")
+        self.keyboard_dialog(True, exercise)
+
+    def test_empty_search_forward(self):
+        """With no results or checked apps, Tab skips both the list and disabled Begin."""
+        def exercise(dialog, c):
+            c["Choose apps"].click()
+            QTest.keyClicks(c["search"], "missing")
+            self.assertFalse(c["Begin"].isEnabled())
+            self.tab(c, "Cancel")
+        self.keyboard_dialog(False, exercise)
+
+    def test_empty_search_reverse(self):
+        """Filtering out a checked app preserves Begin. Shift+Tab from it must go
+        directly to search without visiting the hidden selection.
+        """
+        def exercise(dialog, c):
+            c["Choose apps"].click()
+            c["list"].item(0).setCheckState(Qt.Checked)
+            QTest.keyClicks(c["search"], "missing")
+            self.tab(c, "Begin")
+            self.tab(c, "search", reverse=True)
+            self.assertEqual(c["list"].item(0).checkState(), Qt.Checked)
+        self.keyboard_dialog(False, exercise)
+
+    def test_empty_search_cleared(self):
+        """Restoring matches brings the list back into the same Tab position.
+        Enter must operate on a visible result immediately after the search clears.
+        """
+        def exercise(dialog, c):
+            c["Choose apps"].click()
+            QTest.keyClicks(c["search"], "missing")
+            c["search"].clear()
+            self.tab(c, "list")
+            QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
+            self.assertEqual(c["list"].currentItem().text(), "Alpha")
+            self.tab(c, "Begin")
+        self.keyboard_dialog(False, exercise)
+
+    def test_github_save_focus(self):
+        """The blue Settings action needs a white outer edge. Moving focus to
+        Cancel should restore the normal GitHub blue on that neutral button.
+        """
+        self.window.theme.apply("github")
+        def inspect(dialog):
+            dialog.show()
+            dialog.activateWindow()
+            self.app.processEvents()
+            buttons = dialog.findChild(QDialogButtonBox)
+            for action, expected in ((QDialogButtonBox.Save, "#ffffff"),
+                                     (QDialogButtonBox.Cancel, "#58a6ff")):
+                button = buttons.button(action)
+                button.setFocus(Qt.TabFocusReason)
+                image = button.grab().toImage()
+                self.assertEqual(image.pixelColor(1, image.height() // 2).name(), expected)
+            dialog.reject()
+            return dialog.result()
+        with patch.object(QDialog, "exec", inspect):
+            self.window.practice_dialog()
+
+    def test_github_selected_mode_focus(self):
+        """A green checked mode is still a blue-focus control. Verify the fill
+        stays green while the keyboard moves between selected and unselected modes.
+        """
+        self.window.theme.apply("github")
+        def exercise(dialog, c):
+            self.tab(c, "Choose apps")
+            self.tab(c, "All apps", reverse=True)
+            button = c["All apps"]
+            self.assertTrue(button.isChecked())
+            image = button.grab().toImage()
+            self.assertEqual(image.pixelColor(1, image.height() // 2).name(), "#58a6ff")
+            self.assertEqual(image.pixelColor(6, image.height() // 2).name(), "#238636")
+        self.keyboard_dialog(False, exercise)
+
+    def test_github_save_focus_after_switch(self):
+        """Return to Save after each preview. The same button must lose its white
+        focus border when switching from GitHub Dark to Light or Classic.
+        """
+        def inspect(dialog):
+            dialog.show()
+            dialog.activateWindow()
+            self.app.processEvents()
+            save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save)
+            combo = dialog.findChild(QComboBox, "colorScheme")
+            for name, expected in (("GitHub Dark", "#ffffff"), ("Light", "#000000"),
+                                   ("Classic", "#ff9100")):
+                combo.setFocus()
+                combo.setCurrentText(name)
+                self.app.processEvents()
+                self.assertIs(dialog.focusWidget(), combo)
+                for _ in range(2):
+                    QTest.keyClick(dialog.focusWidget(), Qt.Key_Tab, Qt.ShiftModifier)
+                self.assertIs(dialog.focusWidget(), save)
+                image = save.grab().toImage()
+                self.assertEqual(image.pixelColor(1, image.height() // 2).name(), expected)
+            dialog.reject()
+            return dialog.result()
+        with patch.object(QDialog, "exec", inspect):
+            self.window.practice_dialog()
+
+    def test_focus_theme_borders(self):
+        """Inspect rendered buttons, checkboxes, list rows and the Train picker.
+        Each must paint the active preset's focus color at its left edge.
+        """
+        def inspect(dialog):
+            dialog.show()
+            dialog.activateWindow()
+            self.app.processEvents()
+            if dialog.objectName() == "practiceDialog":
+                next(b for b in dialog.findChildren(QPushButton) if b.text() == "Choose apps").click()
+                dialog.findChild(QListWidget).item(0).setCheckState(Qt.Checked)
+            if dialog.objectName() == "trainingDialog":
+                next(b for b in dialog.findChildren(QPushButton) if b.text() == "Choose app").click()
+                dialog.findChild(QCheckBox).setChecked(True)
+            controls = (dialog.findChildren(QPushButton) + dialog.findChildren(QCheckBox)
+                        + dialog.findChildren(QListWidget))
+            if dialog.objectName() == "trainingDialog":
+                controls.append(dialog.findChild(QComboBox))
+            for control in controls:
+                if not control.isVisible() or not control.isEnabled():
+                    continue
+                control.setFocus(Qt.TabFocusReason)
+                self.app.processEvents()
+                image = control.grab().toImage()
+                border = ("#ffffff" if scheme == "github" and control.objectName() == "settingsSave"
+                          else expected)
+                edge = max(sum(image.pixelColor(x, y).name() == border
+                               for y in range(image.height()))
+                           for x in range(min(image.width(), int(10 * image.devicePixelRatio()))))
+                self.assertGreaterEqual(edge, 10, repr(control))
+            dialog.reject()
+            return dialog.result()
+        with patch.object(QDialog, "exec", inspect):
+            for scheme, expected in (("light", "#000000"), ("classic", "#ff9100"),
+                                     ("github", "#58a6ff")):
+                with self.subTest(scheme=scheme):
+                    self.window.theme.apply(scheme)
+                    self.window.practice_dialog()
+                    self.window.choose_training()
+                    self.window.choose_practice_apps()
 
     def test_all_apps(self):
         """All apps clears an earlier restriction and admits ordinary and favorite rows

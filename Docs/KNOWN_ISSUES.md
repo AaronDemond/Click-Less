@@ -56,7 +56,7 @@ In Light, the checked [FavoriteBox](../clickless/widgets.py) uses `#e9a200` agai
 
 ## Catalog test mismatches
 
-**Open at `bc0f859`, identified by inspection.** [UiTests.test_action_search_by_meaning](../tests/test_ui.py) accesses the removed `search_type` combo. The current toggle is `search_action`. [SchemeTests.test_fresh_settings](../tests/test_color_schemes.py) expects Classic on a fresh profile while [startup](../clickless/ui.py) selects Light. Update the fixtures before treating these checks as evidence of current behavior.
+**Open at `bc0f859`, identified by inspection.** [UiTests.test_action_search_by_meaning](../tests/test_ui.py) accesses the removed `search_type` combo. The current toggle is `search_action`. Update the fixture before treating this check as evidence of current behavior.
 
 ## Accessibility and native input verification
 
