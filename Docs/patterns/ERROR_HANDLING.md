@@ -9,7 +9,7 @@ Error handling is boundary-specific. There is no single global error service or 
 | SQLite editor save failure | `MainWindow.save` | Could not save | Transaction rollback; draft retained. |
 | Priority or favorite failure | `update_priority` / `update_favorite` catch `ValueError` and `sqlite3.Error` | Warning names the field and exception | Prior control restored with signals blocked. |
 | Practice enable/disable failure | [`update_enabled`](../../clickless/ui.py) catches `ValueError` and `sqlite3.Error` from [`Store.set_enabled`](../../clickless/storage.py) | Warning shows `Could not save practice:` and the exception | Each mounted checkbox returns to that shortcut's saved enabled value, with signals blocked. The handler returns before replacing the shortcut snapshot, calling `observer.configure`, or dismissing a reminder. |
-| Unreadable/malformed import | `import_markdown` catches file/parse error | Cannot read Markdown | No import commit. |
+| Unreadable/malformed import | `import_markdown` catches file/parse error, including `parse_backup` rejection of outdated `##` backup headings | Cannot read Markdown | No import commit. |
 | Import/restore commit failure | Store transaction and UI catch | Import failed | Non-duplicate failure rolls back selected operation. |
 | Export open/write/commit failure | QSaveFile path in `export_backup` | Export failed | No successful export reported; atomic commit mechanism used. |
 | Semantic model/search failure | [search.py](../../clickless/search.py), [SearchWindow.finish_search](../../clickless/finder.py) | Keyword results remain; exception logged | Loader failure cached; no explicit in-app retry. |

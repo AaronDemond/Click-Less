@@ -6,6 +6,8 @@ import json
 from pathlib import PureWindowsPath
 import uuid
 
+from markdown_it import MarkdownIt
+
 from .storage import Application, Shortcut, SYSTEM, REFERENCE_PREFIX, long_sequence
 from .windows import key_labels
 
@@ -32,7 +34,7 @@ def format_backup(apps, shortcuts, usage=None):
     for app in apps:
         if not grouped[app.id]:
             continue
-        lines.extend([f"## {_cell(app.name)}", "",
+        lines.extend([f"# {_cell(app.name)}", "",
                       "| Shortcut | Action | Category | Enabled | Favorite | Priority | Times used |",
                       "| --- | --- | --- | --- | --- | ---: | ---: |"])
         rows = []
@@ -142,6 +144,12 @@ def _marker(document):
     return None, None
 
 
+def _uses_legacy_h2_headings(visible):
+    """Older exports named each application with a level-2 heading."""
+    return any(token.type == "heading_open" and token.tag == "h2"
+               for token in MarkdownIt("commonmark").parse(visible))
+
+
 def parse_backup(document):
     """Return app/shortcut pairs or None for an ordinary Markdown document.
 
@@ -154,6 +162,8 @@ def parse_backup(document):
     marker, version = _marker(document)
     if not document.startswith(TITLE + "\n") or marker is None or not document.endswith(END):
         raise ValueError("Incomplete or unsupported Click Less backup.")
+    if _uses_legacy_h2_headings(document.split(marker, 1)[0]):
+        raise ValueError("This Click Less backup uses outdated ## application headings.")
     try:
         records = json.loads(document.split(marker, 1)[1][:-len(END)])
         if not isinstance(records, list) or not records:

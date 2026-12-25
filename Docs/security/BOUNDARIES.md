@@ -6,8 +6,8 @@ This is an inventory of implemented boundaries, not a security certification. Ke
 
 | Input / asset | Origin and receiver | Implemented handling | Limit |
 | --- | --- | --- | --- |
-| Markdown import | User-selected file → [read_rows](../../clickless/markdown_import.py) / `resolve_destination` / Store | Parse tables as data; extract text/code; do not render HTML or follow links; destination comes from a `## appname` heading plus one blank line, otherwise System Wide; unmatched headings can create application records; validate/deduplicate through Store | Heading text becomes an app name; unsupported content can become reference text; file-size/resource limits are not established here. |
-| Backup payload | Selected file → [parse_backup](../../clickless/backup.py) | Require recognized v1 or v2 structure and typed fields, including v2 daily dates and counts; reject malformed recognized backups without plain-table fallback | Validation is not authentication of the exporter or a guarantee of safe target-app actions. |
+| Markdown import | User-selected file → [read_rows](../../clickless/markdown_import.py) / `resolve_destination` / Store | Parse tables as data; extract text/code; do not render HTML or follow links; destination comes from a `# appname` heading plus one blank line; unmatched tables are skipped; unmatched headings can create application records; validate/deduplicate through Store | Heading text becomes an app name; unsupported content can become reference text; file-size/resource limits are not established here. |
+| Backup payload | Selected file → [parse_backup](../../clickless/backup.py) | Require recognized v1 or v2 structure and typed fields, including v2 daily dates and counts; reject visible `##` application headings and malformed recognized backups without plain-table fallback | Validation is not authentication of the exporter or a guarantee of safe target-app actions. |
 | Backup executable paths | JSON → backup._path → app records/icon provider | Reject leading slash/backslash forms and non-.exe suffixes | Not a full absolute-path/existence/trust validator. |
 | App discovery | Windows registry App Paths, uninstall records, and file metadata → [windows.py](../../clickless/windows.py) | Filter executable candidates; read version resources without launching programs; shortcut files are not read | Local metadata may be stale; discovery is not executable approval. |
 | Foreground/keyboard input | Windows APIs → WindowsObserver | Ignore injected input; translate using foreground layout; match saved patterns; exclude own process from usage | Privilege and OS hook restrictions apply; matching observes, not confirms target action success. |
@@ -21,7 +21,7 @@ This is an inventory of implemented boundaries, not a security certification. Ke
 | --- | --- | --- |
 | Shortcut actions, keys, categories, flags, priority, favorite and sequence override | SQLite until deletion | Included in selected backup apps. |
 | Application executable/alias paths | SQLite application records | Included in backups; can reveal directory and user names. |
-| Usage totals and daily dates | SQLite shortcut/usage tables | v2 backups export totals and stored dates; v1 imports restore totals only. Dates can reveal when shortcuts were used. |
+| Usage totals and daily dates | SQLite shortcut/usage tables | v2 backups export totals and stored dates; a v1 comment restores totals only when the file still passes current backup checks, including H1 headings. Dates can reveal when shortcuts were used. |
 | Import filenames and membership | SQLite imports/imported_rows | Not copied as original history in backups; restore creates new batches. |
 | Theme/practice preferences and reminder geometry | SQLite metadata | Outside backup format. |
 | Sequence matching progress | Observer memory | Prefix nodes, not a general keystroke log. |

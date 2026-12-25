@@ -35,7 +35,7 @@ Application-version reconciliation, related launcher/client merges and later pra
 
 Two metadata markers distinguish legacy practice-inflated counts from later daily-history initialization. The daily-history migration resets totals and daily history together and also clears certain legacy aggregate tables/archive counts when present. That leftover-table cleanup is recorded in [gaps and disagreements](../KNOWN_ISSUES.md).
 
-[Backup restore](BACKUP_RESTORE.md) now writes v2 payloads that include each shortcut's stored daily rows as well as the lifetime total. After a v2 restore, the graph reads those dates through `usage_history` and does not infer extra days from the total. A v1 backup still restores totals only, so that older file can produce a positive total with an empty daily graph. Do not synthesize missing daily history for v1 files or for any undated remainder on a v2 row.
+[Backup restore](BACKUP_RESTORE.md) now writes v2 payloads that include each shortcut's stored daily rows as well as the lifetime total. After a v2 restore, the graph reads those dates through `usage_history` and does not infer extra days from the total. A v1 backup still restores totals only when it passes current backup checks, including H1 application headings, so that older file can produce a positive total with an empty daily graph. Do not synthesize missing daily history for v1 files or for any undated remainder on a v2 row.
 
 ## Evidence and repeatable check
 

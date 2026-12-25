@@ -43,7 +43,7 @@ Column-header clicks stay in the UI: `sort_by_header` → `apply_column_sort`. T
 
 ## Import and undo
 
-`MainWindow.import_markdown` reads UTF-8 text with optional BOM, attempts backup detection, and otherwise parses Markdown tables. `read_rows` binds a table to a `## appname` heading only when that heading is followed by exactly one blank line and then the table. `resolve_destination` sends that table to the matching application, or creates an application named by the heading; tables without that heading layout import into System Wide. There is no destination picker. Preview lists each row's resolved application and compares it with Store rows for that app only.
+`MainWindow.import_markdown` reads UTF-8 text with optional BOM, attempts backup detection, and otherwise parses Markdown tables. `read_rows` binds a table to a `# appname` heading only when that heading is followed by exactly one blank line and then a three-column Shortcut/Action/Category table. `resolve_destination` sends that table to the matching application, or creates an application named by the heading; tables without that heading layout are skipped. There is no destination picker. Preview lists each row's resolved application and compares it with Store rows for that app only.
 
 Acceptance upserts any heading-created apps that have ready rows, then passes candidates to `Store.import_shortcuts`. Store groups by `app_id`, rechecks conflicts under one transaction, records only accepted IDs in `imported_rows`, and records created categories in `imports` with one undo batch per application. Preview counts are not a guarantee of commit counts. UI reloads from Store after success.
 
@@ -51,9 +51,9 @@ Undo selects a persisted batch, confirms removal, then deletes remaining member 
 
 ## Backup export and restore
 
-`MainWindow.export_backup` reads shortcuts, including references, and `Store.stored_usage`. `format_backup` writes readable tables plus a v2 JSON payload that carries each shortcut's catalog metadata, lifetime total and stored daily rows.
+`MainWindow.export_backup` reads shortcuts, including references, and `Store.stored_usage`. `format_backup` writes visible H1 application tables plus a hidden v2 JSON comment that carries each shortcut's catalog metadata, lifetime total and stored daily rows.
 
-`MainWindow.import_markdown` detects that payload before ordinary table parsing. `parse_backup` accepts v1 or v2, validates fields, and for v2 also validates `usage_history`. After app selection, `Store.import_backup` inserts missing apps and non-duplicate shortcuts in one transaction, then writes daily rows only for newly inserted IDs. Skipped practice duplicates keep their existing totals and dates. Undo deletes restored shortcuts and cascades their daily history. Details are on [backup restore](../features/BACKUP_RESTORE.md).
+`MainWindow.import_markdown` detects that comment before ordinary table parsing. `parse_backup` accepts v1 or v2, rejects visible `##` application headings, validates fields, and for v2 also validates `usage_history`. After app selection, `Store.import_backup` inserts missing apps and non-duplicate shortcuts in one transaction, then writes daily rows only for newly inserted IDs. Skipped practice duplicates keep their existing totals and dates. Undo deletes restored shortcuts and cascades their daily history. Details are on [backup restore](../features/BACKUP_RESTORE.md).
 
 ## Ordinary input → usage graph
 

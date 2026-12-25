@@ -3,16 +3,16 @@
 Import adds rows from user-selected Markdown tables. The destination application is taken from the import file, not from a picker in the dialog. Name the application with this exact layout immediately above each table:
 
 ```markdown
-## appname
+# appname
 
 | Shortcut | Action | Category |
 | --- | --- | --- |
 | Ctrl+C | Copy | Editing |
 ```
 
-That is a level-2 heading (`## appname`), then one blank line, then a recognized Shortcut/Action/Category table. Apps must be specified that way in the input file or the table is treated as **System Wide**. A heading with no blank line, two or more blank lines, or a different heading level is not a proper application heading.
+That is a level-1 heading (`# appname`), then one blank line, then a recognized Shortcut/Action/Category table. Apps must be specified that way in the input file or the table is skipped. A heading with no blank line, two or more blank lines, a different heading level, or extra table columns is not a proper import table.
 
-Each table imports into one application only. Rows are not copied into every app in the catalog. A heading that matches an existing application name (case-insensitive) uses that app. A proper heading that does not match creates an application record named by the heading. Undo removes the remaining rows belonging to a recorded import, including their later edits. Backup detection shares the Import entry point but follows the separate [backup restore](BACKUP_RESTORE.md) path, which restores catalog metadata and, for v2 files, stored daily usage dates. Ordinary Markdown table import still starts accepted practice rows at zero uses.
+Each table imports into one application only. Rows are not copied into every app in the catalog. A heading that matches an existing application name (case-insensitive) uses that app. A proper heading that does not match creates an application record named by the heading. Undo removes the remaining rows belonging to a recorded import, including their later edits. Backup detection shares the Import entry point but follows the separate [backup restore](BACKUP_RESTORE.md) path, which restores catalog metadata from the hidden comment and, for v2 files, stored daily usage dates. Ordinary Markdown table import still starts accepted practice rows at zero uses.
 
 ## Implementation map
 
@@ -25,20 +25,20 @@ Each table imports into one application only. Rows are not copied into every app
 
 ## Destination
 
-`read_rows` yields an optional heading with each data row. `resolve_destination` maps that heading:
+`read_rows` yields a heading with each accepted data row. `resolve_destination` maps that heading:
 
 | Given | Then |
 | --- | --- |
-| `## appname`, one blank line, then a recognized table | Import that table into the application named `appname`. |
+| `# appname`, one blank line, then a recognized table | Import that table into the application named `appname`. |
 | Heading text matches an existing application name | Use that existing app (case-insensitive). |
 | Proper heading, no matching application | Create an application named by the heading, then import into it. |
-| No heading, `#` heading, extra blank lines, or heading jammed against the table | Treat the table as **System Wide**. |
+| No heading, `##` or deeper heading, extra blank lines, heading jammed against the table, or extra columns | Skip the table. |
 
 There is no destination application list in the preview dialog. The preview Application column reports the resolved name. New heading-created apps are written with `upsert_apps` only after the user confirms Import, and only for destinations that have ready rows.
 
 ## Parsing and preview
 
-The file is read as UTF-8 with optional BOM. Every table with exactly one each of Shortcut, Action and Category headers is recognized, regardless of header order or case. Extra columns and surrounding prose are ignored. The parser extracts text and inline-code content; it does not render HTML or follow links.
+The file is read as UTF-8 with optional BOM. A table is recognized only when it sits under a proper H1 heading and has exactly one each of Shortcut, Action and Category headers, regardless of header order or case. Extra columns prevent the table from binding. Surrounding prose is ignored. The parser extracts text and inline-code content; it does not render HTML or follow links.
 
 Named keys and aliases map to virtual keys. A single printable character is case-sensitive character input. Multiple adjacent printable characters become a sequence. Combinations require distinct modifiers separated by plus signs and a final recognized key. Unsupported expressions, missing fields, reserved categories and long sequences can become Reference entries rather than being discarded as ordinary validation failures.
 
@@ -64,6 +64,6 @@ Ordinary accepted practice rows begin enabled, unmuted, priority 5 and zero uses
 
 Store revalidation is authoritative; never treat the preview as permission to bypass `_write_shortcut`. Undo membership is based on IDs, not current text or keys. One Markdown table never imports into more than one application.
 
-[ImportTests](../../tests/test_import.py) asserts table detection, key aliases, commit-time conflicts and atomic save behavior. Current preview and `_write_shortcut` exempt Reference rows from practice duplicate checks. Several ImportTests still drive a destination checklist that `import_markdown` no longer shows; heading-only routing for the current dialog is not established by those tests. [AppCategoryStoreTests.test_first_import_batch_adds_only_categories_from_accepted_shortcuts](../../tests/test_app_categories.py) asserts a new app receives only accepted import categories. [BulkTests.test_undo_after_restart](../../tests/test_bulk.py) checks persistence of undo. [UiTests.test_import_and_undo_preserve_other_groups](../../tests/test_ui.py) covers unaffected table groups.
+[MarkdownImportSectionTests](../../tests/test_markdown_import_sections.py) asserts H1 heading binding, skipped H2 and unheaded tables, blank-line rules and extra-column rejection. [ImportTests](../../tests/test_import.py) asserts table detection, key aliases, commit-time conflicts and atomic save behavior. Current preview and `_write_shortcut` exempt Reference rows from practice duplicate checks. Several ImportTests still drive a destination checklist that `import_markdown` no longer shows, and some still use `##` fixtures; heading-only routing for the current dialog is not established by those tests. [AppCategoryStoreTests.test_first_import_batch_adds_only_categories_from_accepted_shortcuts](../../tests/test_app_categories.py) asserts a new app receives only accepted import categories. [BulkTests.test_undo_after_restart](../../tests/test_bulk.py) checks persistence of undo. [UiTests.test_import_and_undo_preserve_other_groups](../../tests/test_ui.py) covers unaffected table groups.
 
-A repeatable isolated check is to import a file with `## Chrome`, a blank line and a table, plus a second table with no heading; confirm Chrome rows land only in Chrome and unheaded rows only in System Wide. Follow [testing conventions](../testing/CONVENTIONS.md); no execution is implied by these descriptions.
+A repeatable isolated check is to import a file with `# Chrome`, a blank line and a table, plus a second table with no heading; confirm Chrome rows land only in Chrome and the unheaded table is skipped. Follow [testing conventions](../testing/CONVENTIONS.md); no execution is implied by these descriptions.

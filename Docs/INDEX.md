@@ -30,7 +30,7 @@ Choose the row closest to your task. Follow related links only as needed. For a 
 | Select multiple apps, reorder the sidebar or sort shortcut columns | [Catalog navigation](features/CATALOG.md#navigation-and-selection) and [order](features/CATALOG.md#table-order) | [State](architecture/STATE_MANAGEMENT.md), [accessibility](ui/ACCESSIBILITY.md) |
 | Discover apps or reconcile executable versions/aliases | [Applications](features/APPLICATIONS.md) | [Background work](patterns/ASYNC_OPERATIONS.md) |
 | Find shortcut storage, duplicate rules, or merge/cleanup behavior | [Applications: merge and cleanup](features/APPLICATIONS.md#merge-and-duplicate-cleanup) | [Catalog uniqueness](features/CATALOG.md#keys-identity-and-invariants), [shortcut storage](patterns/DATA_ACCESS.md#shortcut-and-metadata-storage) |
-| Import Markdown by `##` heading, skip conflicts or undo a batch | [Markdown import and undo](features/MARKDOWN_IMPORT.md) | [Data flow](architecture/DATA_FLOW.md) |
+| Import Markdown by `#` heading, skip conflicts or undo a batch | [Markdown import and undo](features/MARKDOWN_IMPORT.md) | [Data flow](architecture/DATA_FLOW.md) |
 | Export or restore selected apps, including shortcut metadata and daily usage | [Backup and restore](features/BACKUP_RESTORE.md) | [Trust boundaries](security/BOUNDARIES.md), [usage tracking](features/USAGE_TRACKING.md) |
 | Schedule prompts while working | [Automatic practice](features/AUTOMATIC_PRACTICE.md) | [Input routing](patterns/EVENT_HANDLING.md) |
 | Run focused scored practice | [Train](features/TRAIN.md) | [Shared state](architecture/STATE_MANAGEMENT.md) |
@@ -46,8 +46,9 @@ Copy the [decision template](decisions/TEMPLATE.md) to `decisions/NNNN-short-tit
 
 - [0001 · Combine usage under the newer shortcut](decisions/0001-version-shortcut-usage-merge.md) — Accepted; additive history and import-undo ownership. Recipient selection was later revised by 0002 and 0004.
 - [0002 · Keep one practice shortcut after merge or cleanup](decisions/0002-practice-duplicate-merge-cleanup.md) — Accepted; practice uniqueness, Reference exemption, related-app merges and newest-row cleanup. Recipient order was later revised by 0004.
-- [0003 · Include daily usage dates in backups](decisions/0003-backup-daily-usage-history.md) — Accepted; v2 payload stores dated counts, v1 imports remain totals-only.
+- [0003 · Include daily usage dates in backups](decisions/0003-backup-daily-usage-history.md) — Accepted; v2 payload stores dated counts, v1 imports remain totals-only. Heading compatibility was later revised by 0005.
 - [0004 · Prefer action matches before key-only matches](decisions/0004-merge-recipient-action-before-keys.md) — Accepted; merge recipients prefer keys and action, then action, then keys.
+- [0005 · Use H1 backup headings and reject H2 backups](decisions/0005-h1-backup-headings.md) — Accepted; current exports write `# AppName`, and recognized backups with `##` headings are rejected.
 
 ## Gaps
 All potential bugs or bugs that may have been introduced with new changes should have an entry in this file: [[KNOWN_ISSUES]]

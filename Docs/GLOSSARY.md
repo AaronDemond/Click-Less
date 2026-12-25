@@ -23,7 +23,7 @@ Use consistent terms for concepts that affect behavior or persisted data. Keep i
 | Train | Focused scored session | Consumes the current answer without grace. Score is transient. | [Train](features/TRAIN.md) |
 | Times Used | Stored count of matched ordinary input | Not recorded for Reference rows; not practice success, Train score or proof target action succeeded | [Usage](features/USAGE_TRACKING.md) |
 | Import batch | Persisted membership of added shortcut IDs for one app | Undo removes surviving IDs, including edited versions | [Import/undo](features/MARKDOWN_IMPORT.md) |
-| Backup | Versioned Markdown catalog export with embedded payload | v2 includes shortcut metadata, lifetime uses and stored daily dates; omits settings and original import history. v1 files restore totals without daily dates | [Backup](features/BACKUP_RESTORE.md) |
+| Backup | Versioned Markdown catalog export with a hidden restore comment | Current exports write `# AppName` tables and a v2 comment with shortcut metadata, lifetime uses and stored daily dates; omits settings and original import history. A v1 comment restores totals without daily dates when the file still passes current checks. Visible `##` headings are rejected | [Backup](features/BACKUP_RESTORE.md) |
 | Finder | Global lookup popup scoped at presentation | Main table shares search infrastructure but not its scope or ranked presentation | [Finder](features/FINDER.md) |
 | Interception grace | Three seconds of repeat suppression after automatic practice success or timeout | Independent of scheduling cooldown. Ends early on replacement or clear. | [Automatic practice](features/AUTOMATIC_PRACTICE.md) |
 

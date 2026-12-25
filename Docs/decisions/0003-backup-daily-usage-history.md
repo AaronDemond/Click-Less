@@ -3,7 +3,7 @@
 **Status** — Accepted  
 **Date** — 2026-12-24  
 **Decision owner** — Project owner  
-**Related records** — Usage ownership after merge remains in [0001](0001-version-shortcut-usage-merge.md). Backup restore still skips practice duplicates rather than merging them.
+**Related records** — Usage ownership after merge remains in [0001](0001-version-shortcut-usage-merge.md). Backup restore still skips practice duplicates rather than merging them. Heading compatibility was later revised by [0005](0005-h1-backup-headings.md).
 
 ## Context
 
