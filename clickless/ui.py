@@ -27,6 +27,7 @@ from . import finder
 from .backup import format_backup, parse_backup
 from .backup_dialog import BackupDialog
 from .usage_dialog import UsageDialog
+from .score_dialog import ScoreDialog
 from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows, resolve_destination
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import (WindowsObserver, discover_applications, app_from_path, key_labels,
@@ -768,6 +769,7 @@ class MainWindow(finder.SearchWindow):
         self.training_favorites_only=False
         self.training_hard=False
         self.training_seconds=30
+        self.score_session=None
         self.bridge=Bridge(self)
         self.bridge.apps_found.connect(self.on_discovered)
         self.bridge.chord.connect(self.on_chord)
@@ -783,6 +785,7 @@ class MainWindow(finder.SearchWindow):
         self.bridge.find.connect(self.toggle_finder)
         self.observer.on_find=self.bridge.find.emit
         self.reminder.dismissed.connect(self.dismiss_reminder)
+        self.reminder.reveal_button.clicked.connect(self.on_reveal_shortcut)
         self.reminder.skip_button.clicked.connect(self.skip_training)
         self._closing=False
         self.build_ui()
@@ -927,10 +930,13 @@ class MainWindow(finder.SearchWindow):
         set_icon(self.change_app_button, "caution", "black", 16)
         # Keep the caution action immediately after the disclosure arrow, before the heading stretch.
         title.insertWidget(title.indexOf(self.disclosure) + 1, self.change_app_button)
+        self.score_button=icon_button("score","Recall scores",button_type=CatalogIconButton,show_tooltip=False)
         self.help_button=icon_button("help","Help (F1)",button_type=CatalogIconButton,show_tooltip=False)
         self.settings_button=icon_button("settings","Settings (Ctrl+S)",button_type=CatalogIconButton,show_tooltip=False)
+        self.score_button.clicked.connect(self.show_scores)
         self.help_button.clicked.connect(self.show_help)
         self.settings_button.clicked.connect(self.practice_dialog)
+        self.title_bar.addWidget(self.score_button)
         self.title_bar.addWidget(self.help_button)
         self.title_bar.addWidget(self.settings_button)
         self.add_button=CatalogButton("Add shortcut")
@@ -1320,7 +1326,7 @@ class MainWindow(finder.SearchWindow):
             for column in range(3):
                 self.filters.setColumnStretch(column, int(stacked))
             self.filters.setColumnStretch(3, 0 if stacked else 1)
-            for button in (self.help_button,self.settings_button):
+            for button in (self.score_button,self.help_button,self.settings_button):
                 size=(22 if narrow else 28) if large else (18 if narrow else 21)
                 button.setIconSize(QSize(size,size))
                 button.setFixedSize(size+12,size+12)
@@ -1792,6 +1798,7 @@ class MainWindow(finder.SearchWindow):
         self.refresh_passive_style()
         self.setWindowIcon(icon("bolt", "accent", 64))
         self.tray.setIcon(self.windowIcon())
+        self.refresh_scores()
         if hasattr(self,"table"):
             self.table.header().viewport().update()
             self._paint_group_drop_line()
@@ -2631,9 +2638,14 @@ class MainWindow(finder.SearchWindow):
             return
         favorites_only = self.training_favorites_only if self.training_app else self.trainer.favorites_only
         if field == "favorite" and favorites_only and not current.favorite:
+            if self.training_app:
+                self.settle_train_prompt("fail")
+            else:
+                self.settle_passive_prompt("interrupt", use_five_second_rule=True)
             self.cancel_prompt()
         elif (field == "category" and self.training_app and self.training_category is not None
               and current.category.casefold() not in self.training_category):
+            self.settle_train_prompt("fail")
             self.cancel_prompt()
 
     def add_category(self):
@@ -2789,6 +2801,72 @@ class MainWindow(finder.SearchWindow):
                 self.resort_sorted_column(4)
                 break
 
+    def refresh_scores(self):
+        for dialog in self.findChildren(UsageDialog):
+            dialog.refresh_scores()
+        for dialog in self.findChildren(ScoreDialog):
+            dialog.refresh()
+
+    def show_scores(self):
+        dialog=ScoreDialog(self)
+        dialog.open()
+
+    def begin_score_prompt(self, prompt, mode, visibility, deadline_seconds):
+        eligible=((mode=="passive" and visibility in ("hide","reveal"))
+                  or (mode=="train" and self.training_hard))
+        self.score_session={
+            "prompt": prompt,
+            "mode": mode,
+            "visibility": "hide" if mode=="train" else visibility,
+            "started_at": int(time.time()*1000),
+            "deadline_seconds": int(deadline_seconds),
+            "eligible": eligible,
+            "recorded": False,
+        }
+
+    def record_score_outcome(self, outcome):
+        session=self.score_session
+        if not session or session["recorded"] or not session["eligible"]:
+            return
+        prompt=session["prompt"]
+        ended_at=int(time.time()*1000)
+        response_ms=max(0, int(round((self.trainer.clock()-prompt.started)*1000)))
+        revealed=1 if outcome=="reveal" or self.reminder.revealed else 0
+        if outcome=="success":
+            revealed=0
+        try:
+            self.store.record_trial(
+                prompt.shortcut.id, session["mode"], session["visibility"], session["started_at"],
+                ended_at, outcome, revealed, response_ms, session["deadline_seconds"])
+        except (ValueError, sqlite3.Error):
+            return
+        session["recorded"]=True
+        self.refresh_scores()
+
+    def settle_passive_prompt(self, outcome, *, use_five_second_rule):
+        session=self.score_session
+        if not session or session["mode"]!="passive":
+            return
+        if session["recorded"] or not session["eligible"]:
+            self.score_session=None
+            return
+        if use_five_second_rule and self.trainer.clock()-session["prompt"].started < 5.0:
+            self.score_session=None
+            return
+        self.record_score_outcome(outcome)
+        self.score_session=None
+
+    def settle_train_prompt(self, outcome):
+        session=self.score_session
+        if not session or session["mode"]!="train":
+            return
+        if not session["recorded"] and session["eligible"]:
+            self.record_score_outcome(outcome)
+        self.score_session=None
+
+    def on_reveal_shortcut(self):
+        self.record_score_outcome("reveal")
+
     def on_chord(self,keys,foreground,observed_at):
         prompt=self.trainer.pending
         if (self.training_app and prompt and tuple(keys)==(27,) and prompt.shortcut.keys!=(27,)
@@ -2819,8 +2897,14 @@ class MainWindow(finder.SearchWindow):
                 self.training_score += 1
                 self.training_last = sid
                 self.status.setText(f"Training · {self.training_score} successful shortcuts")
+                if not (self.score_session and self.score_session["recorded"]):
+                    self.record_score_outcome("success")
+                self.score_session=None
                 self.training_tick(foreground)
             else:
+                if not (self.score_session and self.score_session["recorded"]):
+                    self.record_score_outcome("success")
+                self.score_session=None
                 self.status.setText(f"Practiced {attempted_prompt.shortcut.action}")
 
     def save(self):
@@ -2844,7 +2928,12 @@ class MainWindow(finder.SearchWindow):
             self.error.setText(str(error)); return
         except sqlite3.Error as error:
             self.error.setText(f"Could not save: {error}"); return
-        self.dismiss_reminder()
+        if self.training_app:
+            self.settle_train_prompt("fail")
+            self.finish_training("Training stopped")
+        else:
+            self.settle_passive_prompt("fail", use_five_second_rule=True)
+            self.cancel_prompt()
         self.editor.accept()
         if shortcut.app_id not in self.selected_apps:
             self.selected_apps = [shortcut.app_id]
@@ -2888,17 +2977,29 @@ class MainWindow(finder.SearchWindow):
                 f"Delete all {len(ids)} selected shortcuts? This cannot be undone.",
                 QMessageBox.Yes | QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
             return
+        pending=self.trainer.pending
+        if pending and pending.shortcut.id in ids:
+            if self.training_app:
+                self.settle_train_prompt("fail")
+            else:
+                self.settle_passive_prompt("interrupt", use_five_second_rule=True)
         self.store.delete_many(ids)
-        self.after_removal()
+        self.after_removal(passive_outcome="interrupt")
         self.status.setText("Shortcut deleted" if len(ids)==1 else f"Deleted {len(ids)} shortcuts")
 
-    def after_removal(self):
+    def after_removal(self, passive_outcome="fail"):
         self.reload()
         if self.editor.isVisible():
             self.update_categories()
         remaining={s.id for s in self.shortcuts}
         if self.trainer.pending and self.trainer.pending.shortcut.id not in remaining:
-            self.dismiss_reminder()
+            if self.training_app:
+                self.settle_train_prompt("fail")
+                self.finish_training("Training stopped")
+            else:
+                self.settle_passive_prompt(passive_outcome, use_five_second_rule=True)
+                self.cancel_prompt()
+        self.refresh_scores()
 
     def update_priority(self,shortcut_id,priority):
         index=next(i for i,s in enumerate(self.shortcuts) if s.id==shortcut_id)
@@ -2937,6 +3038,10 @@ class MainWindow(finder.SearchWindow):
         favorites_only=self.training_favorites_only if self.training_app else self.trainer.favorites_only
         pending=self.trainer.pending
         if not checked and favorites_only and pending and pending.shortcut.id==shortcut_id:
+            if self.training_app:
+                self.settle_train_prompt("fail")
+            else:
+                self.settle_passive_prompt("interrupt", use_five_second_rule=True)
             self.cancel_prompt()
 
     def toggle_enabled(self,shortcut_id,enabled):
@@ -2968,7 +3073,12 @@ class MainWindow(finder.SearchWindow):
         self.shortcuts=self.store.shortcuts(include_references=True); self.observer.configure(self.shortcuts,self.apps)
         self.apply_filter(self.catalog_matches)
         if not enabled and self.trainer.pending and self.trainer.pending.shortcut.id in ids:
-            self.dismiss_reminder()
+            if self.training_app:
+                self.settle_train_prompt("fail")
+                self.finish_training("Training stopped")
+            else:
+                self.settle_passive_prompt("interrupt", use_five_second_rule=True)
+                self.cancel_prompt()
         noun="shortcut" if len(ids)==1 else "shortcuts"
         self.status.setText(f"Practice {'enabled' if enabled else 'disabled'} for {len(ids)} {noun}")
 
@@ -2977,6 +3087,7 @@ class MainWindow(finder.SearchWindow):
         self.shortcuts=self.store.shortcuts(include_references=True)
         self.observer.configure(self.shortcuts,self.apps)
         self.refresh_table(previous)
+        self.refresh_scores()
 
     def discover_apps(self, *, manual=False):
         if self.discovering or self._closing:
@@ -3059,6 +3170,15 @@ class MainWindow(finder.SearchWindow):
             self.trainer.settings=self.practice_settings.copy()
         elif metadata_changed:
             self.store.upsert_apps(apps)
+        pending=self.trainer.pending
+        if pending:
+            gone=[app.id for app in self.store.applications()
+                  if app.id!=SYSTEM and app.executable.strip() and not Path(app.executable).is_file()]
+            if pending.shortcut.app_id in gone:
+                if self.training_app:
+                    self.settle_train_prompt("fail")
+                else:
+                    self.settle_passive_prompt("interrupt", use_five_second_rule=True)
         removed=self.store.remove_uninstalled_apps()
         if not new_ids and not metadata_changed and not removed:
             if manual:
@@ -3089,6 +3209,7 @@ class MainWindow(finder.SearchWindow):
         self.selected_apps=[key for key in self.selected_apps if key not in removed]
         self.collapsed-=removed
         if self.training_app in removed:
+            self.settle_train_prompt("fail")
             self.cancel_prompt()
             self.training_app=None
             self.training_last=None
@@ -3096,6 +3217,10 @@ class MainWindow(finder.SearchWindow):
             self.observer.training=False
             self.train_button.setText("Train now")
         elif self.trainer.pending and self.trainer.pending.shortcut.app_id in removed:
+            if self.training_app:
+                self.settle_train_prompt("fail")
+            else:
+                self.settle_passive_prompt("interrupt", use_five_second_rule=True)
             self.cancel_prompt()
         self.practice_settings=self.store.get_settings()
         self.trainer.settings=self.practice_settings.copy()
@@ -3190,7 +3315,8 @@ class MainWindow(finder.SearchWindow):
         if not path:
             return
         try:
-            content=format_backup([apps[key] for key in selected],shortcuts,self.store.stored_usage()).encode("utf-8")
+            content=format_backup([apps[key] for key in selected],shortcuts,self.store.stored_usage(),
+                                  self.store.stored_trials()).encode("utf-8")
             output=QSaveFile(path)
             if not output.open(QIODevice.WriteOnly):
                 raise OSError(output.errorString())
@@ -3220,6 +3346,7 @@ class MainWindow(finder.SearchWindow):
             self.refresh_apps()
             self.collapsed.difference_update(selected)
             self.reload()
+        self.refresh_scores()
         skipped=sum(counts[key] for key in selected)-added
         self.status.setText(f"{added:,} imported · {skipped:,} duplicates skipped")
 
@@ -3335,11 +3462,18 @@ class MainWindow(finder.SearchWindow):
                 QMessageBox.Yes | QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
             return
         try:
+            pending=self.trainer.pending
+            imported=self.store.imported_ids(batch["id"])
+            if pending and pending.shortcut.id in imported:
+                if self.training_app:
+                    self.settle_train_prompt("fail")
+                else:
+                    self.settle_passive_prompt("fail", use_five_second_rule=True)
             count=self.store.undo_import(batch["id"])
         except (sqlite3.Error, ValueError) as error:
             QMessageBox.warning(self,"Could not undo import",str(error))
             return
-        self.after_removal()
+        self.after_removal(passive_outcome="fail")
         noun="shortcut" if count==1 else "shortcuts"
         self.status.setText(f"Import reverted · {count} {noun} removed")
 
@@ -3628,6 +3762,7 @@ class MainWindow(finder.SearchWindow):
         self.practice_settings = settings
         self.store.save_settings(self.practice_settings)
         if not self.training_app:
+            self.settle_passive_prompt("interrupt", use_five_second_rule=True)
             self.cancel_prompt()
         self.trainer.configure(self.practice_settings)
         self.status.setText("Settings saved")
@@ -3639,6 +3774,7 @@ class MainWindow(finder.SearchWindow):
 
     def choose_training(self):
         if self.training_app:
+            self.settle_train_prompt("fail")
             self.finish_training("Training stopped")
             return
         available=self.training_candidates(SYSTEM)
@@ -3759,6 +3895,7 @@ class MainWindow(finder.SearchWindow):
             QMessageBox.information(self,"Train", "Select at least one category with enabled, unmuted shortcuts.")
             return
         app_id = random.choice(matching_apps).id if random_button.isChecked() else matching_apps[0].id
+        self.settle_passive_prompt("interrupt", use_five_second_rule=True)
         self.cancel_prompt()
         self.stop_capture()
         self.observer.training=True
@@ -3784,16 +3921,19 @@ class MainWindow(finder.SearchWindow):
         self.observer.sequence_listening=False
         self.trainer.cancel()
         self.reminder.hide()
+        self.score_session=None
 
     def skip_training(self):
         prompt=self.trainer.pending
         if not self.training_app or not prompt:
             return
         if time.monotonic()>=prompt.deadline:
+            self.settle_train_prompt("fail")
             self.finish_training("Time is up")
             return
         self.training_last=prompt.shortcut.id
         self.training_skipped=True
+        self.settle_train_prompt("skip")
         self.cancel_prompt()
         self.training_tick(self.observer.foreground())
 
@@ -3802,6 +3942,10 @@ class MainWindow(finder.SearchWindow):
             return
         app_name=self.apps[self.training_app].name
         score=self.training_score
+        if reason=="Time is up":
+            self.settle_train_prompt("fail")
+        elif self.trainer.pending and self.score_session and not self.score_session["recorded"]:
+            self.settle_train_prompt("fail")
         self.cancel_prompt()
         self.training_app=None; self.training_last=None; self.training_category=None
         self.observer.training=False
@@ -3844,6 +3988,7 @@ class MainWindow(finder.SearchWindow):
         self.reminder.skip_button.setText("Skip" if shortcut.keys==(27,) else "Skip · Esc")
         self.reminder.skip_button.show()
         self.reminder.present(prompt,target.name,hard_mode=self.training_hard)
+        self.begin_score_prompt(prompt, "train", "hide", self.training_seconds)
         self.reminder.heading.set_full_text(f"Training{' · Hard mode' if self.training_hard else ''} · {self.training_score} successful")
 
     def tick(self):
@@ -3860,19 +4005,27 @@ class MainWindow(finder.SearchWindow):
         if prompt:
             self.arm_prompt(prompt)
             self.reminder.present(prompt,self.apps[prompt.shortcut.app_id].name,visibility=self.practice_settings["visibility"])
+            self.begin_score_prompt(prompt, "passive", self.practice_settings["visibility"],
+                                    self.practice_settings["seconds"])
         elif self.trainer.pending:
             self.reminder.countdown()
         elif previous and self.trainer.clock() < previous.deadline:
             # An app switch or loss of eligibility cancelled the prompt early.
+            self.settle_passive_prompt("interrupt", use_five_second_rule=True)
             self.cancel_prompt()
         elif previous or self.reminder.isVisible():
+            if previous and not (self.score_session and self.score_session["recorded"]):
+                self.record_score_outcome("fail")
+            self.score_session=None
             self.observer.sequence_listening=False
             self.reminder.hide()
 
     def dismiss_reminder(self):
         if self.training_app:
+            self.settle_train_prompt("dismiss")
             self.finish_training("Training stopped")
             return
+        self.settle_passive_prompt("dismiss", use_five_second_rule=False)
         self.cancel_prompt()
 
     def monitor_error(self,message):
@@ -3918,7 +4071,9 @@ class MainWindow(finder.SearchWindow):
         self.layout_footer()
         self.pause_action.setText(("End" if running else "Begin")+" automatic practice")
         if not self.training_app:
-            self.dismiss_reminder()
+            if not running:
+                self.settle_passive_prompt("interrupt", use_five_second_rule=True)
+            self.cancel_prompt()
             self.trainer.paused=False
             self.trainer.configure(self.practice_settings)
         scope=" · Favorites only" if self.trainer.favorites_only else ""
@@ -3980,6 +4135,11 @@ class MainWindow(finder.SearchWindow):
             self.theme.changed.disconnect(self.refresh_theme_icons)
             self.finder.close()
             self.editor.reject()
+            if self.trainer.pending:
+                if self.training_app:
+                    self.settle_train_prompt("fail")
+                else:
+                    self.settle_passive_prompt("fail", use_five_second_rule=True)
             self._closing=True
             self.timer.stop(); self.observer.stop(); self.reminder.close(); self.tray.hide(); self.store.close()
         event.accept()

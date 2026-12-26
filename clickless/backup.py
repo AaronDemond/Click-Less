@@ -15,7 +15,9 @@ from .windows import key_labels
 TITLE = "# Click Less backup"
 MARKER_V1 = "<!-- Click Less backup v1\n"
 MARKER = "<!-- Click Less backup v2\n"
+MARKER_V3 = "<!-- Click Less backup v3\n"
 END = "\n-->"
+TRIAL_OUTCOMES = {"success", "fail", "reveal", "skip", "dismiss", "interrupt"}
 
 
 def _cell(text):
@@ -23,9 +25,10 @@ def _cell(text):
     return "".join(f"&#{ord(c)};" if c in "\\|*_\x60[]<>~&\r\n" else c for c in text)
 
 
-def format_backup(apps, shortcuts, usage=None):
+def format_backup(apps, shortcuts, usage=None, trials=None):
     """Only include the requested apps. Keep exact key codes for ambiguous labels."""
     usage = usage or {}
+    trials = trials or {}
     grouped = defaultdict(list)
     for row in shortcuts:
         grouped[row.app_id].append(row)
@@ -47,6 +50,7 @@ def format_backup(apps, shortcuts, usage=None):
             del data["id"], data["app_id"]
             data["usage_history"] = [
                 {"day": day, "uses": uses} for day, uses in usage.get(row.id, ())]
+            data["practice_trials"] = [dict(trial) for trial in trials.get(row.id, ())]
             rows.append(data)
         lines.append("")
         records.append(dict(id=app.id, name=app.name, executable=app.executable,
@@ -56,7 +60,7 @@ def format_backup(apps, shortcuts, usage=None):
     # A Markdown comment keeps the restore data out of rendered views. Escape
     # hyphens in strings so even a literal '-->' cannot close it prematurely.
     payload = json.dumps(records, ensure_ascii=False).replace("--", r"\u002d\u002d")
-    return "\n".join(lines) + "\n" + MARKER + payload + END + "\n"
+    return "\n".join(lines) + "\n" + MARKER_V3 + payload + END + "\n"
 
 
 def _text(value):
@@ -104,9 +108,62 @@ def _usage_history(value, total):
     return history
 
 
+def _practice_trials(value):
+    """Validate Score V1 trial rows. Missing history is handled by the caller."""
+    if not isinstance(value, list):
+        raise ValueError
+    trials = []
+    seen = set()
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError
+        trial_id = item["id"]
+        started_at = item["started_at"]
+        ended_at = item["ended_at"]
+        mode = item["mode"]
+        visibility = item["visibility"]
+        outcome = item["outcome"]
+        scored = item["scored"]
+        revealed = item["revealed"]
+        response_ms = item["response_ms"]
+        deadline_seconds = item["deadline_seconds"]
+        if type(trial_id) is not int or trial_id < 0 or trial_id >= 2**63 or trial_id in seen:
+            raise ValueError
+        if type(started_at) is not int or started_at != trial_id:
+            raise ValueError
+        if type(ended_at) is not int or ended_at < 0 or ended_at >= 2**63:
+            raise ValueError
+        if mode not in ("passive", "train") or visibility not in ("hide", "reveal"):
+            raise ValueError
+        if outcome not in TRIAL_OUTCOMES:
+            raise ValueError
+        if type(scored) is not int or scored not in (0, 1) or scored != (1 if outcome == "success" else 0):
+            raise ValueError
+        if type(revealed) is not int or revealed not in (0, 1):
+            raise ValueError
+        if outcome == "success" and revealed:
+            raise ValueError
+        if outcome == "reveal" and not revealed:
+            raise ValueError
+        if mode == "train" and (visibility != "hide" or outcome == "reveal"):
+            raise ValueError
+        if type(response_ms) is not int or response_ms < 0:
+            raise ValueError
+        if type(deadline_seconds) is not int or deadline_seconds < 1:
+            raise ValueError
+        seen.add(trial_id)
+        trials.append({
+            "id": trial_id, "mode": mode, "visibility": visibility, "started_at": started_at,
+            "ended_at": ended_at, "outcome": outcome, "scored": scored, "revealed": revealed,
+            "response_ms": response_ms, "deadline_seconds": deadline_seconds,
+        })
+    return trials
+
+
 def _shortcut(app_id, data, version):
     payload = dict(data)
     raw_history = payload.pop("usage_history", None)
+    raw_trials = payload.pop("practice_trials", None)
     keys = payload["keys"]
     if not isinstance(keys, list) or not keys or any(type(k) is not int for k in keys):
         raise ValueError
@@ -132,11 +189,17 @@ def _shortcut(app_id, data, version):
         history = _usage_history(raw_history, payload["uses"])
     else:
         history = []
+    if version >= 3:
+        trials = _practice_trials([] if raw_trials is None else raw_trials)
+    else:
+        trials = []
     shortcut = Shortcut(uuid.uuid4().hex, app_id, **dict(payload, keys=tuple(keys))).classified()
-    return shortcut, history
+    return shortcut, history, trials
 
 
 def _marker(document):
+    if MARKER_V3 in document:
+        return MARKER_V3, 3
     if MARKER in document:
         return MARKER, 2
     if MARKER_V1 in document:

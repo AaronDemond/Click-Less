@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 
+from .storage import format_recall_score
 from .theme import color
 from .widgets import ElidingLabel
 
@@ -142,6 +143,17 @@ class UsageDialog(QDialog):
             label.setToolTip(text)
             layout.addWidget(label)
 
+        scores = QHBoxLayout()
+        scores.setSpacing(18)
+        self.passive_score = QLabel()
+        self.train_score = QLabel()
+        for label, name in ((self.passive_score, "Passive recall"), (self.train_score, "Train recall")):
+            label.setObjectName("mutedText")
+            label.setAccessibleName(name)
+            scores.addWidget(label)
+        scores.addStretch()
+        layout.addLayout(scores)
+
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Uses per day"))
         controls.addStretch()
@@ -180,7 +192,14 @@ class UsageDialog(QDialog):
     def refresh(self):
         days = self.ranges.checkedId() or None
         self.chart.set_history(self.store.usage_history(self.shortcut_id, days))
+        self.refresh_scores()
         self.show_detail(-1)
+
+    def refresh_scores(self):
+        passive = format_recall_score(*self.store.recall_score("passive", self.shortcut_id))
+        train = format_recall_score(*self.store.recall_score("train", self.shortcut_id))
+        self.passive_score.setText(f"Passive recall  {passive}")
+        self.train_score.setText(f"Train recall  {train}")
 
     def show_detail(self, index):
         history = self.chart.history

@@ -35,6 +35,18 @@ class AppChangeError(ValueError):
     """A Change app correction could not be saved."""
 
 
+TRIAL_OUTCOMES = ("success", "fail", "reveal", "skip", "dismiss", "interrupt")
+TRIAL_MODES = ("passive", "train")
+TRIAL_VISIBILITY = ("hide", "reveal")
+
+
+def format_recall_score(successes, attempts):
+    """Return a two-decimal percentage, or the empty-state text when there are no trials."""
+    if not attempts:
+        return "no score"
+    return f"{(100.0 * successes / attempts):.2f}%"
+
+
 def canonical_keys(keys):
     if keys and keys[0] == REFERENCE_PREFIX:
         # A missing category can make a recognizable combination Finder-only.
@@ -148,6 +160,25 @@ class Store:
             );
             CREATE TABLE IF NOT EXISTS imported_rows (
                 shortcut_id TEXT PRIMARY KEY REFERENCES shortcuts(id) ON DELETE CASCADE,
+                batch INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS practice_trials (
+                id INTEGER PRIMARY KEY,
+                shortcut_id TEXT NOT NULL REFERENCES shortcuts(id) ON DELETE CASCADE,
+                mode TEXT NOT NULL CHECK(mode IN ('passive','train')),
+                visibility TEXT NOT NULL CHECK(visibility IN ('hide','reveal')),
+                started_at INTEGER NOT NULL,
+                ended_at INTEGER NOT NULL,
+                outcome TEXT NOT NULL CHECK(outcome IN ('success','fail','reveal','skip','dismiss','interrupt')),
+                scored INTEGER NOT NULL CHECK(scored IN (0,1)),
+                revealed INTEGER NOT NULL CHECK(revealed IN (0,1)),
+                response_ms INTEGER NOT NULL,
+                deadline_seconds INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS practice_trials_by_shortcut
+                ON practice_trials(shortcut_id, mode);
+            CREATE TABLE IF NOT EXISTS imported_trials (
+                trial_id INTEGER PRIMARY KEY REFERENCES practice_trials(id) ON DELETE CASCADE,
                 batch INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE
             );
         ''')
@@ -409,6 +440,11 @@ class Store:
         self.db.executemany("""INSERT INTO shortcut_usage(shortcut_id,day,uses) VALUES(?,?,?)
             ON CONFLICT(shortcut_id,day) DO UPDATE SET uses=excluded.uses""",
             ((new_id, day, uses) for day, uses in daily))
+        self._merge_shortcut_trials(old_id, new_id)
+
+    def _merge_shortcut_trials(self, old_id, new_id):
+        """Move Score V1 trials onto the surviving shortcut inside the caller's transaction."""
+        self.db.execute("UPDATE practice_trials SET shortcut_id=? WHERE shortcut_id=?", (new_id, old_id))
 
     def upsert_apps(self, apps):
         with self.db:
@@ -672,36 +708,62 @@ class Store:
             for app, rows in groups:
                 shortcuts = []
                 usage = {}
+                trials = {}
                 for item in rows:
-                    shortcut, history = item if isinstance(item, tuple) else (item, ())
+                    if isinstance(item, tuple) and len(item) == 3:
+                        shortcut, history, shortcut_trials = item
+                    elif isinstance(item, tuple):
+                        shortcut, history = item
+                        shortcut_trials = ()
+                    else:
+                        shortcut, history, shortcut_trials = item, (), ()
                     shortcuts.append(shortcut)
                     usage[shortcut.id] = history
+                    trials[shortcut.id] = shortcut_trials
                 created = self.db.execute(
                     "INSERT OR IGNORE INTO applications(id,name,executable,icon_path,user_named) VALUES(?,?,?,?,?)",
                     (app.id, app.name, app.executable, app.icon_path, int(app.user_named))).rowcount
                 if created:
                     self.db.executemany("INSERT OR IGNORE INTO app_aliases VALUES(?,?)",
                                         ((app.id, path) for path in app.aliases))
-                batch = self._import_batch(app.id, shortcuts, filename, usage)
+                batch = self._import_batch(app.id, shortcuts, filename, usage, trials)
                 if batch is not None:
                     imported += len(self.imported_ids(batch))
         return imported
 
-    def _import_batch(self, app_id, shortcuts, filename, usage=None):
+    def _practice_conflict_id(self, shortcut):
+        """Return the existing practice row that collides with this shortcut, if any."""
+        if shortcut.reference_only:
+            return None
+        combination = canonical_keys(shortcut.keys)
+        action = shortcut.action.strip()
+        for row in self._practice_rows(shortcut.app_id):
+            other_keys = tuple(json.loads(row["keys"]))
+            if canonical_keys(other_keys) == combination or row["action"] == action:
+                return row["id"]
+        return None
+
+    def _import_batch(self, app_id, shortcuts, filename, usage=None, trials=None):
         existing = {r[0].casefold() for r in self.db.execute(
             "SELECT name FROM categories WHERE app_id=?", (app_id,))}
         added = []
         created = set()
         usage = usage or {}
+        trials = trials or {}
+        merged_trials = []
         for s in shortcuts:
             s = s.classified()
             if s.app_id != app_id:
                 raise ValueError("An import must contain shortcuts for one application.")
             if self.db.execute("SELECT 1 FROM shortcuts WHERE id=?", (s.id,)).fetchone():
                 continue
+            incoming = trials.get(s.id) or ()
             try:
                 self._write_shortcut(s)
             except DuplicateShortcut:
+                target = self._practice_conflict_id(s)
+                if target:
+                    merged_trials.extend(self._restore_trials(target, incoming))
                 continue
             added.append(s.id)
             history = usage.get(s.id) or ()
@@ -709,16 +771,21 @@ class Store:
                 self.db.executemany(
                     "INSERT INTO shortcut_usage(shortcut_id,day,uses) VALUES(?,?,?)",
                     ((s.id, day, uses) for day, uses in history))
+            merged_trials.extend(self._restore_trials(s.id, incoming))
             category = s.category.strip() or "General"
             if category.casefold() not in existing:
                 created.add(category)
                 existing.add(category.casefold())
-        if not added:
+        if not added and not merged_trials:
             return None
         batch = self.db.execute(
             "INSERT INTO imports(app_id,filename,new_categories) VALUES(?,?,?)",
             (app_id, filename, json.dumps(sorted(created)))).lastrowid
-        self.db.executemany("INSERT INTO imported_rows VALUES(?,?)", ((sid,batch) for sid in added))
+        if added:
+            self.db.executemany("INSERT INTO imported_rows VALUES(?,?)", ((sid,batch) for sid in added))
+        if merged_trials:
+            self.db.executemany("INSERT INTO imported_trials(trial_id,batch) VALUES(?,?)",
+                                ((trial_id, batch) for trial_id in merged_trials))
         return batch
 
     def import_history(self):
@@ -731,6 +798,8 @@ class Store:
             info = self.db.execute("SELECT * FROM imports WHERE id=?", (batch,)).fetchone()
             if not info:
                 raise ValueError("This import has already been reverted.")
+            self.db.execute("""DELETE FROM practice_trials WHERE id IN
+                (SELECT trial_id FROM imported_trials WHERE batch=?)""", (batch,))
             removed = self.db.execute("""DELETE FROM shortcuts WHERE id IN
                 (SELECT shortcut_id FROM imported_rows WHERE batch=?)""", (batch,)).rowcount
             for category in json.loads(info["new_categories"]):
@@ -959,6 +1028,104 @@ class Store:
             day = start + timedelta(days=offset)
             history.append((day, counts.get(day, 0)))
         return history
+
+    def record_trial(self, shortcut_id, mode, visibility, started_at, ended_at, outcome,
+                     revealed, response_ms, deadline_seconds):
+        """Store one finished Score V1 trial. The trial ID is the Unix-millisecond start time."""
+        trial = self._validated_trial(
+            started_at, shortcut_id, mode, visibility, started_at, ended_at, outcome,
+            revealed, response_ms, deadline_seconds)
+        if not self.db.execute("SELECT 1 FROM shortcuts WHERE id=?", (shortcut_id,)).fetchone():
+            raise ValueError("This shortcut is no longer in the catalog.")
+        with self.db:
+            self.db.execute("""INSERT INTO practice_trials(
+                    id,shortcut_id,mode,visibility,started_at,ended_at,outcome,scored,revealed,
+                    response_ms,deadline_seconds) VALUES(?,?,?,?,?,?,?,?,?,?,?)""", trial)
+        return trial[0]
+
+    def stored_trials(self):
+        """Return stored Score V1 trials keyed by shortcut ID."""
+        history = {}
+        for row in self.db.execute("""SELECT id,shortcut_id,mode,visibility,started_at,ended_at,
+                outcome,scored,revealed,response_ms,deadline_seconds
+                FROM practice_trials ORDER BY shortcut_id, started_at, id"""):
+            history.setdefault(row["shortcut_id"], []).append({
+                "id": row["id"], "mode": row["mode"], "visibility": row["visibility"],
+                "started_at": row["started_at"], "ended_at": row["ended_at"],
+                "outcome": row["outcome"], "scored": row["scored"], "revealed": row["revealed"],
+                "response_ms": row["response_ms"], "deadline_seconds": row["deadline_seconds"],
+            })
+        return history
+
+    def recall_score(self, mode, shortcut_id=None):
+        """Return successes and attempts for one Score V1 mode, optionally for one shortcut."""
+        if mode not in TRIAL_MODES:
+            raise ValueError("Score mode must be passive or train.")
+        if shortcut_id is None:
+            row = self.db.execute(
+                "SELECT COALESCE(SUM(scored),0), COUNT(*) FROM practice_trials WHERE mode=?",
+                (mode,)).fetchone()
+        else:
+            row = self.db.execute(
+                """SELECT COALESCE(SUM(scored),0), COUNT(*) FROM practice_trials
+                   WHERE mode=? AND shortcut_id=?""", (mode, shortcut_id)).fetchone()
+        return int(row[0]), int(row[1])
+
+    def _restore_trials(self, shortcut_id, trials):
+        """Insert backup trials that are not already stored. Return the inserted IDs."""
+        inserted = []
+        for item in trials:
+            trial = self._validated_trial(
+                item["id"], shortcut_id, item["mode"], item["visibility"], item["started_at"],
+                item["ended_at"], item["outcome"], item["revealed"], item["response_ms"],
+                item["deadline_seconds"], scored=item["scored"])
+            if self.db.execute("SELECT 1 FROM practice_trials WHERE id=?", (trial[0],)).fetchone():
+                continue
+            self.db.execute("""INSERT INTO practice_trials(
+                    id,shortcut_id,mode,visibility,started_at,ended_at,outcome,scored,revealed,
+                    response_ms,deadline_seconds) VALUES(?,?,?,?,?,?,?,?,?,?,?)""", trial)
+            inserted.append(trial[0])
+        return inserted
+
+    def _validated_trial(self, trial_id, shortcut_id, mode, visibility, started_at, ended_at,
+                         outcome, revealed, response_ms, deadline_seconds, scored=None):
+        if type(trial_id) is not int or trial_id < 0 or trial_id >= 2**63:
+            raise ValueError("Trial ID must be a Unix-millisecond start time.")
+        if type(started_at) is not int or started_at != trial_id:
+            raise ValueError("Trial start time must match the trial ID.")
+        if type(ended_at) is not int or ended_at < 0 or ended_at >= 2**63:
+            raise ValueError("Trial end time must be a Unix timestamp.")
+        if mode not in TRIAL_MODES:
+            raise ValueError("Trial mode must be passive or train.")
+        if visibility not in TRIAL_VISIBILITY:
+            raise ValueError("Trial visibility must be hide or reveal.")
+        if outcome not in TRIAL_OUTCOMES:
+            raise ValueError("Trial outcome is not recognized.")
+        if type(revealed) is bool:
+            revealed = int(revealed)
+        if revealed not in (0, 1):
+            raise ValueError("Trial revealed flag must be 0 or 1.")
+        expected = 1 if outcome == "success" else 0
+        if scored is None:
+            scored = expected
+        elif type(scored) is bool:
+            scored = int(scored)
+        if scored not in (0, 1) or scored != expected:
+            raise ValueError("Trial scored flag must be 1 only for a hidden success.")
+        if outcome == "success" and revealed:
+            raise ValueError("A successful trial cannot be revealed.")
+        if outcome == "reveal" and not revealed:
+            raise ValueError("A reveal outcome requires the shortcut to have been revealed.")
+        if mode == "train" and (visibility != "hide" or outcome == "reveal"):
+            raise ValueError("Train trials are hard-mode hidden prompts.")
+        if type(response_ms) is not int or response_ms < 0:
+            raise ValueError("Trial response time must be a nonnegative whole number of milliseconds.")
+        if type(deadline_seconds) is not int or deadline_seconds < 1:
+            raise ValueError("Trial deadline must be a positive whole number of seconds.")
+        if not isinstance(shortcut_id, str) or not shortcut_id:
+            raise ValueError("Trial shortcut ID is missing.")
+        return (trial_id, shortcut_id, mode, visibility, started_at, ended_at, outcome,
+                scored, revealed, response_ms, deadline_seconds)
 
     def close(self):
         self.db.close()
