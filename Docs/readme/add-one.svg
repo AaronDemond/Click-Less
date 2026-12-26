@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="28" viewBox="0 0 120 28" role="img">
+  <title>Add one</title>
+  <style>
+    text { fill: #1a7f37; font: 700 20px "Segoe UI", Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) { text { fill: #3fb950; } }
+  </style>
+  <text x="0" y="21">Add one</text>
+</svg>

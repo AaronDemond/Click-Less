@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="125" height="22" viewBox="0 0 125 22" role="img">
+  <title>Free forever</title>
+  <style>
+    text { fill: #ff9100; font: 700 16px "Segoe UI", Arial, sans-serif; }
+  </style>
+  <text x="0" y="16">Free forever</text>
+</svg>

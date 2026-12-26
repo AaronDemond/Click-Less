@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="332" height="32" viewBox="0 0 332 32" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="32" viewBox="0 0 360 32" role="img">
   <title>Priorities and favorites</title>
   <style>
-    text { fill: #1957a8; font: 700 24px "Segoe UI", Arial, sans-serif; }
-    @media (prefers-color-scheme: dark) { text { fill: #90c5ff; } }
+    text { fill: #1a7f37; font: 700 24px "Segoe UI", Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) { text { fill: #3fb950; } }
   </style>
   <text x="0" y="24">Priorities and favorites</text>
 </svg>

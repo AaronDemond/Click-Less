@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="170" height="28" viewBox="0 0 170 28" role="img">
+  <title>Import a list</title>
+  <style>
+    text { fill: #1a7f37; font: 700 20px "Segoe UI", Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) { text { fill: #3fb950; } }
+  </style>
+  <text x="0" y="21">Import a list</text>
+</svg>
