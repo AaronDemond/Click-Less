@@ -81,6 +81,32 @@ Existing tests establish selected focus, naming, layout, wrapping and palette be
 
 Offscreen UI fixtures disable monitoring/discovery. Direct matcher/interception assertions do not prove the full Windows hook's behavior for every modifier/layout or elevated target. See [accessibility](ui/ACCESSIBILITY.md) and [event handling](patterns/EVENT_HANDLING.md).
 
+## Score V1 recall scoring
+
+These findings come from a read-only review of commit `7e1f684`. They are recorded for later handling. No fix or live Windows verification is claimed here.
+
+### Confirmed code-audit findings
+
+- **A failed trial write is silent and can record the wrong outcome later.** [MainWindow.record_score_outcome](../clickless/ui.py) catches `ValueError` and `sqlite3.Error` and returns without setting `recorded`. If two eligible prompts start in the same Unix millisecond, or the shortcut is already gone, the first insert can fail while the prompt still completes. A later timeout can then store `fail` instead of the original result, or store nothing.
+- **Trial IDs can collide.** [MainWindow.begin_score_prompt](../clickless/ui.py) uses `int(time.time()*1000)` as the `practice_trials` primary key. Two prompts can share a millisecond, and a clock step backward can reuse an old ID. The insert then fails through the silent write path above.
+- **A version merge can drop an in-flight trial.** [MainWindow.on_discovered](../clickless/ui.py) settles a prompt only when the app is about to be removed. If merge deletes the pending shortcut as a practice duplicate, [Store.record_trial](../clickless/storage.py) then fails because that shortcut ID is gone.
+- **Undo of a merge-only restore can miss the pending-prompt rule.** [MainWindow.undo_import](../clickless/ui.py) scores a pending prompt only if its shortcut ID is in `imported_ids`. A restore that only merged trials onto an existing shortcut adds no imported shortcut IDs. If that existing shortcut is the pending prompt, undo can delete the imported trials first; `after_removal` then sees the shortcut still present and does not apply the undo scoring rule.
+
+### Unverified checks
+
+- Hover-marker behavior has no dedicated tests yet.
+- Existing backup tests still describe v2 exports and were not re-run in the Score V1 review.
+- Native prompt timing, reveal, and close-during-prompt were not rechecked on Windows in that review.
+
+### UI consistency problems
+
+- **The score dialog ignores Large mode type size.** [ScoreDialog.show_score](../clickless/score_dialog.py) hardcodes `font-size: 42px`. Other dialogs scale through `LARGE_STYLE`.
+- **The usage popup still says “Train recall”.** [UsageDialog](../clickless/usage_dialog.py) labels the per-shortcut Train score `Train recall`, while the overall dialog says `Training Recall`.
+- **The hover marker is mouse-only.** The Passive and Training boxes are not in the Tab order, so keyboard users cannot place the bar marker.
+- **Score colors and the marker bypass theme roles.** Rating colors and the black/white marker are hardcoded. Custom and high-contrast themes cannot restyle them.
+
+Live Windows checks for Large mode, narrow title-bar layout, and hover/focus on the score boxes were not run in the Score V1 review.
+
 ## Error recovery is not uniform
 
 Editor save and import paths catch selected errors. Practice enable/disable, priority, and favorite restore their controls after a failed save. Other Store callers, including deletion and settings saves, do not all expose the same recovery behavior. Settings parsing is not comprehensive schema validation. No common logging/redaction or database-repair service is established.
