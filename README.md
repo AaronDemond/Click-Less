@@ -1,3 +1,5 @@
+<p><img src="Docs/readme/banner-moonlight.svg" alt="Click Less" width="100%"></p>
+
 <p>Click Less is a lightweight, completely offline application designed to help you learn, practice, and master the keyboard shortcuts that matter most to you. The app can be configured to train you passively or on demand, complete with tools such as semantic in app hotkey search, interesting performance metrics, and easy to use backup and restore tools. The app does not require an internet connection, and at any time you can take your data and leave - you are not locking in to a system.</p>
 
 <p><img width="1667" height="973" alt="image" src="https://github.com/user-attachments/assets/cd581565-8edb-4575-93d6-bf110474f15c" /></p>

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="220" viewBox="0 0 1100 220" role="img">
+  <title>Click Less</title>
+  <defs>
+    <linearGradient id="boltBlue" x1="0.2" y1="0" x2="0.7" y2="1">
+      <stop offset="0%" stop-color="#f7fcff"/>
+      <stop offset="22%" stop-color="#b9e2ff"/>
+      <stop offset="55%" stop-color="#4aa0ff"/>
+      <stop offset="100%" stop-color="#1557c0"/>
+    </linearGradient>
+    <linearGradient id="boltCore" x1="0.3" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="45%" stop-color="#e8f6ff"/>
+      <stop offset="100%" stop-color="#9fd0ff"/>
+    </linearGradient>
+    <linearGradient id="moonWash" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071428"/>
+      <stop offset="32%" stop-color="#0d1b33"/>
+      <stop offset="62%" stop-color="#16345f"/>
+      <stop offset="84%" stop-color="#2a5288"/>
+      <stop offset="100%" stop-color="#4d7fb8"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="1100" height="220" fill="url(#moonWash)"/>
+  <g transform="translate(72 40) scale(4.8)">
+    <path d="M16.8 0.4 8.6 11.8l4.2-.8-5.6 8.4 3.1-.6L4.8 27.6 19.6 13.4l-4.1.7 6.2-8.6-3.6.6L23.2 0.4Z" fill="#3d8dff" opacity="0.20" transform="translate(-0.85 -0.85) scale(1.10)"/>
+    <path d="M16.8 0.4 8.6 11.8l4.2-.8-5.6 8.4 3.1-.6L4.8 27.6 19.6 13.4l-4.1.7 6.2-8.6-3.6.6L23.2 0.4Z" fill="#8fd0ff" opacity="0.28" transform="translate(-0.3 -0.3) scale(1.04)"/>
+    <path d="M16.8 0.4 8.6 11.8l4.2-.8-5.6 8.4 3.1-.6L4.8 27.6 19.6 13.4l-4.1.7 6.2-8.6-3.6.6L23.2 0.4Z" fill="url(#boltBlue)"/>
+    <path d="M16.8 0.4 8.6 11.8l4.2-.8-5.6 8.4 3.1-.6L4.8 27.6 19.6 13.4l-4.1.7 6.2-8.6-3.6.6L23.2 0.4Z" fill="url(#boltCore)" opacity="0.85" transform="translate(1.4 0.6) scale(0.72)"/>
+    <path d="M14.4 11.4 20.8 13.1 17.6 13.8" fill="none" stroke="#d7efff" stroke-width="0.7" stroke-linecap="round"/>
+  </g>
+  <text x="248.0" y="114.0" fill="#e6edf3" font-family="Segoe UI, Arial, sans-serif" font-size="70.0" font-weight="700">C</text>
+  <text x="292.6" y="114.0" fill="#e6edf3" font-family="Segoe UI, Arial, sans-serif" font-size="65.8" font-weight="700">l</text>
+  <text x="312.2" y="114.0" fill="#e6edf3" font-family="Segoe UI, Arial, sans-serif" font-size="61.6" font-weight="700">i</text>
+  <text x="330.8" y="114.0" fill="#e6edf3" font-family="Segoe UI, Arial, sans-serif" font-size="57.3" font-weight="700">c</text>
+  <text x="358.4" y="114.0" fill="#e6edf3" font-family="Segoe UI, Arial, sans-serif" font-size="53.1" font-weight="700">k</text>
+  <text x="403.0" y="114.0" fill="#e6edf3" font-family="Segoe UI, Arial, sans-serif" font-size="44.7" font-weight="700">L</text>
+  <text x="426.6" y="114.0" fill="#e6edf3" font-family="Segoe UI, Arial, sans-serif" font-size="40.4" font-weight="700">e</text>
+  <text x="449.2" y="114.0" fill="#e6edf3" font-family="Segoe UI, Arial, sans-serif" font-size="36.2" font-weight="700">s</text>
+  <text x="465.8" y="114.0" fill="#e6edf3" font-family="Segoe UI, Arial, sans-serif" font-size="32.0" font-weight="700">s</text>
+  <text x="248" y="158" fill="#d7e3f0" font-family="Segoe UI, Arial, sans-serif" font-size="24">Learn the shortcuts that matter, while you work.</text>
+</svg>
