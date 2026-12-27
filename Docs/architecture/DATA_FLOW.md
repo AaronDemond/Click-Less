@@ -39,7 +39,16 @@ Sources: `MainWindow.update_enabled` in [ui.py](../../clickless/ui.py) and `Stor
 | 4 | Left-button release in a new slot → `_finish_group_drag` | Drop index among visible groups | Queue `_commit_group_order` on the next timer turn so the header is not reparented during the release. |
 | 5 | UI → `Store.save_app_order` then `place_groups` | Application IDs | On success refresh the sidebar and restore its scroll position. On SQLite failure clear drag visuals and [show a warning](../patterns/ERROR_HANDLING.md) before changing the displayed order. |
 
-Column-header clicks stay in the UI: `sort_by_header` → `apply_column_sort`. They do not call Store. Details are on [catalog table order](../features/CATALOG.md#table-order).
+Column-header clicks stay in the UI: `sort_by_header` → `apply_column_sort`. They do not call Store. Details are on [catalog table order](../features/CATALOG.md#table-order). While Success Rate is visible, the same path sorts by exact selected-window rate. See [Needs Practice](../features/NEEDS_PRACTICE.md#table-order).
+
+## Catalog → Needs Practice list
+
+1. `apply_filter` reads normalized Needs Practice settings and `Store.practice_score_stats` for the current shortcut IDs.
+2. `classify_shortcut` marks each nonreference row insufficient, unavailable, below target, or meeting the target.
+3. Each strip’s **Needs Practice (count)** uses the qualifying IDs in that scope, before search. Visible rows also require the current search matches.
+4. A committed trial, Settings save, window change, reload, restore, or undo schedules another read on the next UI turn. The list is not stored.
+
+Sources: [needs_practice.py](../../clickless/needs_practice.py), [storage.py](../../clickless/storage.py), [ui.py](../../clickless/ui.py). See [Needs Practice](../features/NEEDS_PRACTICE.md).
 
 ## Import and undo
 

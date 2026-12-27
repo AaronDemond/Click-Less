@@ -30,6 +30,13 @@ from .usage_dialog import UsageDialog
 from .usage_reset_dialog import UsageResetDialog
 from .score_dialog import ScoreDialog
 from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows, resolve_destination
+from .needs_practice import (
+    NEEDS_PRACTICE_TAB, SCORE_COLUMN, classify_shortcut, empty_state,
+    format_needs_practice_score, insufficient_score_text, needs_practice_keys,
+    needs_practice_settings, recent_label, score_description, score_sort_key,
+    tab_label, tab_tooltip, EXCLUDED, INSUFFICIENT, MEETS_TARGET, NEEDS_PRACTICE,
+    UNAVAILABLE,
+)
 from .selection import selection_settings, shares_add_to_one, two_decimals
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import (WindowsObserver, discover_applications, app_from_path, key_labels,
@@ -41,9 +48,9 @@ from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, SCHEME_CONTROLS, icon, icon_b
 
 # Logical columns whose header click reorders shortcut rows. Action columns stay put.
 
-SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6)
+SORTABLE_COLUMNS = (1, 2, 3, 4, 5, 6, SCORE_COLUMN)
 CATALOG_SEARCH_PLACEHOLDER = "Search from selected apps"
-HEADER_TITLES = {0: "Activated", 1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite"}
+HEADER_TITLES = {0: "Activated", 1: "Action", 2: "Shortcut", 3: "Category", 4: "Times used", 5: "Priority", 6: "Favorite", SCORE_COLUMN: "Success Rate"}
 
 
 class ShortcutTypePicker(FullListComboBox):
@@ -193,7 +200,8 @@ class CatalogHeader(QHeaderView):
     def viewportEvent(self, event):
         if event.type() in (QEvent.Enter, QEvent.MouseMove):
             column = self.logicalIndexAt(event.position().toPoint())
-            self.viewport().setCursor(Qt.PointingHandCursor if column in SORTABLE_COLUMNS else Qt.ArrowCursor)
+            sortable = column in SORTABLE_COLUMNS and not self.isSectionHidden(column)
+            self.viewport().setCursor(Qt.PointingHandCursor if sortable else Qt.ArrowCursor)
         return super().viewportEvent(event)
 
     def paintSection(self, painter, rect, logicalIndex):
@@ -210,7 +218,7 @@ class CatalogHeader(QHeaderView):
         align=Qt.AlignLeft
         if logicalIndex in (0,5,6,7):
             align=Qt.AlignHCenter
-        elif logicalIndex==4:
+        elif logicalIndex in (4, SCORE_COLUMN):
             align=Qt.AlignRight
         if logicalIndex in (7,8,9):
             text="Actions"
@@ -269,13 +277,43 @@ class CatalogTab(QPushButton):
 
 def catalog_tabs(parent):
     tabs = QButtonGroup(parent)
-    for index, label in enumerate(("All shortcuts", "Selected", "Favorites")):
+    for index, label in enumerate(("All shortcuts", "Selected", "Favorites", "Needs Practice (0)")):
         button = CatalogTab(label)
         button.setObjectName("catalogTab")
         button.setCheckable(True)
         tabs.addButton(button, index)
     tabs.button(0).setChecked(True)
     return tabs
+
+
+def needs_practice_window_controls(parent, window_name=""):
+    """Lifetime and Recent choices for one catalog strip."""
+    host = QWidget(parent)
+    host.setObjectName("needsPracticeWindow")
+    row = QHBoxLayout(host)
+    row.setContentsMargins(0, 4, 0, 4)
+    row.setSpacing(0)
+    group = QButtonGroup(host)
+    lifetime = CatalogTab("Lifetime")
+    recent = CatalogTab("Recent (20)")
+    for index, button in enumerate((lifetime, recent)):
+        button.setObjectName("catalogTab")
+        button.setCheckable(True)
+        group.addButton(button, index)
+        row.addWidget(button)
+    row.addStretch()
+    host.group = group
+    host.lifetime = lifetime
+    host.recent = recent
+    tip = "Changes the score window for every open application."
+    if window_name:
+        tip = f"{window_name}. {tip}"
+    lifetime.setToolTip(tip)
+    recent.setToolTip(tip)
+    lifetime.setAccessibleName(f"Lifetime score window{(' for ' + window_name) if window_name else ''}")
+    recent.setAccessibleName(f"Recent score window{(' for ' + window_name) if window_name else ''}")
+    host.hide()
+    return host
 
 
 class AppTitle(ElidingLabel):
@@ -326,6 +364,7 @@ class AppSection(QFrame):
     def __init__(self, window, app_id, first):
         super().__init__()
         self.setObjectName("appSection")
+        self.window = window
         self.app_id = app_id
         self.first = first
         self.layout_box = QVBoxLayout(self)
@@ -361,10 +400,16 @@ class AppSection(QFrame):
             self.tabs.button(window.app_tabs.get(app_id, 0)).setChecked(True)
             self.tabs.idClicked.connect(lambda tab: window.filter_app_tab(app_id, tab))
             strip.addLayout(tabs_row)
+            self.window_controls = needs_practice_window_controls(
+                self, window.apps[app_id].name)
+            self.window_controls.group.idClicked.connect(window.choose_needs_practice_window)
+            strip.addWidget(self.window_controls)
             strip.addWidget(line())
             strip.addSpacing(window.content.spacing())
             strip.addWidget(line("tableEdge"))
             self.layout_box.addWidget(self.tab_strip)
+        else:
+            self.window_controls = None
         self.header = CatalogHeader(window.table)
         self.header.setModel(window.table.model())
         window.configure_header(self.header)
@@ -372,8 +417,14 @@ class AppSection(QFrame):
         self.empty = QLabel("No matching shortcuts.")
         self.empty.setAlignment(Qt.AlignCenter)
         self.empty.setObjectName("mutedText")
-        self.empty.setFixedHeight(window.row_height)
+        self.empty.setWordWrap(True)
+        self.empty.setMinimumHeight(window.row_height)
         self.layout_box.addWidget(self.empty)
+        self.retry = CatalogButton("Retry")
+        self.retry.setObjectName("needsPracticeRetry")
+        self.retry.clicked.connect(window.retry_needs_practice)
+        self.retry.hide()
+        self.layout_box.addWidget(self.retry)
         self.sync_columns(window)
 
     def sync_columns(self, window):
@@ -401,6 +452,10 @@ class AppSection(QFrame):
         self.empty.setVisible(not folded and not count)
         if not self.first:
             self.tab_strip.setVisible(not folded)
+            if self.window_controls is not None:
+                needs = self.tabs.checkedId() == NEEDS_PRACTICE_TAB
+                self.window_controls.setVisible(not folded and needs)
+        self.retry.setVisible(not folded and self.window.needs_practice_error and not count)
         self.update_height(group)
 
     def update_height(self, group):
@@ -763,6 +818,7 @@ class MainWindow(finder.SearchWindow):
         self.trainer=Trainer()
         self.practice_running=False
         self.practice_settings=self.store.get_settings()
+        self.needs_practice = needs_practice_settings(self.practice_settings)
         self.trainer.configure(self.practice_settings)
         self.bind_selection_store()
         self.training_app=None
@@ -957,6 +1013,8 @@ class MainWindow(finder.SearchWindow):
             button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Minimum)
             self.filters.addWidget(button, 1, index)
         self.tabs.idClicked.connect(lambda tab: self.filter_app_tab(self.active_app, tab))
+        self.needs_practice_controls = needs_practice_window_controls(self)
+        self.needs_practice_controls.group.idClicked.connect(self.choose_needs_practice_window)
         self.table_search=QLineEdit()
         self.table_search.setObjectName("catalogSearch")
         self.table_search.setPlaceholderText(CATALOG_SEARCH_PLACEHOLDER)
@@ -978,15 +1036,21 @@ class MainWindow(finder.SearchWindow):
         self.search_layout=QVBoxLayout(self.search_container)
         self.search_layout.setContentsMargins(0, 0, 0, 0)
         self.search_layout.addWidget(self.table_search)
-        self.filters.addWidget(self.search_container, 1, 4, 2, 1)
-        self.filters.setColumnStretch(3,1)
+        self.filters.addWidget(self.search_container, 1, 5, 2, 1)
+        self.filters.setColumnStretch(4,1)
         self.filter_line = line()
-        self.filters.addWidget(self.filter_line,2,0,1,3)
+        self.filters.addWidget(self.filter_line,2,0,1,4)
+        self.filters.addWidget(self.needs_practice_controls, 3, 0, 1, 4)
         self.content.addLayout(self.filters)
         self.table_search.textEdited.connect(self.filter_table)
         self.table=ShortcutTable()
         self.table.setObjectName("catalogTable")
-        self.table.setColumnCount(10)
+        self.table.setColumnCount(11)
+        self.ordinary_sort = (2, Qt.AscendingOrder)
+        self.score_sort = (SCORE_COLUMN, Qt.AscendingOrder)
+        self.needs_practice_stats = {}
+        self.needs_practice_error = False
+        self.needs_practice_refresh_pending = False
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setItemDelegate(ShortcutDelegate(self))
         # Action A–Z is the opening order. Groups stay in their existing app order.
@@ -1229,6 +1293,8 @@ class MainWindow(finder.SearchWindow):
         # Keep the edit and delete columns at their existing logical indices.
         header.moveSection(9,7)
         header.moveSection(2,1)
+        header.moveSection(SCORE_COLUMN, 2)
+        header.setSectionHidden(SCORE_COLUMN, True)
         header.setSectionResizeMode(QHeaderView.Fixed)
         header.setStretchLastSection(False)
 
@@ -1331,13 +1397,13 @@ class MainWindow(finder.SearchWindow):
             self.position_app_heading()
             self.transfer.addWidget(self.export_button,1 if vertical_transfer else 0,0 if vertical_transfer else 1)
             if stacked:
-                self.filters.addWidget(self.search_container, 0, 0, 1, 5)
+                self.filters.addWidget(self.search_container, 0, 0, 1, 6)
             else:
-                self.filters.addWidget(self.search_container, 1, 4, 2, 1)
+                self.filters.addWidget(self.search_container, 1, 5, 2, 1)
             self.search_layout.setContentsMargins(0, 0, 0, self.content.spacing() if stacked else 0)
-            for column in range(3):
+            for column in range(4):
                 self.filters.setColumnStretch(column, int(stacked))
-            self.filters.setColumnStretch(3, 0 if stacked else 1)
+            self.filters.setColumnStretch(4, 0 if stacked else 1)
             for button in (self.score_button,self.help_button,self.settings_button):
                 size=(22 if narrow else 28) if large else (18 if narrow else 21)
                 button.setIconSize(QSize(size,size))
@@ -1462,7 +1528,7 @@ class MainWindow(finder.SearchWindow):
     def position_app_heading(self):
         if self.multi_app and self.active_app in self.folded_apps:
             if self.filters.indexOf(self.app_heading) < 0:
-                self.filters.addWidget(self.app_heading, 1, 0, 2, 4)
+                self.filters.addWidget(self.app_heading, 1, 0, 2, 5)
         elif self.title_bar.indexOf(self.app_heading) < 0:
             self.title_bar.insertWidget(0, self.app_heading)
 
@@ -1475,6 +1541,7 @@ class MainWindow(finder.SearchWindow):
         for button in self.tabs.buttons():
             button.setVisible(not folded)
         self.filter_line.setVisible(not folded)
+        self.sync_needs_practice_controls()
         self.search_container.setVisible(not folded or self.multi_app)
         self.table.setVisible(not folded or self.multi_app)
         for previous, key in zip(self.selected_apps, self.selected_apps[1:]):
@@ -1647,20 +1714,24 @@ class MainWindow(finder.SearchWindow):
             check, priority, favorite = (104, 98, 98) if wide else (94, 86, 88)
             keys, category = max(165, round(width*.22)), round(width*.12)
             usage = 132 if wide else 116 if width >= 960 else 72
+            score = 168 if wide else 132
         else:
             button = min(38, max(30, width//28))
             check, priority, favorite = (88, 82, 84) if wide else (84, 76, 80)
             keys, category = max(140, round(width*.24)), round(width*.17)
             usage = 110 if width >= 960 else 68
+            score = 148 if wide else 118
+        score_width = 0 if self.table.isColumnHidden(SCORE_COLUMN) else score
         fixed = [check, keys, 0, category if width >= 870 else 0, usage if width >= 750 else 0,
-                 priority, favorite, button, button, button]
+                 priority, favorite, button, button, button, score_width]
         fixed[2]=max(145,width-sum(fixed))
         for col,size in enumerate(fixed):
             self.table.setColumnWidth(col,size)
         for key, section in self.sections.items():
             section.sync_columns(self)
             section.update_height(self.table_groups[key][0])
-        self.empty.setGeometry(8,self.table.header().height(),max(1,width-16),60)
+        empty_height = max(60, self.empty.sizeHint().height() + 12)
+        self.empty.setGeometry(8,self.table.header().height(),max(1,width-16),empty_height)
         self.fit_catalog()
 
     def reserve_scrollbar_space(self, minimum, maximum):
@@ -1688,6 +1759,8 @@ class MainWindow(finder.SearchWindow):
         width=max(320,self.table.viewport().width())
         if column==4:
             label="Used" if width<960 else "Times used"
+        elif column==SCORE_COLUMN:
+            label="" if self.table.isColumnHidden(SCORE_COLUMN) else "Success Rate"
         else:
             label=HEADER_TITLES.get(column,"")
         if column==self.sort_column and label:
@@ -1724,6 +1797,13 @@ class MainWindow(finder.SearchWindow):
             primary=shortcut.uses
         elif column==5:
             primary=shortcut.priority
+        elif column==SCORE_COLUMN:
+            stats = self.shortcut_score(shortcut)
+            status = self.needs_practice_status(shortcut)
+            successes, attempts = stats["window"] if status in (NEEDS_PRACTICE, MEETS_TARGET) else (0, 0)
+            return score_sort_key(
+                successes, attempts, shortcut.action, shortcut.id,
+                self.sort_order==Qt.DescendingOrder)
         else:
             primary=bool(shortcut.favorite)
         return (primary, shortcut.action.casefold(), shortcut.id)
@@ -1731,11 +1811,17 @@ class MainWindow(finder.SearchWindow):
     def sort_by_header(self,column):
         if column not in SORTABLE_COLUMNS:
             return
+        if column==SCORE_COLUMN and self.table.isColumnHidden(SCORE_COLUMN):
+            return
         if column==self.sort_column:
             self.sort_order=Qt.DescendingOrder if self.sort_order==Qt.AscendingOrder else Qt.AscendingOrder
         else:
             self.sort_column=column
             self.sort_order=Qt.AscendingOrder
+        if not self.table.isColumnHidden(SCORE_COLUMN):
+            self.score_sort = (self.sort_column, self.sort_order)
+        else:
+            self.ordinary_sort = (self.sort_column, self.sort_order)
         self.apply_column_sort()
 
     def _row_sort_key(self,row,by_id):
@@ -1767,7 +1853,10 @@ class MainWindow(finder.SearchWindow):
                     continue
                 hidden={row for row in (group.child(i) for i in range(group.childCount())) if row.isHidden()}
                 rows=group.takeChildren()
-                rows.sort(key=lambda row:self._row_sort_key(row,by_id),reverse=reverse)
+                if self.sort_column==SCORE_COLUMN:
+                    rows.sort(key=lambda row:self._row_sort_key(row,by_id))
+                else:
+                    rows.sort(key=lambda row:self._row_sort_key(row,by_id),reverse=reverse)
                 group.addChildren(rows)
                 for row in hidden:
                     row.setHidden(True)
@@ -1901,34 +1990,43 @@ class MainWindow(finder.SearchWindow):
     def apply_filter(self,matches):
         self.catalog_matches=matches
         self.update_app_disclosures()
+        self.refresh_needs_practice_stats()
         searching=matches is not None or self.tabs.checkedId()!=0
         self.checked_ids=set()
         self.unchecked_ids=set()
         has_references = False
         counts=dict.fromkeys(self.table_groups,0)
         scope = set(self.selected_apps)
+        score_visible = self.needs_practice_column_visible()
+        self.set_needs_practice_column_visible(score_visible)
         for s in self.shortcuts:
             in_scope = self.grouped or s.app_id in scope
-            tab = self.tabs.checkedId() if self.grouped or s.app_id == self.active_app else self.app_tabs.get(s.app_id, 0)
+            tab = self.section_tab(s.app_id)
             if in_scope:
                 if s.reference_only:
                     has_references = True
                 else:
                     target = self.checked_ids if s.enabled else self.unchecked_ids
                     target.add(s.id)
+            qualifying = self.needs_practice_qualifies(s)
             match=(in_scope and s.app_id not in self.folded_apps and (matches is None or s.id in matches)
                    and (tab!=1 or s.enabled)
-                   and (tab!=2 or s.favorite))
-            if self.rows[s.id].isHidden()==match:
+                   and (tab!=2 or s.favorite)
+                   and (tab!=NEEDS_PRACTICE_TAB or qualifying))
+            if s.id in self.rows and self.rows[s.id].isHidden()==match:
                 self.rows[s.id].setHidden(not match)
             if match:
                 counts[s.app_id]+=1
+            if s.id in self.rows:
+                self.fill_score_cell(self.rows[s.id], s, score_visible)
+        self.update_needs_practice_tabs()
         for app_id,(group,arrow) in self.table_groups.items():
             count=counts[app_id]
             if app_id in self.sections:
                 folded = app_id in self.folded_apps
                 group.setHidden(folded and app_id == self.active_app)
                 group.setExpanded(not folded)
+                self.sections[app_id].empty.setText(self.needs_practice_empty_text(app_id, matches) or "No matching shortcuts.")
                 self.sections[app_id].show_count(group, count, folded)
                 continue
             group.setHidden(not count)
@@ -1958,9 +2056,226 @@ class MainWindow(finder.SearchWindow):
         self.match_count=sum(counts.values())
         self.fit_catalog()
         self.table.viewport().update()
-        self.empty.setText("No matching shortcuts." if searching else "Click Add Shortcut to create your first shortcut.")
+        empty = self.needs_practice_empty_text(None, matches)
+        if empty:
+            self.empty.setText(empty)
+        else:
+            self.empty.setText("No matching shortcuts." if searching else "Click Add Shortcut to create your first shortcut.")
+        self.empty.setWordWrap(True)
         self.empty.setVisible(not self.sections and not any(counts.values()))
         self.control_timer.start()
+
+    def section_tab(self, app_id):
+        if self.grouped or app_id == self.active_app:
+            return self.tabs.checkedId()
+        return self.app_tabs.get(app_id, 0)
+
+    def needs_practice_scope_ids(self, app_id=None):
+        if app_id is None:
+            if self.grouped:
+                return [s for s in self.shortcuts]
+            app_id = self.active_app
+        return [s for s in self.shortcuts if s.app_id == app_id]
+
+    def refresh_needs_practice_stats(self, shortcut_ids=None):
+        ids = list(dict.fromkeys(shortcut_ids or [s.id for s in self.shortcuts]))
+        settings = self.needs_practice
+        recent_n = None if settings["needs_practice_window"] == "lifetime" else settings["needs_practice_recent_n"]
+        try:
+            stats = self.store.practice_score_stats(ids, recent_n)
+        except sqlite3.Error:
+            self.needs_practice_error = True
+            return
+        self.needs_practice_error = False
+        if shortcut_ids is None:
+            self.needs_practice_stats = stats
+        else:
+            self.needs_practice_stats.update(stats)
+
+    def shortcut_score(self, shortcut):
+        return self.needs_practice_stats.get(shortcut.id, {"lifetime": (0, 0), "window": (0, 0)})
+
+    def needs_practice_status(self, shortcut):
+        if self.needs_practice_error:
+            return UNAVAILABLE
+        stats = self.shortcut_score(shortcut)
+        return classify_shortcut(shortcut, stats["lifetime"], stats["window"], self.needs_practice)
+
+    def needs_practice_qualifies(self, shortcut):
+        return self.needs_practice_status(shortcut) == NEEDS_PRACTICE
+
+    def needs_practice_sets(self, app_id=None, matches=None):
+        rows = self.needs_practice_scope_ids(app_id)
+        practice = [s for s in rows if not s.reference_only]
+        evaluated, qualifying = [], []
+        unavailable = self.needs_practice_error
+        for shortcut in practice:
+            status = self.needs_practice_status(shortcut)
+            if status == UNAVAILABLE:
+                unavailable = True
+            if status in (NEEDS_PRACTICE, MEETS_TARGET):
+                evaluated.append(shortcut.id)
+            if status == NEEDS_PRACTICE:
+                qualifying.append(shortcut.id)
+        matching = [sid for sid in qualifying if matches is None or sid in matches]
+        return {
+            "practice": [s.id for s in practice],
+            "evaluated": evaluated,
+            "qualifying": qualifying,
+            "matching": matching,
+            "reference_only": bool(rows) and not practice,
+            "unavailable": unavailable,
+        }
+
+    def needs_practice_column_visible(self):
+        if self.grouped:
+            return self.tabs.checkedId() == NEEDS_PRACTICE_TAB
+        if self.active_app not in self.folded_apps and self.tabs.checkedId() == NEEDS_PRACTICE_TAB:
+            return True
+        for app_id in self.selected_apps[1:]:
+            if app_id not in self.folded_apps and self.app_tabs.get(app_id, 0) == NEEDS_PRACTICE_TAB:
+                return True
+        return False
+
+    def set_needs_practice_column_visible(self, visible):
+        header = self.table.header()
+        was_visible = not header.isSectionHidden(SCORE_COLUMN)
+        self.table.setColumnHidden(SCORE_COLUMN, not visible)
+        header.setSectionHidden(SCORE_COLUMN, not visible)
+        if visible and not was_visible:
+            self.sort_column, order = self.score_sort
+            self.sort_order = order
+            self.apply_column_sort(sync=False)
+        elif was_visible and not visible:
+            self.score_sort = (self.sort_column, self.sort_order)
+            self.sort_column, self.sort_order = self.ordinary_sort
+            self.apply_column_sort(sync=False)
+        elif visible:
+            self.score_sort = (self.sort_column, self.sort_order)
+        else:
+            self.ordinary_sort = (self.sort_column, self.sort_order)
+
+    def fill_score_cell(self, row, shortcut, visible):
+        if not visible:
+            row.setText(SCORE_COLUMN, "")
+            row.setToolTip(SCORE_COLUMN, "")
+            row.setData(SCORE_COLUMN, Qt.AccessibleTextRole, "")
+            return
+        status = self.needs_practice_status(shortcut)
+        stats = self.shortcut_score(shortcut)
+        settings = self.needs_practice
+        if self.needs_practice_error or status == UNAVAILABLE:
+            text, tip = "", "Practice scores are not available."
+        elif shortcut.reference_only:
+            text, tip = "—", "Reference shortcuts are not scored."
+        elif status == INSUFFICIENT:
+            text = "—"
+            tip = insufficient_score_text(stats["lifetime"][1], settings["needs_practice_min_attempts"])
+        else:
+            successes, attempts = stats["window"]
+            text = format_needs_practice_score(
+                successes, attempts, settings["needs_practice_threshold_percent"])
+            tip = score_description(settings, successes, attempts, stats["lifetime"][1])
+        row.setText(SCORE_COLUMN, text)
+        row.setTextAlignment(SCORE_COLUMN, Qt.AlignRight | Qt.AlignVCenter)
+        row.setToolTip(SCORE_COLUMN, tip)
+        row.setData(SCORE_COLUMN, Qt.AccessibleTextRole, tip)
+
+    def update_needs_practice_tabs(self):
+        settings = self.needs_practice
+        tooltip = tab_tooltip(settings)
+        recent = recent_label(settings["needs_practice_recent_n"])
+        self._sync_window_controls(self.needs_practice_controls, recent)
+        main_scope = None if self.grouped else self.active_app
+        main_sets = self.needs_practice_sets(main_scope, self.catalog_matches)
+        self._set_needs_practice_tab(self.tabs.button(NEEDS_PRACTICE_TAB), main_sets, tooltip,
+                                     "all applications" if self.grouped else self.apps[self.active_app].name)
+        for app_id, section in self.sections.items():
+            if section.first:
+                continue
+            sets = self.needs_practice_sets(app_id, self.catalog_matches)
+            self._set_needs_practice_tab(section.tabs.button(NEEDS_PRACTICE_TAB), sets, tooltip,
+                                         self.apps[app_id].name)
+            if section.window_controls is not None:
+                self._sync_window_controls(section.window_controls, recent)
+
+    def _set_needs_practice_tab(self, button, sets, tooltip, scope_name):
+        label = tab_label(len(sets["qualifying"]), sets["unavailable"])
+        button.setText(label)
+        button.setToolTip(tooltip)
+        button.setAccessibleName(f"{label} for {scope_name}")
+        button.updateGeometry()
+
+    def _sync_window_controls(self, controls, recent):
+        controls.recent.setText(recent)
+        lifetime = self.needs_practice["needs_practice_window"] == "lifetime"
+        controls.group.blockSignals(True)
+        controls.lifetime.setChecked(lifetime)
+        controls.recent.setChecked(not lifetime)
+        controls.group.blockSignals(False)
+
+    def sync_needs_practice_controls(self):
+        folded = self.active_app in self.folded_apps and not self.grouped
+        show = (not folded) and self.tabs.checkedId() == NEEDS_PRACTICE_TAB
+        self.needs_practice_controls.setVisible(show)
+        for section in self.sections.values():
+            if section.window_controls is None:
+                continue
+            section_folded = section.app_id in self.folded_apps
+            section.window_controls.setVisible(
+                not section_folded and section.tabs.checkedId() == NEEDS_PRACTICE_TAB)
+
+    def choose_needs_practice_window(self, choice):
+        window = "lifetime" if choice == 0 else "recent"
+        if window == self.needs_practice["needs_practice_window"]:
+            self.sync_needs_practice_controls()
+            return
+        latest = self.store.get_settings()
+        candidate = {**latest, "needs_practice_window": window}
+        try:
+            self.store.save_settings(candidate)
+        except sqlite3.Error as error:
+            self.sync_needs_practice_controls()
+            self.show_warning(f"Could not save Needs Practice settings. {error}")
+            return
+        self.practice_settings = candidate
+        self.needs_practice = needs_practice_settings(candidate)
+        self.apply_filter(self.catalog_matches)
+
+    def retry_needs_practice(self):
+        self.needs_practice_stats = {}
+        self.apply_filter(self.catalog_matches)
+
+    def needs_practice_empty_text(self, app_id, matches):
+        tab = self.tabs.checkedId() if app_id is None or self.grouped or app_id == self.active_app else self.app_tabs.get(app_id, 0)
+        if app_id is None:
+            tab = self.tabs.checkedId()
+        if tab != NEEDS_PRACTICE_TAB:
+            return None
+        if self.needs_practice_error:
+            return "Could not load practice scores. Try again."
+        scope = None if app_id is None and self.grouped else (self.active_app if app_id is None else app_id)
+        sets = self.needs_practice_sets(scope, matches)
+        state = empty_state(
+            sets["practice"], sets["evaluated"], sets["qualifying"], sets["matching"],
+            self.needs_practice, matches is not None, sets["reference_only"])
+        if not state:
+            return None
+        return f"{state[0]}\n{state[1]}"
+
+    def schedule_needs_practice_refresh(self, shortcut_ids=None):
+        if self._closing:
+            return
+        self.needs_practice_refresh_pending = True
+        QTimer.singleShot(0, lambda: self._run_needs_practice_refresh(shortcut_ids))
+
+    def _run_needs_practice_refresh(self, shortcut_ids=None):
+        if self._closing or not self.needs_practice_refresh_pending:
+            return
+        self.needs_practice_refresh_pending = False
+        if shortcut_ids:
+            self.refresh_needs_practice_stats(shortcut_ids)
+        self.apply_filter(self.catalog_matches)
 
     def sync_row_controls(self):
         """Keep interactive cells only for rows around the viewport."""
@@ -2077,6 +2392,7 @@ class MainWindow(finder.SearchWindow):
                 row.setText(4,f"{s.uses:,}")
                 row.setTextAlignment(4,Qt.AlignRight|Qt.AlignVCenter)
                 row.setText(3,s.category)
+                row.setTextAlignment(SCORE_COLUMN, Qt.AlignRight | Qt.AlignVCenter)
                 additions.append(row)
                 self.rows[s.id]=row
             if additions:
@@ -2950,6 +3266,7 @@ class MainWindow(finder.SearchWindow):
             return
         session["recorded"]=True
         self.refresh_scores()
+        self.schedule_needs_practice_refresh([prompt.shortcut.id])
 
     def settle_passive_prompt(self, outcome, *, use_five_second_rule):
         session=self.score_session
@@ -3194,8 +3511,10 @@ class MainWindow(finder.SearchWindow):
         previous=self.shortcuts
         self.shortcuts=self.store.shortcuts(include_references=True)
         self.observer.configure(self.shortcuts,self.apps)
+        self.needs_practice = needs_practice_settings(self.store.get_settings())
         self.refresh_table(previous)
         self.refresh_scores()
+        self.schedule_needs_practice_refresh()
 
     def discover_apps(self, *, manual=False):
         if self.discovering or self._closing:
@@ -3499,6 +3818,8 @@ class MainWindow(finder.SearchWindow):
             self.refresh_apps()
             self.collapsed.difference_update(selected)
             self.reload()
+        else:
+            self.schedule_needs_practice_refresh()
         self.refresh_scores()
         skipped=sum(counts[key] for key in selected)-added
         self.status.setText(f"{added:,} imported · {skipped:,} duplicates skipped")
@@ -3930,6 +4251,33 @@ class MainWindow(finder.SearchWindow):
         layout.addLayout(selection_fields)
         layout.addSpacing(8)
         layout.addWidget(line())
+        needs_heading=QLabel("Needs Practice"); needs_heading.setObjectName("heading"); layout.addWidget(needs_heading)
+        needs_note=QLabel("These settings control the Needs Practice list. They do not change which shortcuts are prompted.")
+        needs_note.setWordWrap(True); needs_note.setObjectName("mutedText"); needs_note.setStyleSheet("font-size:10px;"); layout.addWidget(needs_note)
+        current_needs = needs_practice_settings(self.practice_settings)
+        needs_min = PracticeNumberEdit(current_needs["needs_practice_min_attempts"], 1, 1000, 0, 1)
+        needs_threshold = PracticeNumberEdit(current_needs["needs_practice_threshold_percent"], 1, 100, 0, 1)
+        needs_recent = PracticeNumberEdit(current_needs["needs_practice_recent_n"], 1, 1000, 0, 1)
+        needs_min.setToolTip("A shortcut needs this many scored attempts across Passive and Train before it can appear.")
+        needs_threshold.setToolTip("Show shortcuts with a success rate strictly below this percentage.")
+        needs_recent.setToolTip("Use up to this many of each shortcut's latest scored attempts in Recent.")
+        needs_fields = QGridLayout()
+        needs_fields.setHorizontalSpacing(12)
+        needs_fields.setColumnStretch(0, 1)
+        needs_fields.setColumnStretch(1, 1)
+        for index, (text, field) in enumerate((
+            ("Minimum lifetime attempts", needs_min),
+            ("Success threshold (%)", needs_threshold),
+            ("Recent attempt window", needs_recent),
+        )):
+            caption = QLabel(text)
+            caption.setBuddy(field)
+            row, column = divmod(index, 2)
+            needs_fields.addWidget(caption, row*2, column)
+            needs_fields.addWidget(field, row*2+1, column)
+        layout.addLayout(needs_fields)
+        layout.addSpacing(8)
+        layout.addWidget(line())
         installed=QLabel("Installed applications"); installed.setObjectName("heading"); layout.addWidget(installed)
         reload_button=QPushButton("Reload installed applications")
         reload_button.setObjectName("reloadInstalledApps")
@@ -4030,6 +4378,7 @@ class MainWindow(finder.SearchWindow):
             valid = valid and selection_mode.currentData() in (1, 2, 3)
             valid = valid and accuracy_window.currentData() in ("lifetime", "recent")
             valid = valid and all(field.hasAcceptableInput() for field in visible_selection_fields())
+            valid = valid and all(field.hasAcceptableInput() for field in (needs_min, needs_threshold, needs_recent))
             if valid and selection_mode.currentData() == 2:
                 valid = shares_add_to_one(mode2_priority.value(), mode2_performance.value())
             if valid and selection_mode.currentData() == 3:
@@ -4043,11 +4392,12 @@ class MainWindow(finder.SearchWindow):
             selection_mode, accuracy_window, recent_n, cooldown,
             mode1_alpha, mode1_k, mode2_priority, mode2_performance,
             mode3_priority, mode3_performance, mode3_random, mode3_alpha,
+            needs_min, needs_threshold, needs_recent,
             reload_button, clear_usage, save, cancel)
 
         for field in (chance, interval, seconds, recent_n, cooldown, mode1_alpha, mode1_k,
                       mode2_priority, mode2_performance, mode3_priority, mode3_performance,
-                      mode3_random, mode3_alpha):
+                      mode3_random, mode3_alpha, needs_min, needs_threshold, needs_recent):
             field.textChanged.connect(validate_fields)
         mode2_priority.textChanged.connect(lambda: link_mode2(mode2_priority, mode2_performance))
         mode2_performance.textChanged.connect(lambda: link_mode2(mode2_performance, mode2_priority))
@@ -4066,18 +4416,41 @@ class MainWindow(finder.SearchWindow):
             return
         self.store.save_color_scheme(scheme.currentData())
         self.store.save_large_mode(large.isChecked())
-        settings = {**self.practice_settings, "chance": chance.value(),
+        latest = self.store.get_settings()
+        settings = {**latest, "chance": chance.value(),
                     "interval": interval.value(), "seconds": seconds.value(),
-                    "visibility": visibility.currentData(), **selection_values()}
-        if settings == self.practice_settings:
+                    "visibility": visibility.currentData(), **selection_values(),
+                    "needs_practice_min_attempts": needs_min.value(),
+                    "needs_practice_threshold_percent": needs_threshold.value(),
+                    "needs_practice_recent_n": needs_recent.value(),
+                    "needs_practice_window": needs_practice_settings(latest)["needs_practice_window"]}
+        if settings == latest:
             self.status.setText("Settings saved")
             return
+        def practice_behavior(values):
+            return {
+                "chance": values.get("chance"),
+                "interval": values.get("interval"),
+                "seconds": values.get("seconds"),
+                "visibility": values.get("visibility"),
+                "apps": values.get("apps"),
+                "last_apps": values.get("last_apps"),
+                **selection_settings(values),
+            }
+        practice_changed = practice_behavior(latest) != practice_behavior(settings)
+        try:
+            self.store.save_settings(settings)
+        except sqlite3.Error as error:
+            self.show_warning(f"Could not save Needs Practice settings. {error}")
+            return
         self.practice_settings = settings
-        self.store.save_settings(self.practice_settings)
-        if not self.training_app:
-            self.settle_passive_prompt("interrupt", use_five_second_rule=True)
-            self.cancel_prompt()
-        self.trainer.configure(self.practice_settings)
+        self.needs_practice = needs_practice_settings(settings)
+        if practice_changed:
+            if not self.training_app:
+                self.settle_passive_prompt("interrupt", use_five_second_rule=True)
+                self.cancel_prompt()
+            self.trainer.configure(self.practice_settings)
+        self.schedule_needs_practice_refresh()
         self.status.setText("Settings saved")
 
     def training_candidates(self, app_id, category=None, favorites_only=False):

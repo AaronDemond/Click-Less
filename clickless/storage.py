@@ -988,19 +988,55 @@ class Store:
         Lifetime uses every stored hidden Passive trial and Train hard-mode trial.
         Recent uses that shortcut's last N mixed trials by start time.
         """
-        stats = {}
-        for shortcut_id in shortcut_ids:
+        detailed = self.practice_score_stats(shortcut_ids, recent_n)
+        key = "lifetime" if recent_n is None else "window"
+        return {shortcut_id: detailed[shortcut_id][key] for shortcut_id in detailed}
+
+    def practice_score_stats(self, shortcut_ids, recent_n=None):
+        """Return lifetime and selected-window mixed counts for the requested IDs.
+
+        A successful read with no trials is (0, 0). The mapping includes every
+        requested ID. Recent uses started_at DESC, id DESC, matching mixed_trial_stats.
+        """
+        ids = list(dict.fromkeys(shortcut_ids))
+        stats = {shortcut_id: {"lifetime": (0, 0), "window": (0, 0)} for shortcut_id in ids}
+        if not ids:
+            return stats
+        for offset in range(0, len(ids), 400):
+            batch = ids[offset:offset + 400]
+            placeholders = ",".join("?" for _ in batch)
             if recent_n is None:
-                row = self.db.execute(
-                    """SELECT COALESCE(SUM(scored),0), COUNT(*) FROM practice_trials
-                       WHERE shortcut_id=?""", (shortcut_id,)).fetchone()
-                stats[shortcut_id] = (int(row[0]), int(row[1]))
+                rows = self.db.execute(
+                    f"""SELECT shortcut_id, COALESCE(SUM(scored),0), COUNT(*)
+                        FROM practice_trials WHERE shortcut_id IN ({placeholders})
+                        GROUP BY shortcut_id""", batch).fetchall()
+                for shortcut_id, successes, attempts in rows:
+                    pair = (int(successes), int(attempts))
+                    stats[shortcut_id] = {"lifetime": pair, "window": pair}
                 continue
             rows = self.db.execute(
-                """SELECT scored FROM practice_trials WHERE shortcut_id=?
-                   ORDER BY started_at DESC, id DESC LIMIT ?""",
-                (shortcut_id, int(recent_n))).fetchall()
-            stats[shortcut_id] = (sum(int(row[0]) for row in rows), len(rows))
+                f"""WITH ranked AS (
+                        SELECT shortcut_id, scored,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY shortcut_id
+                                   ORDER BY started_at DESC, id DESC
+                               ) AS position
+                        FROM practice_trials
+                        WHERE shortcut_id IN ({placeholders})
+                    )
+                    SELECT shortcut_id,
+                           COUNT(*) AS lifetime_attempts,
+                           COALESCE(SUM(scored),0) AS lifetime_successes,
+                           SUM(CASE WHEN position <= ? THEN scored ELSE 0 END) AS successes,
+                           SUM(CASE WHEN position <= ? THEN 1 ELSE 0 END) AS attempts
+                    FROM ranked
+                    GROUP BY shortcut_id""",
+                (*batch, int(recent_n), int(recent_n))).fetchall()
+            for shortcut_id, lifetime_attempts, lifetime_successes, successes, attempts in rows:
+                stats[shortcut_id] = {
+                    "lifetime": (int(lifetime_successes), int(lifetime_attempts)),
+                    "window": (int(successes), int(attempts)),
+                }
         return stats
 
     def cooldown_history(self):

@@ -15,7 +15,8 @@ Current evidence is control-level: accessible names, keyboard handlers, focus po
 | Catalog navigation | The app list accepts focus. The table uses `Qt.NoFocus`. Row controls have their own focus policies. Drag sidebar rows or group headers with the pointer. Escape cancels a drag. | [MainWindow.build_ui and _group_header_event](../../clickless/ui.py) |
 | Shortcut type | Enter with the popup closed focuses text for Typed sequence or Reference and starts recording for the other types. | MainWindow.eventFilter |
 | Settings, Train now and Passive training | [Dialog Tab order](#dialog-tab-order) and [focus styling](DESIGN_SYSTEM.md#dialog-focus-styling) | [configure_dialog_keyboard](../../clickless/ui.py) |
-| Catalog column sort | Clickable header labels with sort-direction tooltips; enable/edit/delete columns are not sortable | [CatalogHeader](../../clickless/ui.py), `sort_by_header` |
+| Catalog column sort | Clickable header labels with sort-direction tooltips; enable/edit/delete columns are not sortable. Success Rate is sortable only while that column is visible | [CatalogHeader](../../clickless/ui.py), `sort_by_header` |
+| Needs Practice tab and window | The fourth catalog tab exposes its scope and count in the accessible name. Success Rate cells keep the full percentage, fraction and description even when the visible text is short. Lifetime and Recent are checkable catalog tabs | [Needs Practice](../features/NEEDS_PRACTICE.md), `needs_practice_window_controls` |
 | Icon buttons | Keep an accessible name and tooltip even when [only the artwork changes](DESIGN_SYSTEM.md#interaction-guide). Check keyboard focus after [pointer exit](../KNOWN_ISSUES.md#theme-and-control-feedback). | [icon_button and CatalogIconButton](../../clickless/widgets.py) |
 | Long content | ElidingLabel retains full text; Finder wraps columns | [widgets.py](../../clickless/widgets.py), Finder ResultDelegate |
 | Chart | Accessible name “Uses per day”; range buttons and textual footer | [DailyChart / UsageDialog](../../clickless/usage_dialog.py) |
@@ -26,7 +27,7 @@ Use [`configure_dialog_keyboard(dialog, *order)`](../../clickless/ui.py) when ex
 
 | Entry point in MainWindow | Forward order, with conditional controls shown |
 | --- | --- |
-| Settings · `practice_dialog` | Color scheme → Large mode → Chance → Interval → Time to respond → Shortcut display → Selection mode → Accuracy window → Recent trial count → Cooldown → Priority strength → Poor-performance strength → Priority weight → Performance weight → Priority share → Performance share → Random share → Pool priority strength → Reload installed applications → Clear Times Used → Save → Cancel |
+| Settings · `practice_dialog` | Color scheme → Large mode → Chance → Interval → Time to respond → Shortcut display → Selection mode → Accuracy window → Recent trial count → Cooldown → Priority strength → Poor-performance strength → Priority weight → Performance weight → Priority share → Performance share → Random share → Pool priority strength → Minimum lifetime attempts → Success threshold (%) → Recent attempt window → Reload installed applications → Clear Times Used → Save → Cancel |
 | Train now · `choose_training` | Favorites only → Random app → Choose app → application picker → each shortcut category → Select all categories → Hard mode → Time per shortcut → Start → Cancel |
 | Passive training · `choose_practice_apps` | All apps → Choose apps → Favorites → search → application list → Begin → Cancel |
 

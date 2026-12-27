@@ -28,6 +28,7 @@ Choose the row closest to your task. Follow related links only as needed. For a 
 | --- | --- | --- |
 | Edit, enable, favorite, prioritize, classify or categorize shortcuts | [Catalog](features/CATALOG.md) | [Store access](patterns/DATA_ACCESS.md), [row controls](patterns/COMPONENTS.md) |
 | Select multiple apps, reorder the sidebar or sort shortcut columns | [Catalog navigation](features/CATALOG.md#navigation-and-selection) and [order](features/CATALOG.md#table-order) | [State](architecture/STATE_MANAGEMENT.md), [accessibility](ui/ACCESSIBILITY.md) |
+| See which shortcuts are below the recall target | [Needs Practice](features/NEEDS_PRACTICE.md) | [Catalog](features/CATALOG.md), [Score V1](spec/Score%20V1.md), [Adaptive selection](features/ADAPTIVE_SELECTION.md) |
 | Discover apps or reconcile executable versions/aliases | [Applications](features/APPLICATIONS.md) | [Background work](patterns/ASYNC_OPERATIONS.md) |
 | Fix a catalog app whose name or program file is wrong | [Applications: fix linked app](features/APPLICATIONS.md#fix-linked-app) | [Usage tracking](features/USAGE_TRACKING.md), [Store access](patterns/DATA_ACCESS.md) |
 | Find shortcut storage, duplicate rules, or merge/cleanup behavior | [Applications: merge and cleanup](features/APPLICATIONS.md#merge-and-duplicate-cleanup) | [Catalog uniqueness](features/CATALOG.md#keys-identity-and-invariants), [shortcut storage](patterns/DATA_ACCESS.md#shortcut-and-metadata-storage) |

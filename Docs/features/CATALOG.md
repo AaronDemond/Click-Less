@@ -23,7 +23,7 @@ The sidebar lists applications with saved rows and their counts. An empty librar
 | Shift+click | Replace the stack with the range from the anchor to the clicked app in visible sidebar order. Ctrl+Shift+click adds that range without duplicates. |
 | Disclosure arrow | Fold or reopen one app. Its tab survives folding. The first app supplies the main heading and the default for Add Shortcut. |
 | Fix linked app | Open **Change app** for the selected catalog application. Hidden for System Wide and Show all applications. |
-| All shortcuts, Selected, Favorites | Filter each open section independently by all rows, practice enabled or favorite respectively. One [shortcut search](FINDER.md) applies across the open apps. |
+| All shortcuts, Selected, Favorites, Needs Practice | Filter each open section independently by all rows, practice enabled, favorite, or [Needs Practice](NEEDS_PRACTICE.md) membership. One [shortcut search](FINDER.md) applies across the open apps. The Needs Practice count ignores the search. |
 
 [MainWindow](../../clickless/ui.py) determines which shortcuts change according to the control used.
 
@@ -53,7 +53,7 @@ For example, select two apps, fold the second and search for one shortcut in the
 | Priority or favorite changes | Operate inline control | Save immediately; failed save restores prior control value and reports status. |
 | Long typed sequence | Save without override | Classify as Reference. Explicit “Practice as typed sequence” permits literal practice. |
 | Sidebar or grouped table | Drag an application | Preview the move and release to save the [app order](#table-order). Escape or an unchanged slot leaves the saved order intact. |
-| Sortable column header (Shortcut, Action, Category, Times Used, Priority, Favorite) | Click | Reorder shortcut rows inside each application group. The first click on a new column is ascending; a second click on the same column reverses. Enable, edit and delete columns do not sort. |
+| Sortable column header (Shortcut, Action, Category, Times Used, Priority, Favorite, Success Rate) | Click | Reorder shortcut rows inside each application group. The first click on a new column is ascending; a second click on the same column reverses. Enable, edit and delete columns do not sort. Success Rate is available only while that column is visible. |
 
 ## Table order
 
@@ -64,6 +64,8 @@ Saved drag order is a JSON list of application IDs in `metadata.app_order`. `ord
 Drag a sidebar row or a grouped table header past `QApplication.startDragDistance()`. A short sidebar click selects only on release. Dragging leaves the open sections in their chosen order. The overlay follows the pointer, animates the gap and scrolls at the viewport edge. Escape cancels. A changed drop defers the [write and sidebar refresh](../architecture/DATA_FLOW.md#reorder-catalog-groups) until after release.
 
 The catalog opens sorted by Action in ascending order. `header_text` appends an up or down arrow to the active label. The tooltip names the direction. `apply_column_sort` closes persistent row editors, sorts children of each group, restores selection and scroll, then remounts controls. Ties use action text then shortcut ID. Usage, priority and favorite saves call `resort_sorted_column` so the current column stays ordered. Sort does not persist across restart. Main-table search still filters in grouped catalog order; it does not rank groups by relevance.
+
+When any expanded section uses Needs Practice, Success Rate becomes visible and the score-view sort applies. Hiding that column restores the ordinary catalog sort. Details are on [Needs Practice](NEEDS_PRACTICE.md#table-order).
 
 Reordering is pointer-only. [SidebarInteractionTests](../../tests/test_catalog_layout.py) covers animated and filtered moves, short clicks and Escape. `test_drag_preserves_stack` distinguishes saved app order from the open stack. Check header sorting separately.
 

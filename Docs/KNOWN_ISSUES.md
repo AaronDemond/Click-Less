@@ -131,6 +131,10 @@ These findings come from the Adaptive Selection implementation and the focused t
 - The longer Settings form was not reviewed in Large mode or with a native Tab walk.
 - A failed cooldown-history write has no dedicated recovery message.
 
+## Needs Practice V1
+
+The fourth catalog tab, Success Rate column, Lifetime/Recent choice and Settings thresholds are in source. No dedicated Needs Practice test file exists yet. Native Windows review of tab wrapping, empty-state height, Large mode and the Success Rate column has not been done. An offscreen source launch is not a passing suite. See [Needs Practice](features/NEEDS_PRACTICE.md).
+
 ## Error recovery is not uniform
 
 Editor save and import paths catch selected errors. Practice enable/disable, priority, and favorite restore their controls after a failed save. Other Store callers, including deletion and settings saves, do not all expose the same recovery behavior. Settings parsing is not comprehensive schema validation. No common logging/redaction or database-repair service is established.
