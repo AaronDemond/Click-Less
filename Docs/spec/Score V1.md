@@ -280,5 +280,5 @@ These can wait for a later score version:
 - minimum attempts before display
 - response-time or fluency scoring
 - wrong-answer tracking
-- adaptive prompting from the score
+- adaptive prompting from the score — later implemented separately as [Adaptive Selection V1](Adaptive%20Selection%20V1.md), which reads stored trials without changing Score V1 display
 - shown-key practice scores

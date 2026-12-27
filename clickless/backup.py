@@ -16,6 +16,7 @@ TITLE = "# Click Less backup"
 MARKER_V1 = "<!-- Click Less backup v1\n"
 MARKER = "<!-- Click Less backup v2\n"
 MARKER_V3 = "<!-- Click Less backup v3\n"
+MARKER_V4 = "<!-- Click Less backup v4\n"
 END = "\n-->"
 TRIAL_OUTCOMES = {"success", "fail", "reveal", "skip", "dismiss", "interrupt"}
 
@@ -25,10 +26,11 @@ def _cell(text):
     return "".join(f"&#{ord(c)};" if c in "\\|*_\x60[]<>~&\r\n" else c for c in text)
 
 
-def format_backup(apps, shortcuts, usage=None, trials=None):
+def format_backup(apps, shortcuts, usage=None, trials=None, resets=None):
     """Only include the requested apps. Keep exact key codes for ambiguous labels."""
     usage = usage or {}
     trials = trials or {}
+    resets = resets or {}
     grouped = defaultdict(list)
     for row in shortcuts:
         grouped[row.app_id].append(row)
@@ -51,6 +53,7 @@ def format_backup(apps, shortcuts, usage=None, trials=None):
             data["usage_history"] = [
                 {"day": day, "uses": uses} for day, uses in usage.get(row.id, ())]
             data["practice_trials"] = [dict(trial) for trial in trials.get(row.id, ())]
+            data["usage_resets"] = list(resets.get(row.id, ()))
             rows.append(data)
         lines.append("")
         records.append(dict(id=app.id, name=app.name, executable=app.executable,
@@ -60,7 +63,7 @@ def format_backup(apps, shortcuts, usage=None, trials=None):
     # A Markdown comment keeps the restore data out of rendered views. Escape
     # hyphens in strings so even a literal '-->' cannot close it prematurely.
     payload = json.dumps(records, ensure_ascii=False).replace("--", r"\u002d\u002d")
-    return "\n".join(lines) + "\n" + MARKER_V3 + payload + END + "\n"
+    return "\n".join(lines) + "\n" + MARKER_V4 + payload + END + "\n"
 
 
 def _text(value):
@@ -79,7 +82,7 @@ def _path(value):
     return value
 
 
-def _usage_history(value, total):
+def _usage_history(value, total, *, allow_reset=False):
     """Validate dated counts and keep them independent from any undated remainder."""
     if not isinstance(value, list):
         raise ValueError
@@ -103,9 +106,26 @@ def _usage_history(value, total):
         if daily_sum >= 2**63:
             raise ValueError
         history.append((day, uses))
-    if daily_sum > total:
+    if daily_sum > total and not allow_reset:
         raise ValueError
     return history
+
+
+def _usage_resets(value):
+    """Validate unique calendar days when Times Used was reset."""
+    if not isinstance(value, list):
+        raise ValueError
+    resets = []
+    seen = set()
+    for day in value:
+        if not isinstance(day, str):
+            raise ValueError
+        parsed = date.fromisoformat(day)
+        if parsed.isoformat() != day or day in seen:
+            raise ValueError
+        seen.add(day)
+        resets.append(day)
+    return resets
 
 
 def _practice_trials(value):
@@ -164,6 +184,7 @@ def _shortcut(app_id, data, version):
     payload = dict(data)
     raw_history = payload.pop("usage_history", None)
     raw_trials = payload.pop("practice_trials", None)
+    raw_resets = payload.pop("usage_resets", None)
     keys = payload["keys"]
     if not isinstance(keys, list) or not keys or any(type(k) is not int for k in keys):
         raise ValueError
@@ -186,18 +207,24 @@ def _shortcut(app_id, data, version):
     _text(payload["action"])
     _text(payload["category"])
     if version >= 2:
-        history = _usage_history(raw_history, payload["uses"])
+        history = _usage_history(raw_history, payload["uses"], allow_reset=version >= 4)
     else:
         history = []
     if version >= 3:
         trials = _practice_trials([] if raw_trials is None else raw_trials)
     else:
         trials = []
+    if version >= 4:
+        resets = _usage_resets([] if raw_resets is None else raw_resets)
+    else:
+        resets = []
     shortcut = Shortcut(uuid.uuid4().hex, app_id, **dict(payload, keys=tuple(keys))).classified()
-    return shortcut, history, trials
+    return shortcut, history, trials, resets
 
 
 def _marker(document):
+    if MARKER_V4 in document:
+        return MARKER_V4, 4
     if MARKER_V3 in document:
         return MARKER_V3, 3
     if MARKER in document:

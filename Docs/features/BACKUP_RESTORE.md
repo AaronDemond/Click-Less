@@ -41,7 +41,7 @@ The v2 payload carries application ID, name, executable and aliases, and each sh
 
 Restore generates new shortcut IDs. An app's icon path is not exported separately; parsed non-System apps use the executable as icon path. Categories are recreated from restored shortcut category names for that application only. Empty unused category names are not exported as a separate list. A restored application therefore receives only names used by the restored rows. Catalog `app_order` is not part of the backup payload, so restore does not reproduce dragged group sequence.
 
-Settings, custom colors, reminder geometry and prior import history remain outside the backup. Restore creates new import batches rather than copying original import membership.
+Settings, Adaptive Selection settings, cooldown history, custom colors, reminder geometry and prior import history remain outside the backup. Restore creates new import batches rather than copying original import membership. Restored Score V1 trials change mixed accuracy on the next selection, because Adaptive Selection reads the trials that exist after restore.
 
 Daily history is serialized from `shortcut_usage`, not inferred from the lifetime total. If a shortcut's total is higher than the sum of its dated rows, both values are kept and the undated remainder stays undated. Restore does not invent missing days. After a v2 restore, `usage_history` can chart the restored dates, filling only the usual zero-count gaps between stored days.
 

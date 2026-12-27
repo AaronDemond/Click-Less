@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import os
 import random
 import time
+from .selection import choose_adaptive_shortcut, remember_display, selection_settings
 from .storage import SYSTEM, Shortcut
 
 @dataclass(frozen=True)
@@ -49,6 +50,8 @@ class Trainer:
         self.favorites_only = False
         self.sequence_buffer = ""
         self.settings={"chance":0.5,"interval":5.0,"apps":None,"seconds":30,"visibility":"show"}
+        self.cooldown_history = []
+        self.trial_stats_for = lambda shortcut_ids, recent_n: {}
 
     def configure(self, settings):
         self.settings=settings.copy()
@@ -71,19 +74,21 @@ class Trainer:
         self.pending = None
         self.sequence_buffer = ""
 
+    def _trial_stats(self, candidates):
+        settings = selection_settings(self.settings)
+        recent_n = settings["recent_n"] if settings["accuracy_window"] == "recent" else None
+        return self.trial_stats_for([shortcut.id for shortcut in candidates], recent_n)
+
+    def _choose_shortcut(self, candidates, skipped_id=None):
+        shortcut = choose_adaptive_shortcut(
+            candidates, self.settings, self._trial_stats(candidates),
+            self.cooldown_history, self.rng, skipped_id=skipped_id)
+        self.cooldown_history = remember_display(self.cooldown_history, shortcut.id)
+        return shortcut
+
     def choose_training_shortcut(self, candidates, last_id=None, skipped=False):
-        if len(candidates) == 1:
-            return candidates[0]
-        weights = [priority_weight(s.priority) for s in candidates]
-        # Remove the same amount of repeat weight whichever shortcut was last.
-        # This preserves long-run priority ratios and avoids repeats for equal ratings.
-        if last_id is not None:
-            reduction = min(weights)
-            for i, shortcut in enumerate(candidates):
-                if shortcut.id == last_id:
-                    weights[i] = 0 if skipped else weights[i] - reduction
-                    break
-        return self.rng.choices(candidates, weights=weights, k=1)[0]
+        skipped_id = last_id if skipped else None
+        return self._choose_shortcut(candidates, skipped_id=skipped_id)
 
     def tick(self, foreground, shortcuts, applications):
         now = self.clock()
@@ -111,8 +116,7 @@ class Trainer:
                       and (selected is None or s.app_id == SYSTEM or s.app_id in selected)]
         if not candidates or self.rng.random() >= self.settings["chance"]:
             return None
-        weights = [priority_weight(s.priority) for s in candidates]
-        shortcut = self.rng.choices(candidates, weights=weights, k=1)[0]
+        shortcut = self._choose_shortcut(candidates)
         self.pending=Prompt(shortcut,foreground.executable,now,now+self.settings["seconds"])
         return self.pending
 

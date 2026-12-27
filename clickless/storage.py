@@ -146,6 +146,11 @@ class Store:
                 day TEXT NOT NULL, uses INTEGER NOT NULL,
                 PRIMARY KEY(shortcut_id, day)
             );
+            CREATE TABLE IF NOT EXISTS shortcut_usage_resets (
+                shortcut_id TEXT NOT NULL REFERENCES shortcuts(id) ON DELETE CASCADE,
+                day TEXT NOT NULL,
+                PRIMARY KEY(shortcut_id, day)
+            );
             CREATE TABLE IF NOT EXISTS categories (
                 app_id TEXT NOT NULL REFERENCES applications(id), name TEXT COLLATE NOCASE NOT NULL,
                 PRIMARY KEY(app_id, name)
@@ -199,6 +204,11 @@ class Store:
             self.db.execute("""ALTER TABLE shortcuts ADD COLUMN sequence_override INTEGER NOT NULL
                 DEFAULT 0 CHECK(sequence_override IN (0,1))""")
         self._relax_shortcut_key_uniqueness()
+        self.db.execute("""CREATE TABLE IF NOT EXISTS shortcut_usage_resets (
+                shortcut_id TEXT NOT NULL REFERENCES shortcuts(id) ON DELETE CASCADE,
+                day TEXT NOT NULL,
+                PRIMARY KEY(shortcut_id, day)
+            )""")
         self.upsert_apps([Application(SYSTEM, "System Wide")])
         with self.db:
             # Previous versions counted practice responses. Reset once per database.
@@ -440,11 +450,21 @@ class Store:
         self.db.executemany("""INSERT INTO shortcut_usage(shortcut_id,day,uses) VALUES(?,?,?)
             ON CONFLICT(shortcut_id,day) DO UPDATE SET uses=excluded.uses""",
             ((new_id, day, uses) for day, uses in daily))
+        self.db.execute("""INSERT OR IGNORE INTO shortcut_usage_resets(shortcut_id,day)
+            SELECT ?, day FROM shortcut_usage_resets WHERE shortcut_id=?""", (new_id, old_id))
         self._merge_shortcut_trials(old_id, new_id)
+        self._remap_cooldown_history(old_id, new_id)
 
     def _merge_shortcut_trials(self, old_id, new_id):
         """Move Score V1 trials onto the surviving shortcut inside the caller's transaction."""
         self.db.execute("UPDATE practice_trials SET shortcut_id=? WHERE shortcut_id=?", (new_id, old_id))
+
+    def _remap_cooldown_history(self, old_id, new_id):
+        """Keep each display entry and point merged shortcut IDs at the survivor."""
+        history = self.cooldown_history()
+        mapped = [new_id if shortcut_id == old_id else shortcut_id for shortcut_id in history]
+        if mapped != history:
+            self._write_cooldown_history(mapped)
 
     def upsert_apps(self, apps):
         with self.db:
@@ -709,24 +729,30 @@ class Store:
                 shortcuts = []
                 usage = {}
                 trials = {}
+                resets = {}
                 for item in rows:
-                    if isinstance(item, tuple) and len(item) == 3:
+                    if isinstance(item, tuple) and len(item) == 4:
+                        shortcut, history, shortcut_trials, shortcut_resets = item
+                    elif isinstance(item, tuple) and len(item) == 3:
                         shortcut, history, shortcut_trials = item
+                        shortcut_resets = ()
                     elif isinstance(item, tuple):
                         shortcut, history = item
                         shortcut_trials = ()
+                        shortcut_resets = ()
                     else:
-                        shortcut, history, shortcut_trials = item, (), ()
+                        shortcut, history, shortcut_trials, shortcut_resets = item, (), (), ()
                     shortcuts.append(shortcut)
                     usage[shortcut.id] = history
                     trials[shortcut.id] = shortcut_trials
+                    resets[shortcut.id] = shortcut_resets
                 created = self.db.execute(
                     "INSERT OR IGNORE INTO applications(id,name,executable,icon_path,user_named) VALUES(?,?,?,?,?)",
                     (app.id, app.name, app.executable, app.icon_path, int(app.user_named))).rowcount
                 if created:
                     self.db.executemany("INSERT OR IGNORE INTO app_aliases VALUES(?,?)",
                                         ((app.id, path) for path in app.aliases))
-                batch = self._import_batch(app.id, shortcuts, filename, usage, trials)
+                batch = self._import_batch(app.id, shortcuts, filename, usage, trials, resets)
                 if batch is not None:
                     imported += len(self.imported_ids(batch))
         return imported
@@ -743,13 +769,14 @@ class Store:
                 return row["id"]
         return None
 
-    def _import_batch(self, app_id, shortcuts, filename, usage=None, trials=None):
+    def _import_batch(self, app_id, shortcuts, filename, usage=None, trials=None, resets=None):
         existing = {r[0].casefold() for r in self.db.execute(
             "SELECT name FROM categories WHERE app_id=?", (app_id,))}
         added = []
         created = set()
         usage = usage or {}
         trials = trials or {}
+        resets = resets or {}
         merged_trials = []
         for s in shortcuts:
             s = s.classified()
@@ -771,6 +798,11 @@ class Store:
                 self.db.executemany(
                     "INSERT INTO shortcut_usage(shortcut_id,day,uses) VALUES(?,?,?)",
                     ((s.id, day, uses) for day, uses in history))
+            reset_days = resets.get(s.id) or ()
+            if reset_days:
+                self.db.executemany(
+                    "INSERT INTO shortcut_usage_resets(shortcut_id,day) VALUES(?,?)",
+                    ((s.id, day) for day in reset_days))
             merged_trials.extend(self._restore_trials(s.id, incoming))
             category = s.category.strip() or "General"
             if category.casefold() not in existing:
@@ -941,6 +973,52 @@ class Store:
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO metadata(key,value) VALUES('practice_settings',?)",(json.dumps(settings),))
 
+    def mixed_trial_stats(self, shortcut_ids, recent_n=None):
+        """Return mixed Score V1 successes and attempts for Adaptive Selection V1.
+
+        Lifetime uses every stored hidden Passive trial and Train hard-mode trial.
+        Recent uses that shortcut's last N mixed trials by start time.
+        """
+        stats = {}
+        for shortcut_id in shortcut_ids:
+            if recent_n is None:
+                row = self.db.execute(
+                    """SELECT COALESCE(SUM(scored),0), COUNT(*) FROM practice_trials
+                       WHERE shortcut_id=?""", (shortcut_id,)).fetchone()
+                stats[shortcut_id] = (int(row[0]), int(row[1]))
+                continue
+            rows = self.db.execute(
+                """SELECT scored FROM practice_trials WHERE shortcut_id=?
+                   ORDER BY started_at DESC, id DESC LIMIT ?""",
+                (shortcut_id, int(recent_n))).fetchall()
+            stats[shortcut_id] = (sum(int(row[0]) for row in rows), len(rows))
+        return stats
+
+    def cooldown_history(self):
+        """Return recently displayed shortcut IDs for shared Passive/Train cooldown."""
+        row = self.db.execute("SELECT value FROM metadata WHERE key='selection_cooldown'").fetchone()
+        if not row:
+            return []
+        try:
+            history = json.loads(row[0])
+        except (TypeError, ValueError):
+            return []
+        if not isinstance(history, list):
+            return []
+        return [shortcut_id for shortcut_id in history if isinstance(shortcut_id, str) and shortcut_id]
+
+    def _write_cooldown_history(self, history):
+        from .selection import COOLDOWN_HISTORY_LIMIT
+        trimmed = [shortcut_id for shortcut_id in history if isinstance(shortcut_id, str) and shortcut_id]
+        trimmed = trimmed[-COOLDOWN_HISTORY_LIMIT:]
+        self.db.execute(
+            "INSERT OR REPLACE INTO metadata(key,value) VALUES('selection_cooldown',?)",
+            (json.dumps(trimmed),))
+
+    def save_cooldown_history(self, history):
+        with self.db:
+            self._write_cooldown_history(history)
+
     def catalog_view(self):
         row = self.db.execute("SELECT value FROM metadata WHERE key='catalog_view'").fetchone()
         if not row:
@@ -996,6 +1074,8 @@ class Store:
         if "retired_shortcuts" in tables:
             self.db.execute("""UPDATE retired_shortcuts SET original=json_set(original,'$.uses',0)
                 WHERE json_extract(original,'$.uses')<>0""")
+        if "shortcut_usage_resets" in tables:
+            self.db.execute("DELETE FROM shortcut_usage_resets")
 
     def increment(self, shortcut_id, day=None):
         day = day or date.today()
@@ -1005,6 +1085,39 @@ class Store:
                     ON CONFLICT(shortcut_id,day) DO UPDATE SET uses=uses+1""",
                     (shortcut_id, day.isoformat()))
 
+    def reset_times_used(self, shortcut_ids=None, app_ids=None, day=None):
+        """Set catalog Times Used to 0 and keep daily graph history.
+
+        Shortcuts already at 0 are skipped and do not receive a reset marker.
+        """
+        day = (day or date.today()).isoformat()
+        clauses = ["uses>0"]
+        args = []
+        if shortcut_ids is not None:
+            ids = [shortcut_id for shortcut_id in shortcut_ids if shortcut_id]
+            if not ids:
+                return []
+            clauses.append(f"id IN ({','.join('?' * len(ids))})")
+            args.extend(ids)
+        if app_ids is not None:
+            apps = [app_id for app_id in app_ids if app_id]
+            if not apps:
+                return []
+            clauses.append(f"app_id IN ({','.join('?' * len(apps))})")
+            args.extend(apps)
+        with self.db:
+            rows = self.db.execute(
+                f"SELECT id FROM shortcuts WHERE {' AND '.join(clauses)}", args).fetchall()
+            reset_ids = [row[0] for row in rows]
+            if not reset_ids:
+                return []
+            placeholders = ",".join("?" * len(reset_ids))
+            self.db.execute(f"UPDATE shortcuts SET uses=0 WHERE id IN ({placeholders})", reset_ids)
+            self.db.executemany(
+                "INSERT OR IGNORE INTO shortcut_usage_resets(shortcut_id,day) VALUES(?,?)",
+                ((shortcut_id, day) for shortcut_id in reset_ids))
+        return reset_ids
+
     def stored_usage(self):
         """Return stored daily counts keyed by shortcut ID, omitting unused gap days."""
         history = {}
@@ -1013,8 +1126,22 @@ class Store:
             history.setdefault(shortcut_id, []).append((day, uses))
         return history
 
+    def stored_resets(self):
+        """Return stored Times Used reset days keyed by shortcut ID."""
+        resets = {}
+        for shortcut_id, day in self.db.execute(
+                "SELECT shortcut_id, day FROM shortcut_usage_resets ORDER BY shortcut_id, day"):
+            resets.setdefault(shortcut_id, []).append(day)
+        return resets
+
+    def usage_reset_days(self, shortcut_id):
+        """Return the calendar days when Times Used was reset for one shortcut."""
+        return [date.fromisoformat(row[0]) for row in self.db.execute(
+            "SELECT day FROM shortcut_usage_resets WHERE shortcut_id=? ORDER BY day",
+            (shortcut_id,))]
+
     def usage_history(self, shortcut_id, days=None, *, today=None):
-        """Return consecutive local dates through today. All time starts at first use."""
+        """Return consecutive local dates through today. All time starts at first use or reset."""
         today = today or date.today()
         start = today - timedelta(days=days-1) if days is not None else date.min
         rows = self.db.execute("""SELECT day,uses FROM shortcut_usage
@@ -1022,7 +1149,13 @@ class Store:
             (shortcut_id, start.isoformat(), today.isoformat()))
         counts = {date.fromisoformat(day): uses for day, uses in rows}
         if days is None:
-            start = next(iter(counts), today)
+            starts = []
+            if counts:
+                starts.append(next(iter(counts)))
+            reset_days = [day for day in self.usage_reset_days(shortcut_id) if day <= today]
+            if reset_days:
+                starts.append(reset_days[0])
+            start = min(starts) if starts else today
         history = []
         for offset in range((today - start).days + 1):
             day = start + timedelta(days=offset)

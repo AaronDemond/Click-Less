@@ -25,11 +25,13 @@ class DailyChart(QWidget):
         self.setAccessibleName("Uses per day")
         self.setMouseTracking(True)
         self.history = []
+        self.resets = set()
         self.selected = None
         self.plot = QRectF()
 
-    def set_history(self, history):
+    def set_history(self, history, resets=None):
         self.history = history
+        self.resets = {day for day in (resets or ())}
         self.selected = None
         self.update()
 
@@ -65,8 +67,10 @@ class DailyChart(QWidget):
         step = max(1, ceil(peak / 5))
         ticks = max(1, ceil(peak / step))
         top = step * ticks
+        chart_font = painter.font()
         margin = max(32, painter.fontMetrics().horizontalAdvance(f"{top:,}") + 12)
-        self.plot = plot = QRectF(self.rect()).adjusted(margin, 12, -32, -34)
+        top_pad = 28 if self.resets else 12
+        self.plot = plot = QRectF(self.rect()).adjusted(margin, top_pad, -32, -34)
         muted = color("muted")
         divider = color("divider")
         accent = color("accent")
@@ -113,6 +117,25 @@ class DailyChart(QWidget):
         if last * 14 < plot.width():
             for point in points:
                 painter.drawEllipse(point, 3, 3)
+        reset_color = color("favorite")
+        reset_pen = QPen(reset_color, 2, Qt.SolidLine)
+        reset_font = painter.font()
+        reset_font.setPixelSize(12)
+        reset_label = "reset"
+        for index, (day, _) in enumerate(self.history):
+            if day not in self.resets:
+                continue
+            point = points[index]
+            painter.setPen(reset_pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawEllipse(point, 8, 8)
+            painter.setFont(reset_font)
+            painter.setPen(reset_color)
+            text_width = painter.fontMetrics().horizontalAdvance(reset_label)
+            text_x = min(max(2, point.x() - text_width / 2), self.rect().right() - text_width - 2)
+            painter.drawText(QRectF(text_x, point.y() - 26, text_width, 16),
+                             Qt.AlignCenter, reset_label)
+            painter.setFont(chart_font)
         if self.selected is not None:
             point = points[self.selected]
             painter.setPen(QPen(muted, 1, Qt.DashLine))
@@ -191,7 +214,10 @@ class UsageDialog(QDialog):
 
     def refresh(self):
         days = self.ranges.checkedId() or None
-        self.chart.set_history(self.store.usage_history(self.shortcut_id, days))
+        history = self.store.usage_history(self.shortcut_id, days)
+        visible = {day for day, _ in history}
+        resets = [day for day in self.store.usage_reset_days(self.shortcut_id) if day in visible]
+        self.chart.set_history(history, resets)
         self.refresh_scores()
         self.show_detail(-1)
 
@@ -203,11 +229,19 @@ class UsageDialog(QDialog):
 
     def show_detail(self, index):
         history = self.chart.history
+        reset_note = ""
         if index < 0:
             first, last = history[0][0], history[-1][0]
             span = f"{first:%b %d, %Y} – {last:%b %d, %Y}" if first != last else f"{last:%b %d, %Y}"
             count = sum(value for _, value in history)
+            reset_days = [day for day, _ in history if day in self.chart.resets]
+            if len(reset_days) == 1:
+                reset_note = f"  ·  Times Used reset on {reset_days[0]:%b %d, %Y}"
+            elif reset_days:
+                reset_note = f"  ·  Times Used reset on {len(reset_days)} days"
         else:
             day, count = history[index]
             span = f"{day:%A, %b %d, %Y}"
-        self.detail.setText(f"{span}  ·  {usage_text(count)}")
+            if day in self.chart.resets:
+                reset_note = "  ·  Times Used reset"
+        self.detail.setText(f"{span}  ·  {usage_text(count)}{reset_note}")

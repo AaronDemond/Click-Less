@@ -8,7 +8,7 @@ Train gives you a series of timed prompts and a session score. Click Less consum
 | --- | --- |
 | Setup and session ownership | [ui.py](../../clickless/ui.py): `choose_training`, `training_candidates`, `training_tick`, `finish_training` |
 | Correct response / skip | `MainWindow.on_chord`, `skip_training`; observer `skip_prompt` |
-| Weighted choice and matching | [trainer.py](../../clickless/trainer.py): `choose_training_shortcut`, `key_pressed` |
+| Next-shortcut choice and matching | [trainer.py](../../clickless/trainer.py): `choose_training_shortcut`, `key_pressed`; [Adaptive selection](ADAPTIVE_SELECTION.md) |
 | Prompt routing | `MainWindow.arm_prompt`, `cancel_prompt` and [PracticeInterception](../../clickless/interception.py) |
 | Hook and usage exclusion | [windows.py](../../clickless/windows.py) uses `skip_prompt` for Escape and checks `training` in `observe_usage` |
 
@@ -26,7 +26,7 @@ Starting clears the old automatic prompt and interception reservations, stops ed
 
 | Given | Action | Result |
 | --- | --- | --- |
-| Waiting with no prompt | Eligible target app becomes active | Choose weighted candidate and start its deadline. |
+| Waiting with no prompt | Eligible target app becomes active | Choose the next shortcut with Adaptive Selection and start its deadline. |
 | Correct response in target app | Matcher accepts | Increment session score, hide old reminder, immediately try next prompt. |
 | Active prompt | Skip button or eligible Escape | Advance without score; next choice avoids skipped row when alternatives exist. |
 | Prompt itself expects Escape | Press Escape | Treat as answer; use Skip button to skip. |
@@ -36,7 +36,7 @@ Starting clears the old automatic prompt and interception reservations, stops ed
 
 A pending training prompt retains its deadline while focus is elsewhere; it is not paused by switching away. Wrong-app input cannot complete it. This differs from automatic scheduling's pending-prompt cancellation rules.
 
-Repeat weighting subtracts the minimum candidate weight from the previous row. Skipping sets that row's next weight to zero. A sole candidate remains selectable. Priority influences relative selection weight, not a guarantee of exact counts in a short run.
+Shared Adaptive Selection cooldown decides ordinary Train repeats. Cooldown is applied first. After Skip, the next choice cannot be that skipped shortcut if another eligible shortcut exists, including when cooldown is 1. A sole remaining shortcut can still be chosen. Skip also counts as a displayed prompt in the shared cooldown history. Priority remains an input to the selected mode. It does not guarantee exact counts in a short run.
 
 ## Side effects and lifetime
 
@@ -48,6 +48,6 @@ Finishing restores trainer configuration from practice settings, clears training
 
 ## Evidence and repeatable check
 
-[TrainerTests.test_training_weights_repeats_and_skip](../../tests/test_core.py) covers selection weights. [PromptInterceptionTests](../../tests/test_prompt_interception.py) exercises the hook callback with simulated input. See [known gaps](../KNOWN_ISSUES.md#training-shortcut-consumption) for a conflicting older assertion and native verification limits.
+[TrainerTests.test_training_weights_repeats_and_skip](../../tests/test_core.py) still asserts the old priority weights and repeat reduction; see [known issues](../KNOWN_ISSUES.md#adaptive-selection-v1). [AdaptiveSelectionTests.test_train_skip_avoids_the_skipped_shortcut_when_cooldown_is_one](../../tests/test_adaptive_selection.py) covers the current Skip rule. [PromptInterceptionTests](../../tests/test_prompt_interception.py) exercises the hook callback with simulated input. See [known gaps](../KNOWN_ISSUES.md#training-shortcut-consumption) for a conflicting older assertion and native verification limits.
 
 In a scratch editor, enable Ctrl+A and another harmless shortcut for the editor, start Train, select part of a line and wait for a Ctrl+A prompt. Press Ctrl+A and hold A briefly. Expect one point and an unchanged selection. Once a different prompt appears, release and press Ctrl+A again. Expect Select All to work and Times Used to remain unchanged. See [testing conventions](../testing/CONVENTIONS.md).

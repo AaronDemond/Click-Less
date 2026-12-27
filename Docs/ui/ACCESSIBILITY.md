@@ -26,7 +26,7 @@ Use [`configure_dialog_keyboard(dialog, *order)`](../../clickless/ui.py) when ex
 
 | Entry point in MainWindow | Forward order, with conditional controls shown |
 | --- | --- |
-| Settings · `practice_dialog` | Color scheme → Large mode → Chance → Interval → Time to respond → Shortcut display → Save → Cancel |
+| Settings · `practice_dialog` | Color scheme → Large mode → Chance → Interval → Time to respond → Shortcut display → Selection mode → Accuracy window → Recent trial count → Cooldown → Priority strength → Poor-performance strength → Priority weight → Performance weight → Priority share → Performance share → Random share → Pool priority strength → Reload installed applications → Clear Times Used → Save → Cancel |
 | Train now · `choose_training` | Favorites only → Random app → Choose app → application picker → each shortcut category → Select all categories → Hard mode → Time per shortcut → Start → Cancel |
 | Passive training · `choose_practice_apps` | All apps → Choose apps → Favorites → search → application list → Begin → Cancel |
 
@@ -43,7 +43,7 @@ Shift+Tab reverses these paths. Choosing apps in Passive training immediately fo
 
 Walk both directions from the first stop through wraparound. Repeat with unavailable favorites, invalid Settings input, no search matches and a changed application. Try one category and several, including a row below the fold. Verify that Enter affects only the focused control, Escape closes an open picker before dismissing the dialog, and dismissal returns focus to a usable control. Check the [visual states](DESIGN_SYSTEM.md#dialog-focus-styling) while moving through the form.
 
-See [Settings keyboard tests](../../tests/test_manual_settings.py) for traversal, preview and validation, and [practice dialog tests](../../tests/test_practice_dialog.py) for mode groups, category boundaries, list refresh and session actions. Follow [test approval rules](../testing/CONVENTIONS.md). These tests do not establish native Windows focus restoration.
+See [Settings keyboard tests](../../tests/test_manual_settings.py) for traversal, preview and validation, and [practice dialog tests](../../tests/test_practice_dialog.py) for mode groups, category boundaries, list refresh and session actions. Those Settings keyboard tests still use the tab order from before Adaptive Selection and the Times Used controls; see [known issues](../KNOWN_ISSUES.md#adaptive-selection-v1). Follow [test approval rules](../testing/CONVENTIONS.md). These tests do not establish native Windows focus restoration. Qt skips hidden Adaptive Selection fields, including recent trial count while the window is lifetime and the knobs that belong to an unselected mode.
 
 ## Limits
 

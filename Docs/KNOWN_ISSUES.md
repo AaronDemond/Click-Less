@@ -113,6 +113,24 @@ These findings come from a read-only review of commit `7e1f684`. They are record
 
 Live Windows checks for Large mode, narrow title-bar layout, and hover/focus on the score boxes were not run in the Score V1 review.
 
+## Adaptive Selection V1
+
+These findings come from the Adaptive Selection implementation and the focused tests written for it. Native Windows review of live prompt order was not run.
+
+### Confirmed documentation and test gaps
+
+- **Older Trainer tests still describe priority-only selection.** [TrainerTests.test_automatic_practice_uses_priority](../tests/test_core.py) expects weights `[1, 3.25]`. [test_training_weights_repeats_and_skip](../tests/test_core.py) expects the old Train repeat reduction. Current selection uses [Adaptive Selection](features/ADAPTIVE_SELECTION.md).
+- **Settings keyboard tests still use the old tab order.** [ManualSettingsTests](../tests/test_manual_settings.py) walks Color scheme through Shortcut display, Reload, Save and Cancel. The current dialog also includes Adaptive Selection fields and Clear Times Used. See [dialog Tab order](ui/ACCESSIBILITY.md#dialog-tab-order).
+- **`get_settings` does not fill Adaptive Selection defaults.** [Store.get_settings](../clickless/storage.py) still returns only the older practice defaults. [selection_settings](../clickless/selection.py) fills missing or invalid selection keys when Settings opens or Trainer chooses.
+- **Cooldown history keeps 1,000 IDs.** The spec asked for enough history for the maximum cooldown of 100. The implementation stores 1,000 IDs so ineligible history entries can be skipped.
+- **Unused `priority_weight` remains.** [trainer.py](../clickless/trainer.py) still defines the old helper. Selection no longer calls it.
+
+### Unverified checks
+
+- Live Passive and Train sessions on Windows were not used to watch Adaptive Selection order.
+- The longer Settings form was not reviewed in Large mode or with a native Tab walk.
+- A failed cooldown-history write has no dedicated recovery message.
+
 ## Error recovery is not uniform
 
 Editor save and import paths catch selected errors. Practice enable/disable, priority, and favorite restore their controls after a failed save. Other Store callers, including deletion and settings saves, do not all expose the same recovery behavior. Settings parsing is not comprehensive schema validation. No common logging/redaction or database-repair service is established.

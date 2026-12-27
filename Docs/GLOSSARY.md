@@ -14,7 +14,10 @@ Use consistent terms for concepts that affect behavior or persisted data. Keep i
 | Enabled | Eligible for practice subject to other filters | Disabled rows can still accumulate ordinary usage | [Usage](features/USAGE_TRACKING.md) |
 | Muted | Retained Shortcut field/legacy state used by eligibility | Not a current separate mute control; startup normalizes old muted rows | [Store](../clickless/storage.py), [controls tests](../tests/test_controls.py) |
 | Favorite | Saved flag used by session filters | Does not enable practice automatically | [Catalog](features/CATALOG.md) |
-| Priority | Integer 1–10 controlling practice weights | Not historical frequency or search relevance | [Trainer](../clickless/trainer.py) |
+| Priority | Integer 1–10 used as `P` in Adaptive Selection | Not historical frequency or search relevance | [Adaptive selection](features/ADAPTIVE_SELECTION.md) |
+| Adaptive Selection | Mode that chooses the next eligible Passive or Train shortcut | Does not change eligibility, timing, Score V1 display or Times Used | [Adaptive selection](features/ADAPTIVE_SELECTION.md) |
+| Mixed accuracy | Smoothed `A` from hidden Passive trials and Train hard-mode trials | Selection input only. Score V1 still shows Passive and Train percentages separately | [Adaptive selection](features/ADAPTIVE_SELECTION.md) |
+| Selection cooldown | Shared Passive/Train history of recently shown shortcut IDs | Distinct from automatic-practice interception grace | [Adaptive selection](features/ADAPTIVE_SELECTION.md) |
 | Reference | Lookup-only expression or unoverridden long sequence | May be duplicated; excluded from practice, Times Used recording and practice duplicate checks; still visible to lookup | [Catalog](features/CATALOG.md) |
 | Practice duplicate | Two practice rows in one app that share canonical keys or exact action text | Reference rows are not practice duplicates | [Applications](features/APPLICATIONS.md#merge-and-duplicate-cleanup) |
 | Improper format | Legacy reserved reference category | Compatibility input normalized toward Reference | [Import](features/MARKDOWN_IMPORT.md) |

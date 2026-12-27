@@ -55,6 +55,16 @@ Undo selects a persisted batch, confirms removal, then deletes remaining member 
 
 `MainWindow.import_markdown` detects that comment before ordinary table parsing. `parse_backup` accepts v1 or v2, rejects visible `##` application headings, validates fields, and for v2 also validates `usage_history`. After app selection, `Store.import_backup` inserts missing apps and non-duplicate shortcuts in one transaction, then writes daily rows only for newly inserted IDs. Skipped practice duplicates keep their existing totals and dates. Undo deletes restored shortcuts and cascades their daily history. Details are on [backup restore](../features/BACKUP_RESTORE.md).
 
+## Passive or Train prompt → next shortcut
+
+1. Passive `Trainer.tick` or Train `training_tick` builds the current eligible candidate set with the existing scope rules.
+2. Trainer reads mixed Score V1 stats for those IDs and the saved cooldown history.
+3. [Adaptive Selection](../features/ADAPTIVE_SELECTION.md) applies cooldown, optional Train Skip, then the selected mode draw.
+4. The chosen shortcut ID is appended to cooldown history. MainWindow persists that list after the prompt is shown.
+5. Eligibility, timing, matching and Score V1 recording stay on their existing paths. Selection reads stored trials; it does not write them.
+
+Sources: [trainer.py](../../clickless/trainer.py), [selection.py](../../clickless/selection.py), [storage.py](../../clickless/storage.py), [ui.py](../../clickless/ui.py). Evidence: [AdaptiveSelectionTests](../../tests/test_adaptive_selection.py).
+
 ## Ordinary input → usage graph
 
 1. The Windows hook ignores injected events and processes physical keyboard state.
@@ -68,7 +78,7 @@ Sources: [windows.py](../../clickless/windows.py), [usage.py](../../clickless/us
 
 ## Version or related-app conflict → combined usage
 
-`Store.merge_discovered_apps` uses `_shortcut_conflicts` to pick one practice recipient in the preferred application when keys or action collide. If several preferred rows match, the recipient is the row that shares both keys and action, otherwise an action match, otherwise a key match. Reference rows are ignored by that check. `_merge_shortcut_usage` adds the donor's total and upserts combined daily counts before deleting the donor. Related launcher/client merges follow the same collapse path. After app records are reconciled, `_collapse_practice_duplicates` repairs leftover practice duplicates and keeps the highest `rowid`. All reconciliation writes share an immediate transaction; failures roll them back. Lifetime totals are not reconstructed from dates, so undated history is retained.
+`Store.merge_discovered_apps` uses `_shortcut_conflicts` to pick one practice recipient in the preferred application when keys or action collide. If several preferred rows match, the recipient is the row that shares both keys and action, otherwise an action match, otherwise a key match. Reference rows are ignored by that check. `_merge_shortcut_usage` adds the donor's total and upserts combined daily counts before deleting the donor. It also moves Score V1 trials and remaps Adaptive Selection cooldown history IDs onto the surviving shortcut. Each original cooldown display stays its own history entry after that remap. Related launcher/client merges follow the same collapse path. After app records are reconciled, `_collapse_practice_duplicates` repairs leftover practice duplicates and keeps the highest `rowid`. All reconciliation writes share an immediate transaction; failures roll them back. Lifetime totals are not reconstructed from dates, so undated history is retained.
 
 The recipient's ID, settings and import ownership remain unchanged. Donor import batches move to the surviving app, but the discarded shortcut ID is not rebound onto the survivor. MainWindow's existing `on_discovered` reload then refreshes catalog snapshots and observer matching; a newly opened usage graph reads the combined dates from Store. The same receiver also reloads matching after a same-ID name, executable or icon update, without treating that update as a new version. Names come from the registry uninstall record, not from a shortcut file. After merge, `remove_uninstalled_apps` deletes an application whose executable file is gone, including its shortcuts and usage. An application the scan omitted stays while that file still exists. See [application discovery](../features/APPLICATIONS.md#behavior), [removed when the executable is gone](../features/APPLICATIONS.md#removed-when-the-executable-is-gone), [application merge and cleanup](../features/APPLICATIONS.md#merge-and-duplicate-cleanup) and [MergeDuplicateCleanupTests](../../tests/test_merge_duplicate_cleanup.py).
 

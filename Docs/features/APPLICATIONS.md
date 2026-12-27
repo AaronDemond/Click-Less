@@ -60,7 +60,7 @@ Reference rows never collide with each other or with practice rows, even when th
 
 `_shortcut_conflicts` compares each older practice shortcut with the preferred app's practice shortcuts. A donor matches when keys or action collide. If several preferred rows match, the recipient is chosen in this order: the row that shares both keys and action, otherwise an action match, otherwise a key match. When more than one preferred row sits in the same tier, the earliest stored preferred-app row is used.
 
-The preferred shortcut keeps its ID and every non-usage field, including favorite, priority, keys, action, category and practice settings. `_merge_shortcut_usage` adds lifetime totals independently of daily history and combines daily counts by date. Older-only dates survive; overlapping dates add together. Undated historical uses remain in the total without inventing dates. The donor row is then deleted, which also drops that donor's `imported_rows` membership.
+The preferred shortcut keeps its ID and every non-usage field, including favorite, priority, keys, action, category and practice settings. `_merge_shortcut_usage` adds lifetime totals independently of daily history and combines daily counts by date. Older-only dates survive; overlapping dates add together. Undated historical uses remain in the total without inventing dates. It also moves Score V1 trials and remaps Adaptive Selection cooldown history IDs onto the surviving shortcut. Each original cooldown display stays its own history entry after that remap. The donor row is then deleted, which also drops that donor's `imported_rows` membership.
 
 Related launcher/client merges now finish when practice conflicts exist. They no longer skip the merge.
 

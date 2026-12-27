@@ -27,8 +27,10 @@ from . import finder
 from .backup import format_backup, parse_backup
 from .backup_dialog import BackupDialog
 from .usage_dialog import UsageDialog
+from .usage_reset_dialog import UsageResetDialog
 from .score_dialog import ScoreDialog
 from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows, resolve_destination
+from .selection import selection_settings, shares_add_to_one, two_decimals
 from .trainer import Trainer, Prompt, same_executable, matches_application
 from .windows import (WindowsObserver, discover_applications, app_from_path, key_labels,
                       running_as_administrator)
@@ -762,6 +764,7 @@ class MainWindow(finder.SearchWindow):
         self.practice_running=False
         self.practice_settings=self.store.get_settings()
         self.trainer.configure(self.practice_settings)
+        self.bind_selection_store()
         self.training_app=None
         self.training_score=0
         self.training_last=None
@@ -1180,6 +1183,14 @@ class MainWindow(finder.SearchWindow):
         self.add_category_button.clicked.connect(self.add_category)
         category_row.addWidget(self.add_category_button)
         right.addLayout(category_row)
+        editor_gap(14, 24)
+        self.clear_times_used_button=QPushButton("Clear Times Used")
+        self.clear_times_used_button.setObjectName("clearTimesUsed")
+        self.clear_times_used_button.setAutoDefault(False)
+        self.clear_times_used_button.setToolTip("Set this shortcut's catalog Times Used to 0 and keep daily graph history.")
+        self.clear_times_used_button.clicked.connect(self.clear_editor_times_used)
+        self.clear_times_used_button.hide()
+        right.addWidget(self.clear_times_used_button)
         editor_gap(20, 34)
         buttons=QHBoxLayout(); buttons.setSpacing(16)
         self.save_button=QPushButton("Save"); self.save_button.setObjectName("editorSave")
@@ -1193,7 +1204,7 @@ class MainWindow(finder.SearchWindow):
         for button in (self.save_button, self.cancel_button):
             button.installEventFilter(self)
         buttons.addWidget(self.save_button); buttons.addWidget(self.cancel_button); right.addLayout(buttons)
-        for button in (browse,self.add_category_button,self.save_button,self.cancel_button):
+        for button in (browse,self.add_category_button,self.clear_times_used_button,self.save_button,self.cancel_button):
             button.setAutoDefault(False)
         for keys,callback in (("Ctrl+O",self.browse_app),("Ctrl+Shift+N",self.add_category)):
             QShortcut(QKeySequence(keys),self.editor).activated.connect(callback)
@@ -2764,12 +2775,108 @@ class MainWindow(finder.SearchWindow):
         self.editor_heading.setText(title)
         self.editor.setWindowTitle(title)
         self.error.clear()
+        self.sync_clear_times_used_button()
         self.editor.open()
         self.focus_app_search()
+
+    def sync_clear_times_used_button(self):
+        editing = self.editing_id is not None
+        self.clear_times_used_button.setVisible(editing)
+        if not editing:
+            self.clear_times_used_button.setEnabled(False)
+            return
+        shortcut = next((row for row in self.shortcuts if row.id == self.editing_id), None)
+        self.clear_times_used_button.setEnabled(bool(shortcut and shortcut.uses))
+
+    def clear_editor_times_used(self):
+        shortcut = next((row for row in self.shortcuts if row.id == self.editing_id), None)
+        if not shortcut or not shortcut.uses:
+            return
+        if not self.confirm_clear_times_used(
+                self.editor,
+                f"Clear Times Used for this shortcut?\n\nThe catalog count will go to 0. Daily graph history will stay."):
+            return
+        self.apply_times_used_reset(shortcut_ids=[shortcut.id])
+        self.sync_clear_times_used_button()
+
+    def confirm_clear_times_used(self, parent, message):
+        confirm = QMessageBox(QMessageBox.Question, "Clear Times Used", "",
+                              QMessageBox.Yes | QMessageBox.No, parent)
+        confirm.setTextFormat(Qt.PlainText)
+        confirm.setText(message)
+        confirm.setDefaultButton(QMessageBox.No)
+        accepted = confirm.exec() == QMessageBox.Yes
+        confirm.deleteLater()
+        return accepted
+
+    def apply_times_used_reset(self, shortcut_ids=None, app_ids=None):
+        try:
+            reset_ids = self.store.reset_times_used(shortcut_ids=shortcut_ids, app_ids=app_ids)
+        except sqlite3.Error as error:
+            QMessageBox.warning(self, "Clear Times Used", f"Could not clear Times Used: {error}")
+            return []
+        if reset_ids:
+            self.reload()
+            self.refresh_usage_graphs(reset_ids)
+            count = len(reset_ids)
+            self.status.setText(
+                "Cleared Times Used for 1 shortcut" if count == 1
+                else f"Cleared Times Used for {count:,} shortcuts")
+        else:
+            self.status.setText("No Times Used counts to clear")
+        return reset_ids
+
+    def refresh_usage_graphs(self, shortcut_ids):
+        ids = set(shortcut_ids)
+        for dialog in self.findChildren(UsageDialog):
+            if dialog.shortcut_id in ids:
+                dialog.refresh()
+
+    def clear_times_used_from_settings(self, parent):
+        shortcuts = self.store.shortcuts(include_references=True)
+        if not shortcuts:
+            QMessageBox.information(parent, "Clear Times Used", "There are no shortcuts to clear.")
+            return
+        apps = {app.id: app for app in self.store.applications()}
+        counts = Counter(row.app_id for row in shortcuts)
+        uses = Counter()
+        for row in shortcuts:
+            uses[row.app_id] += row.uses
+        dialog = UsageResetDialog(parent, apps.values(), counts, uses)
+        accepted = dialog.exec()
+        all_shortcuts = dialog.all_shortcuts.isChecked()
+        selected = dialog.selected_ids()
+        dialog.deleteLater()
+        if not accepted:
+            return
+        if all_shortcuts:
+            targets = [row for row in shortcuts if row.uses]
+            scope = "all shortcuts"
+            reset_kwargs = {}
+        else:
+            if not selected:
+                return
+            chosen = set(selected)
+            targets = [row for row in shortcuts if row.app_id in chosen and row.uses]
+            names = [apps[app_id].name for app_id in selected if app_id in apps]
+            scope = ", ".join(names) if names else "the selected applications"
+            reset_kwargs = {"app_ids": selected}
+        if not targets:
+            QMessageBox.information(parent, "Clear Times Used", "Those shortcuts already have Times Used of 0.")
+            return
+        count = len(targets)
+        noun = "shortcut" if count == 1 else "shortcuts"
+        if not self.confirm_clear_times_used(
+                parent,
+                f"Clear Times Used for {count:,} {noun} in {scope}?\n\n"
+                "Catalog counts will go to 0. Daily graph history will stay."):
+            return
+        self.apply_times_used_reset(**reset_kwargs)
 
     def editor_closed(self):
         self.stop_capture()
         self.editing_id=None
+        self.sync_clear_times_used_button()
 
     def change_shortcut_mode(self, index):
         self.stop_capture()
@@ -3169,6 +3276,7 @@ class MainWindow(finder.SearchWindow):
                 self.training_app=remapped.get(self.training_app,self.training_app)
             self.practice_settings=self.store.get_settings()
             self.trainer.settings=self.practice_settings.copy()
+            self.bind_selection_store()
         elif metadata_changed:
             self.store.upsert_apps(apps)
         pending=self.trainer.pending
@@ -3225,6 +3333,7 @@ class MainWindow(finder.SearchWindow):
             self.cancel_prompt()
         self.practice_settings=self.store.get_settings()
         self.trainer.settings=self.practice_settings.copy()
+        self.bind_selection_store()
         self.app_order=self.store.app_order()
 
     def change_app(self):
@@ -3252,6 +3361,7 @@ class MainWindow(finder.SearchWindow):
         self.observer.configure(self.shortcuts, self.apps)
         self.practice_settings = self.store.get_settings()
         self.trainer.settings = self.practice_settings.copy()
+        self.bind_selection_store()
         self.app_order = self.store.app_order()
         if source.id != survivor:
             self.selected_apps = [survivor if key == source.id else key for key in self.selected_apps]
@@ -3317,7 +3427,7 @@ class MainWindow(finder.SearchWindow):
             return
         try:
             content=format_backup([apps[key] for key in selected],shortcuts,self.store.stored_usage(),
-                                  self.store.stored_trials()).encode("utf-8")
+                                  self.store.stored_trials(), self.store.stored_resets()).encode("utf-8")
             output=QSaveFile(path)
             if not output.open(QIODevice.WriteOnly):
                 raise OSError(output.errorString())
@@ -3642,12 +3752,25 @@ class MainWindow(finder.SearchWindow):
         self.trainer.favorites_only=favorites.isChecked()
         return True
 
+    def bind_selection_store(self):
+        """Give Trainer the stored mixed-trial stats and shared cooldown history."""
+        self.trainer.trial_stats_for = self.store.mixed_trial_stats
+        self.trainer.cooldown_history = self.store.cooldown_history()
+
+    def persist_selection_history(self):
+        self.store.save_cooldown_history(self.trainer.cooldown_history)
+
     def practice_dialog(self):
         dialog=QDialog(self); dialog.setWindowTitle("Settings"); dialog.setMinimumWidth(560)
         dialog.setObjectName("settingsDialog")
         screen=(self.screen() or QApplication.primaryScreen()).availableGeometry()
-        dialog.resize(min(650,screen.width()-40),min(650,screen.height()-40))
-        layout=QVBoxLayout(dialog)
+        dialog.resize(min(650,screen.width()-40),min(720,screen.height()-40))
+        outer=QVBoxLayout(dialog)
+        scroll=QScrollArea(dialog)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        panel=QWidget()
+        layout=QVBoxLayout(panel)
         original = self.theme.scheme
         custom = custom_colors(self.store.get_colors())
         appearance = QHBoxLayout()
@@ -3706,8 +3829,63 @@ class MainWindow(finder.SearchWindow):
             fields.addWidget(caption, row*2, column)
             fields.addWidget(field, row*2+1, column)
         layout.addLayout(fields)
-        note=QLabel("System Wide shortcuts apply within the selected applications. Priority determines how often each eligible shortcut appears.")
+        note=QLabel("System Wide shortcuts apply within the selected applications. The selected Adaptive Selection mode chooses which eligible shortcut appears next.")
         note.setWordWrap(True); note.setObjectName("mutedText"); note.setStyleSheet("font-size:10px;"); layout.addWidget(note)
+        layout.addSpacing(8)
+        layout.addWidget(line())
+        selection_heading=QLabel("Adaptive selection"); selection_heading.setObjectName("heading"); layout.addWidget(selection_heading)
+        current_selection = selection_settings(self.practice_settings)
+        selection_mode = QComboBox(dialog)
+        selection_mode.setAccessibleName("Selection mode")
+        for mode, label in ((1, "Compressed priority × failure rate"),
+                            (2, "Weighted average"),
+                            (3, "Separate selection pools")):
+            selection_mode.addItem(label, mode)
+        selection_mode.setCurrentIndex(max(0, selection_mode.findData(current_selection["selection_mode"])))
+        accuracy_window = QComboBox(dialog)
+        accuracy_window.setAccessibleName("Accuracy window")
+        accuracy_window.addItem("Lifetime", "lifetime")
+        accuracy_window.addItem("Recent", "recent")
+        accuracy_window.setCurrentIndex(max(0, accuracy_window.findData(current_selection["accuracy_window"])))
+        recent_n = PracticeNumberEdit(current_selection["recent_n"], 1, 1000, 0, 1)
+        cooldown = PracticeNumberEdit(current_selection["cooldown"], 1, 100, 0, 1)
+        mode1_alpha = PracticeNumberEdit(current_selection["mode1_alpha"], 0, 3, 2, .05)
+        mode1_k = PracticeNumberEdit(current_selection["mode1_k"], 0, 10, 2, .05)
+        mode2_priority = PracticeNumberEdit(current_selection["mode2_priority_weight"], 0, 1, 2, .05)
+        mode2_performance = PracticeNumberEdit(current_selection["mode2_performance_weight"], 0, 1, 2, .05)
+        mode3_priority = PracticeNumberEdit(current_selection["mode3_priority_share"], 0, 1, 2, .05)
+        mode3_performance = PracticeNumberEdit(current_selection["mode3_performance_share"], 0, 1, 2, .05)
+        mode3_random = PracticeNumberEdit(current_selection["mode3_random_share"], 0, 1, 2, .05)
+        mode3_alpha = PracticeNumberEdit(current_selection["mode3_alpha"], 0, 3, 2, .05)
+        selection_fields = QGridLayout()
+        selection_fields.setHorizontalSpacing(12)
+        selection_fields.setColumnStretch(0, 1)
+        selection_fields.setColumnStretch(1, 1)
+        selection_rows = []
+
+        def add_selection_row(text, field):
+            caption = QLabel(text)
+            caption.setBuddy(field)
+            selection_rows.append((caption, field))
+            return caption, field
+
+        add_selection_row("Selection mode", selection_mode)
+        add_selection_row("Accuracy window", accuracy_window)
+        recent_caption, _ = add_selection_row("Recent trial count", recent_n)
+        add_selection_row("Cooldown", cooldown)
+        mode1_alpha_caption, _ = add_selection_row("Priority strength", mode1_alpha)
+        mode1_k_caption, _ = add_selection_row("Poor-performance strength", mode1_k)
+        mode2_priority_caption, _ = add_selection_row("Priority weight", mode2_priority)
+        mode2_performance_caption, _ = add_selection_row("Performance weight", mode2_performance)
+        mode3_priority_caption, _ = add_selection_row("Priority share", mode3_priority)
+        mode3_performance_caption, _ = add_selection_row("Performance share", mode3_performance)
+        mode3_random_caption, _ = add_selection_row("Random share", mode3_random)
+        mode3_alpha_caption, _ = add_selection_row("Pool priority strength", mode3_alpha)
+        for index, (caption, field) in enumerate(selection_rows):
+            row, column = divmod(index, 2)
+            selection_fields.addWidget(caption, row*2, column)
+            selection_fields.addWidget(field, row*2+1, column)
+        layout.addLayout(selection_fields)
         layout.addSpacing(8)
         layout.addWidget(line())
         installed=QLabel("Installed applications"); installed.setObjectName("heading"); layout.addWidget(installed)
@@ -3730,22 +3908,114 @@ class MainWindow(finder.SearchWindow):
             warning.setWordWrap(True)
             layout.addWidget(warning)
         layout.addWidget(reload_status)
+        layout.addSpacing(8)
+        layout.addWidget(line())
+        usage_heading=QLabel("Times Used"); usage_heading.setObjectName("heading"); layout.addWidget(usage_heading)
+        usage_note=QLabel("Clearing Times Used sets catalog counts to 0 and keeps daily graph history.")
+        usage_note.setWordWrap(True); usage_note.setObjectName("mutedText"); usage_note.setStyleSheet("font-size:10px;")
+        layout.addWidget(usage_note)
+        clear_usage=QPushButton("Clear Times Used…")
+        clear_usage.setObjectName("clearTimesUsedSettings")
+        clear_usage.setAutoDefault(False)
+        clear_usage.setDefault(False)
+        clear_usage.clicked.connect(lambda: self.clear_times_used_from_settings(dialog))
+        layout.addWidget(clear_usage, 0, Qt.AlignLeft)
+        scroll.setWidget(panel)
+        outer.addWidget(scroll)
         buttons=QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         save = buttons.button(QDialogButtonBox.Save)
         save.setObjectName("settingsSave")
         cancel = buttons.button(QDialogButtonBox.Cancel)
-        configure_dialog_keyboard(dialog, scheme, large, chance, interval, seconds, visibility,
-                                  reload_button, save, cancel)
+        linking_mode2 = {"active": False}
+
+        def set_pair_visible(caption, field, visible):
+            caption.setVisible(visible)
+            field.setVisible(visible)
+
+        def refresh_selection_visibility():
+            mode = selection_mode.currentData()
+            set_pair_visible(recent_caption, recent_n, accuracy_window.currentData() == "recent")
+            set_pair_visible(mode1_alpha_caption, mode1_alpha, mode == 1)
+            set_pair_visible(mode1_k_caption, mode1_k, mode == 1)
+            set_pair_visible(mode2_priority_caption, mode2_priority, mode == 2)
+            set_pair_visible(mode2_performance_caption, mode2_performance, mode == 2)
+            set_pair_visible(mode3_priority_caption, mode3_priority, mode == 3)
+            set_pair_visible(mode3_performance_caption, mode3_performance, mode == 3)
+            set_pair_visible(mode3_random_caption, mode3_random, mode == 3)
+            set_pair_visible(mode3_alpha_caption, mode3_alpha, mode == 3)
+            dialog.adjustSize()
+
+        def link_mode2(changed, other):
+            if linking_mode2["active"] or not changed.hasAcceptableInput():
+                return
+            linking_mode2["active"] = True
+            other.setText(other.locale().toString(two_decimals(1 - changed.value()), "f", 2))
+            linking_mode2["active"] = False
+
+        def visible_selection_fields():
+            fields_to_check = [cooldown]
+            if accuracy_window.currentData() == "recent":
+                fields_to_check.append(recent_n)
+            mode = selection_mode.currentData()
+            if mode == 1:
+                fields_to_check.extend((mode1_alpha, mode1_k))
+            elif mode == 2:
+                fields_to_check.extend((mode2_priority, mode2_performance))
+            elif mode == 3:
+                fields_to_check.extend((mode3_priority, mode3_performance, mode3_random, mode3_alpha))
+            return fields_to_check
+
+        def selection_values():
+            values = {
+                "selection_mode": selection_mode.currentData(),
+                "accuracy_window": accuracy_window.currentData(),
+                "recent_n": recent_n.value() if recent_n.hasAcceptableInput() else current_selection["recent_n"],
+                "cooldown": cooldown.value(),
+                "mode1_alpha": two_decimals(mode1_alpha.value()) if mode1_alpha.hasAcceptableInput() else current_selection["mode1_alpha"],
+                "mode1_k": two_decimals(mode1_k.value()) if mode1_k.hasAcceptableInput() else current_selection["mode1_k"],
+                "mode2_priority_weight": two_decimals(mode2_priority.value()) if mode2_priority.hasAcceptableInput() else current_selection["mode2_priority_weight"],
+                "mode2_performance_weight": two_decimals(mode2_performance.value()) if mode2_performance.hasAcceptableInput() else current_selection["mode2_performance_weight"],
+                "mode3_priority_share": two_decimals(mode3_priority.value()) if mode3_priority.hasAcceptableInput() else current_selection["mode3_priority_share"],
+                "mode3_performance_share": two_decimals(mode3_performance.value()) if mode3_performance.hasAcceptableInput() else current_selection["mode3_performance_share"],
+                "mode3_random_share": two_decimals(mode3_random.value()) if mode3_random.hasAcceptableInput() else current_selection["mode3_random_share"],
+                "mode3_alpha": two_decimals(mode3_alpha.value()) if mode3_alpha.hasAcceptableInput() else current_selection["mode3_alpha"],
+            }
+            return values
 
         def validate_fields():
             valid = all(field.hasAcceptableInput() for field in (chance, interval, seconds))
-            save.setEnabled(valid and visibility.currentData() in labels)
+            valid = valid and visibility.currentData() in labels
+            valid = valid and selection_mode.currentData() in (1, 2, 3)
+            valid = valid and accuracy_window.currentData() in ("lifetime", "recent")
+            valid = valid and all(field.hasAcceptableInput() for field in visible_selection_fields())
+            if valid and selection_mode.currentData() == 2:
+                valid = shares_add_to_one(mode2_priority.value(), mode2_performance.value())
+            if valid and selection_mode.currentData() == 3:
+                valid = shares_add_to_one(mode3_priority.value(), mode3_performance.value(),
+                                          mode3_random.value())
+            save.setEnabled(valid)
 
-        for field in (chance, interval, seconds):
+        refresh_selection_visibility()
+        configure_dialog_keyboard(
+            dialog, scheme, large, chance, interval, seconds, visibility,
+            selection_mode, accuracy_window, recent_n, cooldown,
+            mode1_alpha, mode1_k, mode2_priority, mode2_performance,
+            mode3_priority, mode3_performance, mode3_random, mode3_alpha,
+            reload_button, clear_usage, save, cancel)
+
+        for field in (chance, interval, seconds, recent_n, cooldown, mode1_alpha, mode1_k,
+                      mode2_priority, mode2_performance, mode3_priority, mode3_performance,
+                      mode3_random, mode3_alpha):
             field.textChanged.connect(validate_fields)
+        mode2_priority.textChanged.connect(lambda: link_mode2(mode2_priority, mode2_performance))
+        mode2_performance.textChanged.connect(lambda: link_mode2(mode2_performance, mode2_priority))
         visibility.currentIndexChanged.connect(validate_fields)
+        selection_mode.currentIndexChanged.connect(refresh_selection_visibility)
+        selection_mode.currentIndexChanged.connect(validate_fields)
+        accuracy_window.currentIndexChanged.connect(refresh_selection_visibility)
+        accuracy_window.currentIndexChanged.connect(validate_fields)
         validate_fields()
-        buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); layout.addWidget(buttons)
+        buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); outer.addWidget(buttons)
         dialog.adjustSize()
         if dialog.exec() != QDialog.Accepted:
             self.preview_density(original_size, custom)
@@ -3756,7 +4026,7 @@ class MainWindow(finder.SearchWindow):
         self.store.save_large_mode(large.isChecked())
         settings = {**self.practice_settings, "chance": chance.value(),
                     "interval": interval.value(), "seconds": seconds.value(),
-                    "visibility": visibility.currentData()}
+                    "visibility": visibility.currentData(), **selection_values()}
         if settings == self.practice_settings:
             self.status.setText("Settings saved")
             return
@@ -3981,6 +4251,7 @@ class MainWindow(finder.SearchWindow):
             if not candidates:
                 return
         shortcut=self.trainer.choose_training_shortcut(candidates,self.training_last,self.training_skipped)
+        self.persist_selection_history()
         self.training_skipped=False
         now=time.monotonic()
         prompt=Prompt(shortcut,foreground.executable,now,now+self.training_seconds)
@@ -4004,6 +4275,7 @@ class MainWindow(finder.SearchWindow):
         previous=self.trainer.pending
         prompt=self.trainer.tick(foreground,self.shortcuts,self.apps)
         if prompt:
+            self.persist_selection_history()
             self.arm_prompt(prompt)
             self.reminder.present(prompt,self.apps[prompt.shortcut.app_id].name,visibility=self.practice_settings["visibility"])
             self.begin_score_prompt(prompt, "passive", self.practice_settings["visibility"],
