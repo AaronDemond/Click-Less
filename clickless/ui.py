@@ -3279,21 +3279,30 @@ class MainWindow(finder.SearchWindow):
             self.bind_selection_store()
         elif metadata_changed:
             self.store.upsert_apps(apps)
-        pending=self.trainer.pending
-        if pending:
-            gone=[app.id for app in self.store.applications()
-                  if app.id!=SYSTEM and app.executable.strip() and not Path(app.executable).is_file()]
-            if pending.shortcut.app_id in gone:
-                if self.training_app:
-                    self.settle_train_prompt("fail")
-                else:
-                    self.settle_passive_prompt("interrupt", use_five_second_rule=True)
-        removed=self.store.remove_uninstalled_apps()
+        missing=self.store.missing_executable_apps()
+        removed=[]
+        declined_missing=False
+        if missing:
+            if self.confirm_remove_uninstalled_apps(missing):
+                pending=self.trainer.pending
+                gone={app.id for app in missing}
+                if pending and pending.shortcut.app_id in gone:
+                    if self.training_app:
+                        self.settle_train_prompt("fail")
+                    else:
+                        self.settle_passive_prompt("interrupt", use_five_second_rule=True)
+                removed=self.store.remove_uninstalled_apps()
+            else:
+                declined_missing=True
         if not new_ids and not metadata_changed and not removed:
             if manual:
-                message="Installed applications are already up to date"
+                message=("Kept applications whose program files are missing"
+                         if declined_missing else
+                         "Installed applications are already up to date")
                 self.status.setText(message)
                 self._finish_manual_reload(message+".")
+            elif declined_missing:
+                self.status.setText("Kept applications whose program files are missing")
             return {}
         if removed:
             self._forget_removed_apps(removed)
@@ -3304,13 +3313,46 @@ class MainWindow(finder.SearchWindow):
         if removed:
             noun="application" if len(removed)==1 else "applications"
             message=f"Removed {len(removed)} uninstalled {noun}"
+        elif declined_missing:
+            message="Kept applications whose program files are missing"
         else:
             message=f"{len(self.apps)-1} applications found · Check a row to enable practice"
         self.status.setText(message)
         if manual:
-            detail=message if removed else f"{len(self.apps)-1} applications found."
+            if removed or declined_missing:
+                detail=message
+            else:
+                detail=f"{len(self.apps)-1} applications found."
             self._finish_manual_reload(detail)
         return remapped
+
+    def confirm_remove_uninstalled_apps(self, apps):
+        """Ask before permanently deleting apps whose program files are missing."""
+        if len(apps) == 1:
+            app = apps[0]
+            message = (
+                f"Click Less cannot find the program file for {app.name}:\n"
+                f"{app.executable}\n\n"
+                "Remove this application and permanently delete its shortcuts and practice history?"
+            )
+        else:
+            lines = "\n".join(f"• {app.name} — {app.executable}" for app in apps)
+            message = (
+                "Click Less cannot find the program files for these applications:\n"
+                f"{lines}\n\n"
+                "Remove these applications and permanently delete their shortcuts and practice history?"
+            )
+        message += (
+            "\n\nThis cannot be undone. An unplugged drive or a moved program can look like an uninstall."
+        )
+        confirm = QMessageBox(QMessageBox.Question, "Remove uninstalled applications", "",
+                              QMessageBox.Yes | QMessageBox.No, self)
+        confirm.setTextFormat(Qt.PlainText)
+        confirm.setText(message)
+        confirm.setDefaultButton(QMessageBox.No)
+        accepted = confirm.exec() == QMessageBox.Yes
+        confirm.deleteLater()
+        return accepted
 
     def _forget_removed_apps(self, removed):
         """Drop an uninstalled application from the open catalog and from training."""

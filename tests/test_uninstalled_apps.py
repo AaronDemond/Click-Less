@@ -45,6 +45,9 @@ class UninstalledAppTests(unittest.TestCase):
         self.store.save_app_order(["gone", "kept"])
         self.window = MainWindow(self.store, monitor=False, discover=False)
         self.addCleanup(self.window.close)
+        confirm = patch.object(self.window, "confirm_remove_uninstalled_apps", return_value=True)
+        confirm.start()
+        self.addCleanup(confirm.stop)
 
     def touch(self, name):
         path = self.root / name

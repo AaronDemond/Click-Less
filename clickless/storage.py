@@ -594,6 +594,16 @@ class Store:
                     mapped.append(app_id)
             self.db.execute("UPDATE metadata SET value=? WHERE key='app_order'", (json.dumps(mapped),))
 
+    def missing_executable_apps(self):
+        """Return catalog apps whose recorded executable file is not on disk.
+
+        System Wide and other records with no executable stay out of this list.
+        A missing file is not proof of an uninstall: an unplugged drive or a
+        moved program looks the same until the user confirms removal.
+        """
+        return [app for app in self.applications()
+                if app.id!=SYSTEM and app.executable.strip() and not Path(app.executable).is_file()]
+
     def remove_uninstalled_apps(self):
         """Delete applications whose executable file is no longer on disk.
 
@@ -601,8 +611,7 @@ class Store:
         recognized a newer path for the same product must merge first, so
         those shortcuts are already on the version that still exists.
         """
-        removed=[app.id for app in self.applications()
-                 if app.id!=SYSTEM and app.executable.strip() and not Path(app.executable).is_file()]
+        removed=[app.id for app in self.missing_executable_apps()]
         if not removed:
             return []
         with self.db:
