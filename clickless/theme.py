@@ -37,6 +37,7 @@ _ROLES = {
     "muted":            ("#aab5c4", "#465974", "#9da7b3"),
     "disabled":         ("#858f99", "#617087", "#848d97"),
     "accent":           ("#ff9100", "#1555bb", "#58a6ff"),
+    "chart_train":      ("#5eead4", "#00746c", "#5eead4"),
     "emphasis":         ("#ffb454", "#124fae", "#79c0ff"),
     "error":            ("#ffb454", "#ac241c", "#ff7b72"),
     "primary":          ("#ff9100", "#1758c1", "#238636"),
@@ -137,7 +138,7 @@ def _custom_palette(values):
                 palette[role] = value
     if _ink(palette["surface"]) != _ink(PALETTES[base]["surface"]):
         contrast = PALETTES["light" if _ink(palette["surface"]) != "#ffffff" else "github"]
-        for role in ("help_title", "help_heading", "help_tip"):
+        for role in ("help_title", "help_heading", "help_tip", "chart_train"):
             palette[role] = contrast[role]
     if palette["primary"] != PALETTES[base]["primary"]:
         palette["on_primary"] = _ink(palette["primary"])

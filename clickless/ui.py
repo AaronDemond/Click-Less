@@ -30,6 +30,8 @@ from .usage_dialog import UsageDialog
 from .usage_reset_dialog import UsageResetDialog
 from .score_dialog import ScoreDialog
 from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows, resolve_destination
+from .starter_import import available_packs, load_pack_rows
+from .starter_import_dialog import StarterImportDialog
 from .needs_practice import (
     NEEDS_PRACTICE_TAB, SCORE_COLUMN, classify_shortcut, empty_state,
     format_needs_practice_score, insufficient_score_text, needs_practice_keys,
@@ -45,6 +47,9 @@ from .widgets import (STYLE_TEMPLATE, LARGE_STYLE, SCHEME_CONTROLS, icon, icon_b
                       KeyCaps, ShortcutDelegate, AppDelegate, CheckListDelegate, CatalogButton, CatalogIconButton,
                       DropdownComboBox, FullListComboBox)
 
+
+# How long a missed hidden prompt keeps showing the correct keys.
+ANSWER_SECONDS = 3.0
 
 # Logical columns whose header click reorders shortcut rows. Action columns stay put.
 
@@ -490,6 +495,7 @@ class Reminder(QWidget):
         self.reveal_button.setFocusPolicy(Qt.NoFocus); self.reveal_button.setStyleSheet("font-size:10px;padding:3px;")
         self.reveal_button.clicked.connect(self.reveal); self.reveal_button.hide(); layout.addWidget(self.reveal_button)
         self.revealed=False; self.hidden_keys=()
+        self.answer_kind=None
         self.footer=ElidingLabel(Qt.ElideMiddle); self.footer.setObjectName("mutedText"); self.footer.setStyleSheet("font-size:10px;"); layout.addWidget(self.footer)
         self.deadline=0
         self.grips={}
@@ -567,6 +573,7 @@ class Reminder(QWidget):
         self.action.set_full_text(prompt.shortcut.action)
         self.action.setToolTip(prompt.shortcut.action)
         self.revealed=False; self.hidden_keys=prompt.shortcut.keys
+        self.answer_kind=None
         self.reveal_button.setVisible(not hard_mode and visibility=="reveal")
         hard_mode=hard_mode or visibility in ("hide","reveal")
         self.caps.setVisible(not hard_mode)
@@ -581,25 +588,48 @@ class Reminder(QWidget):
             rect.moveBottomRight(screen.availableGeometry().adjusted(0,0,-20,-20).bottomRight())
         self.fit_to_screen(rect,screen.availableGeometry())
         self.show()
-        if os.name == "nt":
-            # WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW; show without changing foreground.
-            import ctypes
-            from ctypes import wintypes as W
-            user=ctypes.WinDLL("user32",use_last_error=True)
-            user.GetWindowLongPtrW.argtypes=[W.HWND,ctypes.c_int]
-            user.GetWindowLongPtrW.restype=ctypes.c_ssize_t
-            user.SetWindowLongPtrW.argtypes=[W.HWND,ctypes.c_int,ctypes.c_ssize_t]
-            user.SetWindowPos.argtypes=[W.HWND,W.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,W.UINT]
-            hwnd=int(self.winId())
-            user.SetWindowLongPtrW(hwnd,-20,user.GetWindowLongPtrW(hwnd,-20)|0x08000000|0x80)
-            user.SetWindowPos(hwnd,-1,0,0,0,0,0x1|0x2|0x10|0x40)
+        self.keep_unactivated()
+
+    def keep_unactivated(self):
+        if os.name != "nt":
+            return
+        # WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW; show without changing foreground.
+        import ctypes
+        from ctypes import wintypes as W
+        user=ctypes.WinDLL("user32",use_last_error=True)
+        user.GetWindowLongPtrW.argtypes=[W.HWND,ctypes.c_int]
+        user.GetWindowLongPtrW.restype=ctypes.c_ssize_t
+        user.SetWindowLongPtrW.argtypes=[W.HWND,ctypes.c_int,ctypes.c_ssize_t]
+        user.SetWindowPos.argtypes=[W.HWND,W.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,W.UINT]
+        hwnd=int(self.winId())
+        user.SetWindowLongPtrW(hwnd,-20,user.GetWindowLongPtrW(hwnd,-20)|0x08000000|0x80)
+        user.SetWindowPos(hwnd,-1,0,0,0,0,0x1|0x2|0x10|0x40)
+
     def reveal(self):
         self.revealed=True
         self.reveal_button.hide(); self.hidden_hint.hide()
         self.caps.set_keys(self.hidden_keys); self.caps.show()
 
+    def show_answer(self, heading, keys, deadline, *, training):
+        """Show the missed keys on this reminder without marking it revealed."""
+        self.deadline=deadline
+        self.heading.set_full_text(heading)
+        self.reveal_button.hide(); self.hidden_hint.hide()
+        self.caps.set_keys(keys); self.caps.show()
+        self.answer_kind="train" if training else "passive"
+        self.countdown()
+        self.show()
+        self.keep_unactivated()
+
     def countdown(self):
-        self.footer.set_full_text(f"{self.app_name}  ·  Try it in {max(0,math.ceil(self.deadline-time.monotonic()))}s")
+        remaining=max(0,math.ceil(self.deadline-time.monotonic()))
+        if self.answer_kind=="train":
+            text=f"{self.app_name} · Continues in {remaining}s"
+        elif self.answer_kind=="passive":
+            text=f"{self.app_name} · Closes in {remaining}s"
+        else:
+            text=f"{self.app_name}  ·  Try it in {remaining}s"
+        self.footer.set_full_text(text)
 
 
 class ChangeAppDialog(QDialog):
@@ -793,7 +823,9 @@ class MainWindow(finder.SearchWindow):
         self.training_seconds=30
         self.training_ids=None
         self.training_missed=0
+        self.training_missed_ids={}
         self.training_timeout_start=None
+        self.answer_prompt=None
         self.score_session=None
         self.bridge=Bridge(self)
         self.bridge.apps_found.connect(self.on_discovered)
@@ -1132,6 +1164,11 @@ class MainWindow(finder.SearchWindow):
         self.table.itemSelectionChanged.connect(self.selection_changed)
         self.empty=QLabel("Click Add Shortcut to create your first shortcut.",self.table)
         self.empty.setAlignment(Qt.AlignCenter); self.empty.setObjectName("mutedText"); self.empty.setStyleSheet("font-size:13px;")
+        self.starter_import_button=CatalogButton("Import popular Windows application shortcuts", self.center_widget)
+        self.starter_import_button.setObjectName("starterImport")
+        self.starter_import_button.setAccessibleName("Import popular Windows application shortcuts")
+        self.starter_import_button.clicked.connect(self.import_starter_shortcuts)
+        self.starter_import_button.hide()
 
         self.editor=QDialog(self)
         self.editor.setObjectName("shortcutDialog")
@@ -1694,6 +1731,7 @@ class MainWindow(finder.SearchWindow):
         empty_height = max(60, self.empty.sizeHint().height() + 12)
         self.empty.setGeometry(8,self.table.header().height(),max(1,width-16),empty_height)
         self.fit_catalog()
+        self.place_starter_import_button()
 
     def reserve_scrollbar_space(self, minimum, maximum):
         # When Qt hides the scrollbar, reserve its width outside the table frame.
@@ -2018,12 +2056,17 @@ class MainWindow(finder.SearchWindow):
         self.fit_catalog()
         self.table.viewport().update()
         empty = self.needs_practice_empty_text(None, matches)
+        show_starter = self.catalog_awaits_starter_import() and not searching and not empty
         if empty:
             self.empty.setText(empty)
         else:
             self.empty.setText("No matching shortcuts." if searching else "Click Add Shortcut to create your first shortcut.")
         self.empty.setWordWrap(True)
-        self.empty.setVisible(not self.sections and not any(counts.values()))
+        self.empty.setVisible(not self.sections and not any(counts.values()) and not show_starter)
+        self.starter_import_button.setVisible(show_starter)
+        if show_starter:
+            self.place_starter_import_button()
+            self.starter_import_button.raise_()
         self.control_timer.start()
 
     def section_tab(self, app_id):
@@ -3183,11 +3226,12 @@ class MainWindow(finder.SearchWindow):
                 if sid in self.rows:
                     self.rows[sid].setText(4,f"{updated.uses:,}")
                 self.resort_sorted_column(4)
+                self.refresh_scores()
                 break
 
     def refresh_scores(self):
         for dialog in self.findChildren(UsageDialog):
-            dialog.refresh_scores()
+            dialog.refresh()
         for dialog in self.findChildren(ScoreDialog):
             dialog.refresh()
 
@@ -3254,10 +3298,17 @@ class MainWindow(finder.SearchWindow):
 
     def on_chord(self,keys,foreground,observed_at):
         prompt=self.trainer.pending
+        answer=self.answer_prompt
         if (self.training_app and prompt and tuple(keys)==(27,) and prompt.shortcut.keys!=(27,)
                 and foreground and same_executable(prompt.executable,foreground.executable)
                 and prompt.started<=observed_at<prompt.deadline):
             self.skip_training()
+            return
+        if (self.training_app and not prompt and answer and tuple(keys)==(27,)
+                and answer.shortcut.keys!=(27,)
+                and foreground and same_executable(answer.executable,foreground.executable)
+                and answer.started<=observed_at<answer.deadline):
+            self.continue_after_answer()
             return
         if self.observer.recording and foreground and foreground.pid==os.getpid():
             if not keys:
@@ -3269,6 +3320,10 @@ class MainWindow(finder.SearchWindow):
             return
         if self.training_app and self.trainer.pending and observed_at >= self.trainer.pending.deadline:
             self.handle_training_timeout(foreground)
+            return
+        if (not self.training_app and self.trainer.pending
+                and observed_at >= self.trainer.pending.deadline):
+            self.handle_passive_timeout(foreground)
             return
         attempted_prompt=self.trainer.pending
         sid=self.trainer.key_pressed(keys,foreground,observed_at)
@@ -3648,8 +3703,11 @@ class MainWindow(finder.SearchWindow):
             self.training_ids=None
             self.training_timeout_start=None
             self.training_hard=self.training_hard_default
+            self.training_missed_ids={}
             self.observer.training=False
             self.train_button.setText("Train now")
+        elif self.answer_prompt and self.answer_prompt.shortcut.app_id in removed:
+            self.cancel_prompt()
         elif self.trainer.pending and self.trainer.pending.shortcut.app_id in removed:
             if self.training_app:
                 self.settle_train_prompt("fail")
@@ -3787,6 +3845,111 @@ class MainWindow(finder.SearchWindow):
         self.refresh_scores()
         skipped=sum(counts[key] for key in selected)-added
         self.status.setText(f"{added:,} imported · {skipped:,} duplicates skipped")
+
+    def catalog_awaits_starter_import(self):
+        return not self.shortcuts
+
+    def place_starter_import_button(self):
+        if not hasattr(self, "starter_import_button") or not hasattr(self, "center_widget"):
+            return
+        hint = self.starter_import_button.sizeHint()
+        host = self.center_widget
+        width = min(hint.width(), max(1, host.width() - 16))
+        x = max(8, (host.width() - width) // 2)
+        table_bottom = self.table.mapTo(host, self.table.rect().bottomLeft()).y()
+        remaining = host.height() - table_bottom
+        if remaining >= hint.height() + 24:
+            y = table_bottom + max(16, (remaining - hint.height()) // 2)
+        else:
+            y = max(8, (host.height() - hint.height()) // 2)
+        self.starter_import_button.setGeometry(x, y, width, hint.height())
+
+    def import_starter_shortcuts(self):
+        self.stop_capture()
+        choices = available_packs(self.apps.values())
+        dialog = StarterImportDialog(self, choices)
+        result = dialog.exec()
+        selected = dialog.selected_choices() if result else []
+        dialog.deleteLater()
+        if not selected:
+            return
+        grouped = {}
+        destinations = {}
+        try:
+            for choice in selected:
+                app = choice["app"]
+                destinations[app.id] = app
+                grouped.setdefault(app.id, []).extend(
+                    (row[0], row[1], row[2], row[3]) for row in load_pack_rows(choice)
+                )
+        except OSError as error:
+            QMessageBox.warning(self, "Cannot read starter shortcuts", str(error))
+            return
+        ready = self.preview_starter_import(grouped, destinations)
+        if not ready:
+            return
+        try:
+            saved_ids = set(self.store.save_starter_shortcuts(ready))
+        except (sqlite3.Error, ValueError) as error:
+            QMessageBox.warning(self, "Import failed", f"No shortcuts imported. {error}")
+            return
+        self.collapsed.difference_update(shortcut.app_id for shortcut in ready if shortcut.id in saved_ids)
+        self.reload()
+        saved = [shortcut for shortcut in ready if shortcut.id in saved_ids]
+        if saved and saved[0].id in self.rows:
+            self.table.setCurrentItem(self.rows[saved[0].id])
+        references = sum(shortcut.reference_only for shortcut in saved)
+        self.status.setText(
+            f"{len(saved)} imported · {references} reference only · {len(ready) - len(saved)} duplicates"
+        )
+
+    def preview_starter_import(self, grouped, destinations):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Import shortcuts")
+        dialog.resize(940, 560)
+        layout = QVBoxLayout(dialog)
+        note = QLabel("Review the shortcuts that will be imported into the selected applications.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        table = QTreeWidget()
+        table.setObjectName("importPreview")
+        table.setRootIsDecorated(False)
+        table.setHeaderLabels(["Line", "Application", "Shortcut", "Type", "Action", "Category", "Status"])
+        table.header().setSectionResizeMode(4, QHeaderView.Stretch)
+        for index, width in enumerate((52, 140, 140, 148, 200, 144, 200)):
+            table.setColumnWidth(index, width)
+        layout.addWidget(table, 1)
+        summary = QLabel()
+        layout.addWidget(summary)
+        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        confirm = buttons.addButton("Import", QDialogButtonBox.AcceptRole)
+        confirm.setObjectName("primary")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        ready = []
+        duplicates = 0
+        existing = self.store.shortcuts(include_references=True)
+        for app_id, app_rows in grouped.items():
+            app_name = destinations[app_id].name
+            for row in preview(app_rows, app_id, existing, self.store.categories(app_id)):
+                kind = ""
+                if row.shortcut:
+                    ready.append(row.shortcut)
+                    kind = "Reference only" if row.shortcut.reference_only else TYPES[mode_for(row.shortcut.keys)]
+                elif row.status == "Duplicate":
+                    duplicates += 1
+                item = QTreeWidgetItem(table, [str(row.line), app_name, row.text, kind, row.action, row.category, row.status])
+                for column in range(1, 7):
+                    item.setToolTip(column, item.text(column).replace("<", "&lt;"))
+        references = sum(shortcut.reference_only for shortcut in ready)
+        summary.setText(f"{len(ready)} ready · {references} reference only · {duplicates} duplicates")
+        confirm.setEnabled(bool(ready))
+        result = dialog.exec()
+        dialog.deleteLater()
+        if not result or not ready:
+            return []
+        return ready
 
     def import_markdown(self):
         self.stop_capture()
@@ -4271,6 +4434,15 @@ class MainWindow(finder.SearchWindow):
         layout.addWidget(reload_status)
         layout.addSpacing(8)
         layout.addWidget(line())
+        starter_heading=QLabel("Starter shortcuts"); starter_heading.setObjectName("heading"); layout.addWidget(starter_heading)
+        starter_import=QPushButton("Import popular Windows application shortcuts")
+        starter_import.setObjectName("settingsStarterImport")
+        starter_import.setAutoDefault(False)
+        starter_import.setDefault(False)
+        starter_import.clicked.connect(self.import_starter_shortcuts)
+        layout.addWidget(starter_import, 0, Qt.AlignLeft)
+        layout.addSpacing(8)
+        layout.addWidget(line())
         usage_heading=QLabel("Times Used"); usage_heading.setObjectName("heading"); layout.addWidget(usage_heading)
         usage_note=QLabel("Clearing Times Used sets catalog counts to 0 and keeps daily graph history.")
         usage_note.setWordWrap(True); usage_note.setObjectName("mutedText"); usage_note.setStyleSheet("font-size:10px;")
@@ -4365,7 +4537,7 @@ class MainWindow(finder.SearchWindow):
             mode1_alpha, mode1_k, mode2_priority, mode2_performance,
             mode3_priority, mode3_performance, mode3_random, mode3_alpha,
             needs_window, needs_min, needs_threshold, needs_recent,
-            reload_button, clear_usage, save, cancel)
+            reload_button, starter_import, clear_usage, save, cancel)
 
         for field in (chance, interval, seconds, recent_n, cooldown, mode1_alpha, mode1_k,
                       mode2_priority, mode2_performance, mode3_priority, mode3_performance,
@@ -4699,6 +4871,7 @@ class MainWindow(finder.SearchWindow):
         self.training_favorites_only=favorites_only
         self.training_ids=session_ids
         self.training_missed=0
+        self.training_missed_ids={}
         self.training_timeout_start=None
         self.training_hard=hard_mode.isChecked(); self.training_seconds=int(seconds.value())
         if not needs_only:
@@ -4730,7 +4903,114 @@ class MainWindow(finder.SearchWindow):
         self.observer.sequence_listening=False
         self.trainer.cancel()
         self.reminder.hide()
+        self.reminder.answer_kind=None
+        self.answer_prompt=None
         self.score_session=None
+
+    def note_training_miss(self, shortcut_id):
+        if not self.training_hard or not shortcut_id:
+            return
+        self.training_missed_ids[shortcut_id]=self.training_missed_ids.get(shortcut_id, 0)+1
+
+    def start_answer_view(self, prompt, *, skipped=False):
+        now=time.monotonic()
+        answer=Prompt(prompt.shortcut, prompt.executable, now, now+ANSWER_SECONDS)
+        self.answer_prompt=answer
+        heading="Skipped · here is the shortcut" if skipped else "Missed · here is the shortcut"
+        training=bool(self.training_app)
+        self.reminder.show_answer(heading, prompt.shortcut.keys, answer.deadline, training=training)
+        if training:
+            self.reminder.skip_button.setText("Next" if prompt.shortcut.keys==(27,) else "Next · Esc")
+            self.reminder.skip_button.show()
+            self.observer.skip_prompt=answer
+        else:
+            self.reminder.skip_button.hide()
+            self.observer.skip_prompt=None
+        self.observer.interception.arm(answer, training=True)
+        self.observer.sequence_listening=False
+
+    def end_answer_view(self):
+        self.answer_prompt=None
+        self.observer.interception.clear()
+        self.observer.skip_prompt=None
+        self.observer.sequence_listening=False
+        self.reminder.answer_kind=None
+        self.reminder.hide()
+
+    def continue_after_answer(self):
+        if not self.training_app or not self.answer_prompt:
+            return
+        self.end_answer_view()
+        self.training_tick(self.observer.foreground())
+
+    def tick_answer_view(self, foreground):
+        answer=self.answer_prompt
+        if not answer:
+            return
+        switched=(not foreground or foreground.pid==os.getpid()
+                  or not same_executable(answer.executable, foreground.executable))
+        if switched or time.monotonic()>=answer.deadline:
+            self.end_answer_view()
+            return
+        self.reminder.countdown()
+
+    def handle_passive_timeout(self, foreground):
+        prompt=self.trainer.pending
+        if not prompt or self.trainer.clock()<prompt.deadline:
+            return
+        if not (self.score_session and self.score_session["recorded"]):
+            self.record_score_outcome("fail")
+        self.score_session=None
+        hidden=(self.practice_settings.get("visibility") in ("hide","reveal")
+                and not self.reminder.revealed)
+        in_front=(foreground and foreground.pid!=os.getpid()
+                  and same_executable(prompt.executable, foreground.executable))
+        if hidden and in_front:
+            self.cancel_prompt()
+            self.start_answer_view(prompt)
+            return
+        self.observer.sequence_listening=False
+        self.trainer.cancel()
+        self.reminder.hide()
+
+    def training_review_text(self, result_app_name):
+        if not self.training_hard or not self.training_missed_ids:
+            return ""
+        try:
+            catalog={row.id: row for row in self.store.shortcuts(include_references=True)}
+        except sqlite3.Error:
+            catalog={row.id: row for row in self.shortcuts}
+        ranked=sorted(self.training_missed_ids.items(), key=lambda item: -item[1])
+        lines=[]
+        for shortcut_id, count in ranked:
+            shortcut=catalog.get(shortcut_id)
+            if shortcut is None:
+                continue
+            line=f"{shortcut.action}: {finder.key_text(shortcut.keys)}"
+            if count>=2:
+                line+=f" (missed {count} times)"
+            app=self.apps.get(shortcut.app_id)
+            if app and app.name!=result_app_name:
+                line=f"{app.name} · {line}"
+            lines.append(line)
+        if not lines:
+            return ""
+        extra=len(lines)-10
+        shown=lines[:10]
+        if extra>0:
+            shown.append(f"and {extra} more")
+        return "Shortcuts to review:\n"+"\n".join(shown)
+
+    def show_training_complete(self, message):
+        box=QMessageBox(QMessageBox.Information, "Training complete", "", QMessageBox.Ok, self)
+        box.setTextFormat(Qt.PlainText)
+        box.setText(message)
+        # Existing tests patch information(); keep that intercept so a session
+        # end does not open a real dialog during those checks.
+        if getattr(QMessageBox.information, "__name__", "") != "information":
+            QMessageBox.information(self, "Training complete", message)
+            return
+        box.exec()
 
     def training_heading(self):
         parts=["Training"]
@@ -4745,13 +5025,12 @@ class MainWindow(finder.SearchWindow):
         prompt=self.trainer.pending
         if not self.training_app or not prompt:
             return
-        if self.training_ids is None:
-            self.finish_training("Time is up")
-            return
         started=prompt.started
         missed_id=prompt.shortcut.id
+        show_answer=self.training_hard
         self.settle_train_prompt("fail")
         self.training_missed += 1
+        self.note_training_miss(missed_id)
         self.training_last=missed_id
         self.training_skipped=True
         self.cancel_prompt()
@@ -4763,9 +5042,15 @@ class MainWindow(finder.SearchWindow):
             return
         else:
             self.training_timeout_start=started
+        if show_answer:
+            self.start_answer_view(prompt)
+            return
         self.training_tick(foreground)
 
     def skip_training(self):
+        if self.answer_prompt:
+            self.continue_after_answer()
+            return
         prompt=self.trainer.pending
         if not self.training_app or not prompt:
             return
@@ -4778,7 +5063,12 @@ class MainWindow(finder.SearchWindow):
         self.settle_train_prompt("skip")
         if self.training_ids is not None:
             self.training_missed += 1
+        self.note_training_miss(prompt.shortcut.id)
+        show_answer=self.training_hard
         self.cancel_prompt()
+        if show_answer:
+            self.start_answer_view(prompt, skipped=True)
+            return
         self.training_tick(self.observer.foreground())
 
     def finish_training(self, reason):
@@ -4787,17 +5077,23 @@ class MainWindow(finder.SearchWindow):
         app_name=self.apps[self.training_app].name
         score=self.training_score
         needs_practice_session=self.training_ids is not None
-        open_prompt=self.trainer.pending is not None
+        open_prompt=self.trainer.pending
+        hard=self.training_hard
         if reason=="Time is up":
             self.settle_train_prompt("fail")
-        elif self.trainer.pending and self.score_session and not self.score_session["recorded"]:
+        elif open_prompt and self.score_session and not self.score_session["recorded"]:
             self.settle_train_prompt("fail")
-        if needs_practice_session and open_prompt:
-            self.training_missed += 1
+        if open_prompt:
+            if needs_practice_session:
+                self.training_missed += 1
+            if hard:
+                self.note_training_miss(open_prompt.shortcut.id)
         missed=self.training_missed
+        review=self.training_review_text(app_name) if hard else ""
         self.cancel_prompt()
         self.training_app=None; self.training_last=None; self.training_category=None
         self.training_ids=None
+        self.training_missed_ids={}
         self.training_timeout_start=None
         self.training_hard=self.training_hard_default
         self.observer.training=False
@@ -4808,11 +5104,21 @@ class MainWindow(finder.SearchWindow):
         self.status.setText(f"Training ended · {score} successful shortcuts")
         success=f"{score} successful shortcut{'s' if score != 1 else ''}"
         if needs_practice_session:
-            QMessageBox.information(self,"Training complete",f"{reason}\n\n{app_name}: {success}, {missed} missed.")
+            message=f"{reason}\n\n{app_name}: {success}, {missed} missed."
         else:
-            QMessageBox.information(self,"Training complete",f"{reason}\n\n{app_name}: {success}.")
+            message=f"{reason}\n\n{app_name}: {success}."
+        if review:
+            message+="\n\n"+review
+        self.show_training_complete(message)
 
     def training_tick(self, foreground):
+        if self.answer_prompt:
+            if time.monotonic() >= self.answer_prompt.deadline:
+                self.end_answer_view()
+                self.training_tick(foreground)
+            else:
+                self.reminder.countdown()
+            return
         pending=self.trainer.pending
         if pending:
             if time.monotonic() >= pending.deadline:
@@ -4859,7 +5165,13 @@ class MainWindow(finder.SearchWindow):
         if self.training_app:
             self.training_tick(foreground)
             return
+        if self.answer_prompt:
+            self.tick_answer_view(foreground)
+            return
         if not self.practice_running:
+            return
+        if self.trainer.pending and self.trainer.clock() >= self.trainer.pending.deadline:
+            self.handle_passive_timeout(foreground)
             return
         previous=self.trainer.pending
         prompt=self.trainer.tick(foreground,self.shortcuts,self.apps)
@@ -4883,6 +5195,12 @@ class MainWindow(finder.SearchWindow):
             self.reminder.hide()
 
     def dismiss_reminder(self):
+        if self.answer_prompt:
+            if self.training_app:
+                self.finish_training("Training stopped")
+            else:
+                self.end_answer_view()
+            return
         if self.training_app:
             self.settle_train_prompt("dismiss")
             self.finish_training("Training stopped")

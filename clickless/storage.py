@@ -4,11 +4,10 @@ import json
 import os
 import re
 import sqlite3
-import uuid
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 SYSTEM = "system"
@@ -204,6 +203,10 @@ class Store:
             self.db.execute("""ALTER TABLE shortcuts ADD COLUMN sequence_override INTEGER NOT NULL
                 DEFAULT 0 CHECK(sequence_override IN (0,1))""")
         self._relax_shortcut_key_uniqueness()
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(shortcuts)")}
+        if "created_at" not in columns:
+            # Existing rows stay NULL so the scores window can show unknown.
+            self.db.execute("ALTER TABLE shortcuts ADD COLUMN created_at TEXT")
         self.db.execute("""CREATE TABLE IF NOT EXISTS shortcut_usage_resets (
                 shortcut_id TEXT NOT NULL REFERENCES shortcuts(id) ON DELETE CASCADE,
                 day TEXT NOT NULL,
@@ -228,11 +231,7 @@ class Store:
             self.db.execute("""INSERT OR IGNORE INTO categories(app_id,name)
                 SELECT app_id,category FROM shortcuts WHERE category=?""", (REFERENCE_CATEGORY,))
         if not self.db.execute("SELECT 1 FROM metadata WHERE key='initialized'").fetchone():
-            # Examples start disabled; checking a row starts practice.
-            for keys, action, category in [((17,67),"Copy","Edit"), ((17,86),"Paste","Edit"),
-                    ((17,90),"Undo","Edit"), ((18,9),"Switch Application","Window"),
-                    ((91,68),"Show Desktop","Window")]:
-                self.save(Shortcut(uuid.uuid4().hex, SYSTEM, keys, action, category, enabled=False))
+            # New catalogs start empty so the starter import can fill them.
             with self.db:
                 self.db.execute("INSERT INTO metadata VALUES('initialized','1')")
 
@@ -701,9 +700,23 @@ class Store:
             yield
 
     def save_many(self, shortcuts):
+        created_at = self._added_timestamp()
         with self._shortcut_transaction():
             for shortcut in shortcuts:
-                self._write_shortcut(shortcut.classified())
+                self._write_shortcut(shortcut.classified(), created_at)
+
+    def save_starter_shortcuts(self, shortcuts):
+        """Insert starter rows without recording an undoable import batch."""
+        saved = []
+        created_at = self._added_timestamp()
+        with self._shortcut_transaction():
+            for shortcut in shortcuts:
+                try:
+                    self._write_shortcut(shortcut.classified(), created_at)
+                except DuplicateShortcut:
+                    continue
+                saved.append(shortcut.id)
+        return saved
 
     def import_shortcuts(self, shortcuts, filename):
         """Commit shortcuts in one transaction, with one undo batch per application."""
@@ -787,6 +800,7 @@ class Store:
         trials = trials or {}
         resets = resets or {}
         merged_trials = []
+        created_at = self._added_timestamp()
         for s in shortcuts:
             s = s.classified()
             if s.app_id != app_id:
@@ -795,7 +809,7 @@ class Store:
                 continue
             incoming = trials.get(s.id) or ()
             try:
-                self._write_shortcut(s)
+                self._write_shortcut(s, created_at)
             except DuplicateShortcut:
                 target = self._practice_conflict_id(s)
                 if target:
@@ -861,7 +875,48 @@ class Store:
             self.db.execute("DELETE FROM imports WHERE id=?", (batch,))
         return removed
 
-    def _write_shortcut(self, shortcut):
+    def _added_timestamp(self):
+        """Local timestamp shared by every shortcut inserted in one write."""
+        return datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")
+
+    def catalog_stats(self):
+        """Return catalog totals and the latest dated shortcut additions.
+
+        `created_at` is NULL for shortcuts that already existed before timestamps
+        were stored. Those rows do not count as a known last addition.
+        """
+        rows = list(self.db.execute("""
+            SELECT s.action, s.uses, s.created_at, a.name AS app_name
+            FROM shortcuts s
+            JOIN applications a ON a.id = s.app_id
+            ORDER BY a.name COLLATE NOCASE, s.action COLLATE NOCASE
+        """))
+        used = [row for row in rows if row["uses"] > 0]
+        most_used = []
+        if used:
+            peak = max(row["uses"] for row in used)
+            most_used = [
+                {"action": row["action"], "app_name": row["app_name"], "uses": row["uses"]}
+                for row in used if row["uses"] == peak
+            ]
+        dated = [row for row in rows if row["created_at"]]
+        last_added = []
+        last_added_at = None
+        if dated:
+            last_added_at = max(row["created_at"] for row in dated)
+            last_added = [
+                {"action": row["action"], "app_name": row["app_name"]}
+                for row in dated if row["created_at"] == last_added_at
+            ]
+        return {
+            "total": len(rows),
+            "never_used": sum(1 for row in rows if row["uses"] == 0),
+            "most_used": most_used,
+            "last_added": last_added,
+            "last_added_at": last_added_at,
+        }
+
+    def _write_shortcut(self, shortcut, created_at=None):
         if not shortcut.keys or not shortcut.action.strip():
             raise ValueError("Record a shortcut and enter an action.")
         if not shortcut.reference_only and is_reference_category(shortcut.category):
@@ -881,8 +936,8 @@ class Store:
                 check_keys=not previous or previous["keys"] != keys,
                 check_action=not previous or previous["action"] != action)
         self.db.execute('''INSERT INTO shortcuts
-                (id,app_id,keys,action,category,muted,enabled,uses,priority,favorite,sequence_override)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                (id,app_id,keys,action,category,muted,enabled,uses,priority,favorite,sequence_override,created_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET app_id=excluded.app_id, keys=excluded.keys,
                 action=excluded.action, category=excluded.category,
                 muted=excluded.muted, enabled=excluded.enabled, priority=excluded.priority,
@@ -890,7 +945,8 @@ class Store:
                 (shortcut.id,app_id,keys,action,
                  shortcut.category.strip() or "General",int(shortcut.muted),
                  int(shortcut.enabled),shortcut.uses,shortcut.priority,int(shortcut.favorite),
-                 int(shortcut.sequence_override and long_sequence(shortcut.keys))))
+                 int(shortcut.sequence_override and long_sequence(shortcut.keys)),
+                 created_at or self._added_timestamp()))
         self.db.execute("INSERT OR IGNORE INTO categories(app_id,name) VALUES(?,?)",
                             (shortcut.app_id, shortcut.category.strip() or "General"))
 
@@ -1185,13 +1241,13 @@ class Store:
             "SELECT day FROM shortcut_usage_resets WHERE shortcut_id=? ORDER BY day",
             (shortcut_id,))]
 
-    def usage_history(self, shortcut_id, days=None, *, today=None):
+    def usage_history(self, shortcut_id, days=None, *, today=None, start=None):
         """Return consecutive local dates through today. All time starts at first use or reset."""
         today = today or date.today()
-        start = today - timedelta(days=days-1) if days is not None else date.min
+        query_start = today - timedelta(days=days-1) if days is not None else date.min
         rows = self.db.execute("""SELECT day,uses FROM shortcut_usage
             WHERE shortcut_id=? AND day BETWEEN ? AND ? ORDER BY day""",
-            (shortcut_id, start.isoformat(), today.isoformat()))
+            (shortcut_id, query_start.isoformat(), today.isoformat()))
         counts = {date.fromisoformat(day): uses for day, uses in rows}
         if days is None:
             starts = []
@@ -1200,11 +1256,36 @@ class Store:
             reset_days = [day for day in self.usage_reset_days(shortcut_id) if day <= today]
             if reset_days:
                 starts.append(reset_days[0])
-            start = min(starts) if starts else today
+            if start is not None and start <= today:
+                starts.append(start)
+            first = min(starts) if starts else today
+        else:
+            first = query_start
         history = []
-        for offset in range((today - start).days + 1):
-            day = start + timedelta(days=offset)
+        for offset in range((today - first).days + 1):
+            day = first + timedelta(days=offset)
             history.append((day, counts.get(day, 0)))
+        return history
+
+    def recall_history(self, shortcut_id=None, days=None, *, today=None):
+        """Return days with scored attempts as (successes, attempts) for each mode."""
+        today = today or date.today()
+        end = today.isoformat()
+        begin = (today - timedelta(days=days - 1)).isoformat() if days else "0001-01-01"
+        where = "WHERE shortcut_id=?" if shortcut_id is not None else ""
+        args = (shortcut_id, begin, end) if shortcut_id is not None else (begin, end)
+        history = {"passive": {}, "train": {}}
+        for day, mode, successes, attempts in self.db.execute(
+                f"""SELECT date(started_at/1000, 'unixepoch', 'localtime') AS day,
+                           mode, SUM(scored), COUNT(*)
+                    FROM practice_trials
+                    {where}
+                    GROUP BY day, mode
+                    HAVING day BETWEEN ? AND ?
+                    ORDER BY day""", args):
+            if not day or mode not in history:
+                continue
+            history[mode][date.fromisoformat(day)] = (int(successes or 0), int(attempts))
         return history
 
     def record_trial(self, shortcut_id, mode, visibility, started_at, ended_at, outcome,

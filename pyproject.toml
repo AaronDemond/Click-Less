@@ -17,4 +17,4 @@ clickless = "clickless.__main__:main"
 include = ["clickless*"]
 
 [tool.setuptools.package-data]
-clickless = ["assets/*"]
+clickless = ["assets/*", "assets/starting-shortcuts/*"]
