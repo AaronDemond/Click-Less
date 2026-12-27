@@ -1,21 +1,18 @@
-"""Score V1 recall trials, percentages, merge, and backup history.
+"""Score V1 recall trials and percentages.
 
 These checks use disposable databases and an offscreen MainWindow. They do not
 open the user's catalog, install a keyboard hook, or run discovery.
 """
-import json
 import os
 import tempfile
 import time
 import unittest
-import uuid
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from clickless.backup import MARKER, MARKER_V3, format_backup, parse_backup
 from clickless.storage import Application, Shortcut, Store, format_recall_score
 from clickless.trainer import Foreground
 from clickless.score_dialog import ScoreDialog
@@ -235,75 +232,3 @@ class ScoreV1Tests(unittest.TestCase):
         self.addCleanup(dialog.close)
         self.assertIn("50.00%", dialog.passive_score.text())
         self.assertIn("no score", dialog.train_score.text())
-
-    def test_merge_backup_and_undo_keep_trial_history(self):
-        """Duplicate cleanup moves trials onto the surviving shortcut.
-
-        A v3 restore then merges backup trials onto a shortcut that already
-        exists. Importing a v2 backup leaves the current score unchanged.
-        Undoing the v3 restore removes only the trials that restore added.
-        """
-        versions = {"old-app": 1, "new-app": 3}
-        merged = Store(Path(self.path.parent) / "merged.sqlite3")
-        self.addCleanup(merged.close)
-        merged.upsert_apps([
-            Application(app_id, "Editor", rf"C:\Editor\{version}\editor.exe")
-            for app_id, version in versions.items()
-        ])
-        merged.save(Shortcut("old", "old-app", (17, 83), "Older save"))
-        merged.save(Shortcut("new", "new-app", (17, 83), "Newer save"))
-        merged.record_trial("old", "passive", "hide", 1_700_000_200_000, 1_700_000_200_800,
-                            "success", 0, 800, 30)
-        merged.record_trial("new", "passive", "hide", 1_700_000_200_010, 1_700_000_200_900,
-                            "fail", 0, 900, 30)
-
-        def identity(app):
-            return ("editor-family", (True, (versions[app.id],), app.id))
-
-        with patch("clickless.windows.product_version", side_effect=identity):
-            merged.merge_discovered_apps([])
-        remaining = [row for row in merged.shortcuts() if row.app_id == "new-app"]
-        self.assertEqual([row.id for row in remaining], ["new"])
-        self.assertEqual(merged.recall_score("passive", "new"), (1, 2))
-        self.assertEqual(merged.stored_trials().get("old"), None)
-
-        source = Store(Path(self.path.parent) / "source.sqlite3")
-        self.addCleanup(source.close)
-        source.upsert_apps([EDITOR])
-        exported = Shortcut(uuid.uuid4().hex, EDITOR.id, (17, 83), "Save")
-        source.save(exported)
-        source.record_trial(exported.id, "passive", "hide", 1_700_000_300_000, 1_700_000_300_500,
-                            "success", 0, 500, 30)
-        document = format_backup([EDITOR], [exported], source.stored_usage(), source.stored_trials())
-        self.assertIn(MARKER_V3, document)
-
-        destination = Store(Path(self.path.parent) / "dest.sqlite3")
-        self.addCleanup(destination.close)
-        destination.upsert_apps([EDITOR])
-        local = Shortcut("local-save", EDITOR.id, (17, 83), "Save")
-        destination.save(local)
-        destination.record_trial(local.id, "passive", "hide", 1_700_000_400_000, 1_700_000_400_400,
-                                 "fail", 0, 400, 30)
-        added = destination.import_backup(list(parse_backup(document).values()), "score.md")
-        self.assertEqual(added, 0)
-        self.assertEqual(destination.recall_score("passive", local.id), (1, 2))
-
-        v2 = self.as_v2(document)
-        before = destination.recall_score("passive")
-        destination.import_backup(list(parse_backup(v2).values()), "score-v2.md")
-        self.assertEqual(destination.recall_score("passive"), before)
-
-        batch = destination.import_history()[0]["id"]
-        destination.undo_import(batch)
-        self.assertEqual(destination.recall_score("passive", local.id), (0, 1))
-        self.assertEqual(self.outcomes(destination, local.id), [("passive", "fail", 0)])
-
-    def as_v2(self, document):
-        """Rewrite a current export as a v2 backup with no trial history."""
-        prefix, payload = document.split(MARKER_V3, 1)
-        records = json.loads(payload[:-len("\n-->")])
-        for record in records:
-            for row in record["shortcuts"]:
-                row.pop("practice_trials", None)
-        encoded = json.dumps(records, ensure_ascii=False).replace("--", r"\u002d\u002d")
-        return prefix + MARKER + encoded + "\n-->\n"

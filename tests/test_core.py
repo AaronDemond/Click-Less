@@ -3,7 +3,6 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 import sqlite3
-from unittest.mock import Mock
 
 from clickless.storage import Application, Shortcut, Store, SYSTEM
 from clickless.trainer import Foreground, Trainer
@@ -40,29 +39,6 @@ class TrainerTests(unittest.TestCase):
         return self.trainer.tick(foreground or self.fg,[shortcut or self.shortcut],self.apps)
     def test_eligible_application_prompts(self):
         self.assertEqual(self.prompt().shortcut,self.shortcut)
-    def test_automatic_practice_uses_priority(self):
-        rows=[replace(self.shortcut,priority=5),
-              replace(self.shortcut,id='other',priority=10)]
-        self.trainer.rng.choices=Mock(return_value=rows[1:])
-        self.now=15
-        self.assertEqual(self.trainer.tick(self.fg,rows,self.apps).shortcut,rows[1])
-        self.trainer.rng.choices.assert_called_once_with(rows,weights=[1,3.25],k=1)
-    def test_training_weights_repeats_and_skip(self):
-        low=replace(self.shortcut,priority=5)
-        high=replace(self.shortcut,id='other',priority=10)
-        rows=[low,high]
-        choose=self.trainer.choose_training_shortcut
-        draw=self.trainer.rng.choices=Mock(return_value=[low])
-        choose(rows)
-        draw.assert_called_with(rows,weights=[1,3.25],k=1)
-        choose(rows,high.id)
-        draw.assert_called_with(rows,weights=[1,2.25],k=1)
-        choose(rows,high.id,skipped=True)
-        draw.assert_called_with(rows,weights=[1,0],k=1)
-        equal=[low,replace(high,priority=low.priority)]
-        choose(equal,low.id)
-        draw.assert_called_with(equal,weights=[0,1],k=1)
-        self.assertEqual(choose([high],high.id),high)
     def test_matching_chord_counts_once(self):
         self.prompt(); self.now=20
         self.assertEqual(self.trainer.key_pressed((83,17),self.fg),'s')

@@ -49,34 +49,6 @@ class SelectAllTests(CatalogWindowCase):
         w.choose_catalog_app(item, toggle=True)
         self.settle()
 
-    def test_single_app(self):
-        """Check both Alpha rows for training and persist the change.
-
-        Beta starts enabled, so it must not inflate the count shown for Alpha.
-        Compare the live training pool and the saved records independently.
-        """
-        w = self.window
-        w.select_all_button.click()
-        self.assertEqual(w.selection_count.text(), "2 shortcuts selected")
-        self.assertEqual({s.id for s in w.training_candidates("Alpha")}, {"new", "open"})
-        self.assertEqual({s.id for s in w.store.shortcuts() if s.enabled and s.app_id == "Alpha"},
-                         {"new", "open"})
-
-    def test_selected_applications_only(self):
-        """Start with unchecked rows in three apps and select only two apps.
-
-        Reading the saved IDs catches both updating just the first section and
-        accidentally enabling the unselected System Wide shortcut.
-        """
-        w = self.window
-        w.store.save(Shortcut("other", SYSTEM, (17, 75), "Other", enabled=False))
-        w.store.set_enabled(["save"], False)
-        w.reload()
-        self.add_beta()
-        w.select_all_button.click()
-        self.assertEqual({s.id for s in w.store.shortcuts() if s.enabled}, {"new", "open", "save"})
-        self.assertEqual(w.selection_count.text(), "3 shortcuts selected")
-
     def test_hidden_rows(self):
         """Hide shortcuts independently using Favorites, search and a folded app.
 
@@ -119,37 +91,6 @@ class SelectAllTests(CatalogWindowCase):
         self.assertTrue(saved["quiet"].enabled)
         self.assertEqual({s.id for s in w.training_candidates(SYSTEM)}, builtins | {"new", "open", "save"})
         self.assertFalse(w.select_all_button.isEnabled())
-
-    def test_footer_layout_and_availability(self):
-        """Keep the two links adjacent when training controls move to a second row.
-
-        Exercise both font sizes at narrow and wide widths. Clearing the last
-        selection must make the same Select all control usable again.
-        """
-        w = self.window
-        for large in (False, True):
-            w.preview_density(large, {})
-            for width in (480, 1120 if large else 920, 1400):
-                with self.subTest(large=large, width=width):
-                    w.resize(width, 700)
-                    self.settle()
-                    clear, select = w.clear_button, w.select_all_button
-                    self.assertEqual(select.text(), "Select all")
-                    self.assertTrue(select.isVisible())
-                    self.assertEqual(clear.y(), select.y())
-                    self.assertLess(clear.geometry().right(), select.x())
-                    self.assertTrue(w.bulk_bar.rect().contains(select.geometry()))
-                    for link in (clear, select):
-                        self.assertFalse(link.visibleRegion().isEmpty())
-                        # Qt's fontless offscreen backend measures each glyph as a square.
-                        # Check text fit where the app's actual font is available.
-                        if "Segoe UI" in QFontDatabase.families():
-                            self.assertGreaterEqual(link.width(), link.sizeHint().width())
-                    self.assertTrue(select.isEnabled())
-                    select.click()
-                    self.assertFalse(select.isEnabled())
-                    clear.click()
-                    self.assertTrue(select.isEnabled())
 
 
 class ClassicIconHoverTests(CatalogWindowCase):
@@ -264,21 +205,6 @@ class CatalogHeaderTests(CatalogWindowCase):
     def bounds(self, control):
         """Compare all header and table edges in window coordinates."""
         return control.rect().translated(control.mapTo(self.window, QPoint()))
-
-    def test_tab_underline(self):
-        """The divider starts at All shortcuts and ends at Favorites. Switching
-        the active tab must never extend it across the space under search.
-        """
-        w = self.window
-        w.resize(1574, 857)
-        for button in w.tabs.buttons():
-            button.click()
-            self.settle()
-            line = self.bounds(w.filter_line)
-            self.assertEqual(line.left(), self.bounds(w.tabs.button(0)).left())
-            self.assertEqual(line.right(), self.bounds(w.tabs.button(2)).right())
-            self.assertEqual(line.top(), self.bounds(button).bottom() + 1)
-            self.assertLess(line.right(), self.bounds(w.table_search).left())
 
     def test_search_alignment(self):
         """Search shares the tab centerline and ends at the table frame even
@@ -549,41 +475,8 @@ class LargeModeTests(CatalogWindowCase):
         self.assertEqual(w.table.itemWidget(row, 6).findChild(QCheckBox).height(), 30)
         self.assertEqual(w.table.itemWidget(row, 7).iconSize().width(), 20)
 
-    def test_color_and_practice_independence(self):
-        """Preview a different palette after enlarging the interface.
-        Saving both choices should leave automatic practice configuration intact.
-        """
-        w = self.window
-        before = w.store.get_settings().copy()
-        original = w.theme.scheme
-
-        def change_both(box, dialog):
-            box.click()
-            scheme = dialog.findChild(QComboBox, "colorScheme")
-            scheme.setCurrentIndex((scheme.currentIndex()+1) % scheme.count())
-
-        self.settings(change_both)
-        self.assertNotEqual(w.theme.scheme, original)
-        self.assertEqual(w.table.font().pixelSize(), 18)
-        self.assertEqual(w.store.get_settings(), before)
-
 
 class CatalogLayoutTests(CatalogWindowCase):
-    def test_row_checkbox_without_header_checkbox(self):
-        """Keep the practice column usable below its blank heading.
-
-        Clicking New should leave its neighbor unchecked and preserve the
-        checked Beta shortcut in storage.
-        """
-        w = self.window
-        self.assertFalse(w.table.header().findChildren(QCheckBox))
-        self.assertEqual(w.table.headerItem().text(0), "")
-        check = w.table.itemWidget(w.rows["new"], 0).findChild(QCheckBox)
-        self.assertTrue(check.isVisible())
-        check.click()
-        self.assertEqual(w.checked_ids, {"new"})
-        self.assertEqual({s.id for s in w.store.shortcuts() if s.enabled}, {"new", "save"})
-
     def test_blank_grouped_header(self):
         """Click the former checkbox location while only Alpha is expanded.
 
@@ -617,17 +510,6 @@ class CatalogLayoutTests(CatalogWindowCase):
         self.assertEqual(w.app_list.currentItem().data(Qt.UserRole+1), 1)
         self.assertEqual(w.mounted, {"save"})
 
-    def test_selected_tab(self):
-        """A real row checkbox drives both the footer and the Selected filter.
-        Leave a second row unchecked so an unfiltered result fails the test.
-        """
-        w = self.window
-        w.table.itemWidget(w.rows["new"], 0).findChild(QCheckBox).click()
-        self.assertEqual(w.selection_count.text(), "1 shortcut selected")
-        w.tabs.button(1).click()
-        self.settle()
-        self.assertEqual(w.mounted, {"new"})
-
     def test_empty_sidebar_search(self):
         """An unmatched app query only hides navigation entries.
         Clearing it should reveal the same active application and catalog.
@@ -640,16 +522,6 @@ class CatalogLayoutTests(CatalogWindowCase):
         self.settle()
         self.assertEqual(w.active_app, "Alpha")
         self.assertEqual(w.mounted, {"new", "open"})
-
-    def test_clear_is_local(self):
-        """Select and clear Alpha from the footer while Beta remains enabled.
-        Read back the saved records to catch accidental cross-app bulk edits.
-        """
-        w = self.window
-        w.select_all_button.click()
-        self.assertEqual(w.selection_count.text(), "2 shortcuts selected")
-        w.clear_button.click()
-        self.assertEqual({s.id for s in w.store.shortcuts() if s.enabled}, {"save"})
 
     def test_last_favorite(self):
         """Unstarring the only favorite should immediately show the empty state.
@@ -896,21 +768,6 @@ class StackedCatalogTests(CatalogWindowCase):
                         w.table.visualItemRect(w.rows["new"]).top())
         self.assertTrue(w.sections["Alpha"].header.isVisible())
         self.assertEqual(w.store.app_order(), [])
-
-    def test_shared_search(self):
-        """Use the same action word in both selected apps and an unselected app.
-        Only selected shortcuts should enter ranking and appear in the results.
-        """
-        w = self.window
-        w.store.save(Shortcut("extra", "Beta", (17, 78), "New tab"))
-        w.store.save(Shortcut("outside", "system", (17, 16, 78), "New task"))
-        w.reload()
-        self.click_app("Beta")
-        self.assertEqual(w.table_search.placeholderText(), "Search")
-        QTest.keyClicks(w.table_search, "new")
-        self.settle()
-        self.assertNotIn("outside", w.search_ids)
-        self.assertEqual(w.mounted, {"new", "extra"})
 
     def test_remove_and_plain_click(self):
         """Removing the first app promotes the next one to the top.

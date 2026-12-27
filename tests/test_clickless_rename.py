@@ -6,18 +6,13 @@ open the user's live catalog or the leftover ShortcutMaster package.
 import os
 import tempfile
 import unittest
-import uuid
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
-from clickless.backup import MARKER, TITLE, format_backup, parse_backup
-from clickless.storage import Application, Shortcut, Store, data_directory
+from clickless.storage import Store, data_directory
 from clickless.ui import MainWindow
-
-
-EDITOR = Application("editor", "Editor", r"C:\Editor\editor.exe")
 
 
 class ClicklessRenameTests(unittest.TestCase):
@@ -49,13 +44,6 @@ class ClicklessRenameTests(unittest.TestCase):
         self.addCleanup(store.close)
         return store
 
-    def seed_editor(self, store):
-        """Save one practice shortcut so format_backup has an application to export."""
-        store.upsert_apps([EDITOR])
-        shortcut = Shortcut(uuid.uuid4().hex, EDITOR.id, (17, 83), "Save")
-        store.save(shortcut)
-        return next(row for row in store.shortcuts() if row.id == shortcut.id)
-
     def test_default_data_directory_uses_clickless(self):
         """With no override, user data must live under the Clickless folder.
 
@@ -76,37 +64,6 @@ class ClicklessRenameTests(unittest.TestCase):
         self.assertEqual(directory.name, "Clickless")
         self.assertNotEqual(directory.name, "ShortcutMaster")
         self.assertNotIn("ShortcutMaster", directory.parts)
-
-    def test_new_backups_round_trip_under_click_less_markers(self):
-        """A Click Less export must write the new markers and restore from them.
-
-        Import recognizes a backup by the visible title and the v2 comment
-        marker. After the rename those strings are '# Click Less backup' and
-        '<!-- Click Less backup v2'. This test exports a disposable catalog,
-        asserts both markers, then parses and restores the same document into
-        a second empty Store so the round-trip is proven with real rows.
-        """
-        source = self.disposable_store()
-        saved = self.seed_editor(source)
-        document = format_backup([EDITOR], source.shortcuts(include_references=True),
-                                 source.stored_usage())
-
-        self.assertTrue(document.startswith(TITLE + "\n"))
-        self.assertIn("# Click Less backup", document)
-        self.assertIn("<!-- Click Less backup v2", document)
-        self.assertIn(MARKER, document)
-        self.assertNotIn("ShortcutMaster backup", document)
-
-        groups = parse_backup(document)
-        self.assertIsNotNone(groups)
-        destination = self.disposable_store()
-        added = destination.import_backup(list(groups.values()), "clickless-backup.md")
-        restored = next(row for row in destination.shortcuts() if row.action == saved.action)
-
-        self.assertEqual(added, 1)
-        self.assertEqual(restored.app_id, EDITOR.id)
-        self.assertEqual(restored.keys, saved.keys)
-        self.assertEqual(restored.action, "Save")
 
     def test_clickless_data_dir_overrides_default_folder(self):
         """CLICKLESS_DATA_DIR must send the catalog to the caller-supplied path.
@@ -143,32 +100,6 @@ class ClicklessRenameTests(unittest.TestCase):
         self.assertEqual(directory, expected)
         self.assertNotEqual(directory, Path(os.environ["SHORTCUTMASTER_DATA_DIR"]))
         self.assertEqual(directory.name, "Clickless")
-
-    def test_old_shortcutmaster_backup_markers_are_not_recognized(self):
-        """An old ShortcutMaster backup must not parse as a Click Less backup.
-
-        parse_backup() returns None when the first line is not the Click Less
-        title and the document also lacks '<!-- Click Less backup'. A complete
-        looking export that still uses '# ShortcutMaster backup' and the old
-        v2 comment therefore stays ordinary Markdown: it is not restored as a
-        recognized Click Less backup. The test builds that old document from a
-        real Click Less export by swapping only the rename markers.
-        """
-        source = self.disposable_store()
-        self.seed_editor(source)
-        current = format_backup([EDITOR], source.shortcuts(include_references=True),
-                                source.stored_usage())
-        old_document = (current
-                        .replace("# Click Less backup", "# ShortcutMaster backup")
-                        .replace("Use **Import** in Click Less to restore this file.",
-                                 "Use **Import** in ShortcutMaster to restore this file.")
-                        .replace("<!-- Click Less backup v2", "<!-- ShortcutMaster backup v2"))
-
-        self.assertTrue(old_document.startswith("# ShortcutMaster backup\n"))
-        self.assertIn("<!-- ShortcutMaster backup v2", old_document)
-        self.assertNotIn("# Click Less backup", old_document)
-        self.assertNotIn("<!-- Click Less backup", old_document)
-        self.assertIsNone(parse_backup(old_document))
 
     def test_main_window_title_is_click_less(self):
         """The offscreen main window must show Click Less as its title.

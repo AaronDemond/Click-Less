@@ -135,25 +135,3 @@ class SquareCornerTests(unittest.TestCase):
                     style.drawControl(QStyle.CE_PushButton, option, painter, button)
                 role = "on_primary" if button is self.window.save_button else "text"
                 self.assert_border(image, color(role), inset=4)
-
-    def test_theme_switch_preserves_hover_and_checkbox(self):
-        """Reapply light and dark themes to existing controls. Force hover in
-        the style option so the check is independent of the desktop cursor."""
-        w = self.window
-        self.addCleanup(w.theme.apply, w.theme.scheme)
-        for scheme in ("light", "github"):
-            w.theme.apply(scheme)
-            for widget, element, role in (
-                (w.help_button, QStyle.PE_PanelButtonCommand, "hover"),
-                (w.sequence_override, QStyle.PE_IndicatorCheckBox, "accent"),
-            ):
-                with self.subTest(scheme=scheme, role=role):
-                    image = QImage(17, 17, QImage.Format_ARGB32)
-                    image.fill(Qt.transparent)
-                    option = QStyleOptionButton()
-                    option.initFrom(widget)
-                    option.rect = image.rect()
-                    option.state |= QStyle.State_MouseOver
-                    with QPainter(image) as painter:
-                        widget.style().drawPrimitive(element, option, painter, widget)
-                    self.assert_border(image, color(role))

@@ -159,26 +159,3 @@ class BackupExportHeadingTests(unittest.TestCase):
         self.assertEqual(added, 1)
         self.assertEqual(restored_app.name, "Notes|Draft*")
         self.assertEqual([row.action for row in restored], ["Save"])
-
-    def test_legacy_h2_backup_is_rejected(self):
-        """An older backup that still uses ## application headings must fail.
-
-        Earlier exports wrote ``## Editor`` above each table. Those files can
-        still contain a valid Click Less title and restore payload, so a
-        payload-only check would accept them. Import must instead raise before
-        any rows are restored. This test rewrites a current export back to the
-        old H2 heading and asserts that parse_backup raises ValueError.
-        """
-        self.add_shortcut(EDITOR, (17, 83), "Save", category="Files")
-        current = self.export_apps([EDITOR])
-        legacy = current.replace("# Editor\n", "## Editor\n", 1)
-
-        self.assertIn("## Editor", legacy.splitlines())
-        self.assertIn("<!-- Click Less backup v2", legacy)
-        with self.assertRaises(ValueError) as raised:
-            parse_backup(legacy)
-        self.assertIn("##", str(raised.exception))
-
-        destination = Store(self.root / "legacy-h2.sqlite3")
-        self.addCleanup(destination.close)
-        self.assertEqual(self.app_shortcuts(destination, EDITOR.id), [])

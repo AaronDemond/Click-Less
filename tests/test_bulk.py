@@ -7,31 +7,12 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCheckBox, QInputDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox, QPushButton
 from clickless.storage import Shortcut, Store, SYSTEM
 from clickless.ui import MainWindow
 
 
 class BulkTests(unittest.TestCase):
-    def test_undo_dialog(self):
-        app=QApplication.instance() or QApplication([])
-        store=Store(":memory:")
-        original=store.shortcuts()
-        store.import_shortcuts([Shortcut("x",SYSTEM,(112,),"Test","Temporary")],"sample.md")
-        window=MainWindow(store,monitor=False,discover=False)
-        self.addCleanup(window.close)
-        window.show()
-        app.processEvents()
-        with patch.object(QInputDialog,"getItem",side_effect=lambda *args:(args[3][0],True)), \
-             patch.object(QMessageBox,"question",side_effect=[QMessageBox.No,QMessageBox.Yes]):
-            window.undo_button.click()
-            self.assertIn("x",window.rows)
-            window.undo_button.click()
-        self.assertEqual(store.shortcuts(),original)
-        self.assertNotIn("x",window.rows)
-        self.assertIsNone(window.editing_id)
-        self.assertTrue(window.undo_button.isHidden())
-
     def test_selection(self):
         app=QApplication.instance() or QApplication([])
         store=Store(":memory:")

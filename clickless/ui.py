@@ -33,7 +33,7 @@ from .markdown_import import TYPES, REFERENCE_MODE, mode_for, preview, read_rows
 from .needs_practice import (
     NEEDS_PRACTICE_TAB, SCORE_COLUMN, classify_shortcut, empty_state,
     format_needs_practice_score, insufficient_score_text, needs_practice_keys,
-    needs_practice_settings, recent_label, score_description, score_sort_key,
+    needs_practice_settings, score_description, score_sort_key,
     tab_label, tab_tooltip, EXCLUDED, INSUFFICIENT, MEETS_TARGET, NEEDS_PRACTICE,
     UNAVAILABLE,
 )
@@ -286,36 +286,6 @@ def catalog_tabs(parent):
     return tabs
 
 
-def needs_practice_window_controls(parent, window_name=""):
-    """Lifetime and Recent choices for one catalog strip."""
-    host = QWidget(parent)
-    host.setObjectName("needsPracticeWindow")
-    row = QHBoxLayout(host)
-    row.setContentsMargins(0, 4, 0, 4)
-    row.setSpacing(0)
-    group = QButtonGroup(host)
-    lifetime = CatalogTab("Lifetime")
-    recent = CatalogTab("Recent (20)")
-    for index, button in enumerate((lifetime, recent)):
-        button.setObjectName("catalogTab")
-        button.setCheckable(True)
-        group.addButton(button, index)
-        row.addWidget(button)
-    row.addStretch()
-    host.group = group
-    host.lifetime = lifetime
-    host.recent = recent
-    tip = "Changes the score window for every open application."
-    if window_name:
-        tip = f"{window_name}. {tip}"
-    lifetime.setToolTip(tip)
-    recent.setToolTip(tip)
-    lifetime.setAccessibleName(f"Lifetime score window{(' for ' + window_name) if window_name else ''}")
-    recent.setAccessibleName(f"Recent score window{(' for ' + window_name) if window_name else ''}")
-    host.hide()
-    return host
-
-
 class AppTitle(ElidingLabel):
     """Reserve only the text width so the disclosure button follows the name."""
 
@@ -400,16 +370,10 @@ class AppSection(QFrame):
             self.tabs.button(window.app_tabs.get(app_id, 0)).setChecked(True)
             self.tabs.idClicked.connect(lambda tab: window.filter_app_tab(app_id, tab))
             strip.addLayout(tabs_row)
-            self.window_controls = needs_practice_window_controls(
-                self, window.apps[app_id].name)
-            self.window_controls.group.idClicked.connect(window.choose_needs_practice_window)
-            strip.addWidget(self.window_controls)
             strip.addWidget(line())
             strip.addSpacing(window.content.spacing())
             strip.addWidget(line("tableEdge"))
             self.layout_box.addWidget(self.tab_strip)
-        else:
-            self.window_controls = None
         self.header = CatalogHeader(window.table)
         self.header.setModel(window.table.model())
         window.configure_header(self.header)
@@ -452,9 +416,6 @@ class AppSection(QFrame):
         self.empty.setVisible(not folded and not count)
         if not self.first:
             self.tab_strip.setVisible(not folded)
-            if self.window_controls is not None:
-                needs = self.tabs.checkedId() == NEEDS_PRACTICE_TAB
-                self.window_controls.setVisible(not folded and needs)
         self.retry.setVisible(not folded and self.window.needs_practice_error and not count)
         self.update_height(group)
 
@@ -828,7 +789,11 @@ class MainWindow(finder.SearchWindow):
         self.training_category=None
         self.training_favorites_only=False
         self.training_hard=False
+        self.training_hard_default=False
         self.training_seconds=30
+        self.training_ids=None
+        self.training_missed=0
+        self.training_timeout_start=None
         self.score_session=None
         self.bridge=Bridge(self)
         self.bridge.apps_found.connect(self.on_discovered)
@@ -1013,8 +978,6 @@ class MainWindow(finder.SearchWindow):
             button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Minimum)
             self.filters.addWidget(button, 1, index)
         self.tabs.idClicked.connect(lambda tab: self.filter_app_tab(self.active_app, tab))
-        self.needs_practice_controls = needs_practice_window_controls(self)
-        self.needs_practice_controls.group.idClicked.connect(self.choose_needs_practice_window)
         self.table_search=QLineEdit()
         self.table_search.setObjectName("catalogSearch")
         self.table_search.setPlaceholderText(CATALOG_SEARCH_PLACEHOLDER)
@@ -1040,7 +1003,6 @@ class MainWindow(finder.SearchWindow):
         self.filters.setColumnStretch(4,1)
         self.filter_line = line()
         self.filters.addWidget(self.filter_line,2,0,1,4)
-        self.filters.addWidget(self.needs_practice_controls, 3, 0, 1, 4)
         self.content.addLayout(self.filters)
         self.table_search.textEdited.connect(self.filter_table)
         self.table=ShortcutTable()
@@ -1541,7 +1503,6 @@ class MainWindow(finder.SearchWindow):
         for button in self.tabs.buttons():
             button.setVisible(not folded)
         self.filter_line.setVisible(not folded)
-        self.sync_needs_practice_controls()
         self.search_container.setVisible(not folded or self.multi_app)
         self.table.setVisible(not folded or self.multi_app)
         for previous, key in zip(self.selected_apps, self.selected_apps[1:]):
@@ -2104,6 +2065,45 @@ class MainWindow(finder.SearchWindow):
     def needs_practice_qualifies(self, shortcut):
         return self.needs_practice_status(shortcut) == NEEDS_PRACTICE
 
+    def needs_practice_training_scope(self, app_id=None, *, all_apps=False, favorites_only=False,
+                                      categories=None):
+        """Return trainable Needs Practice shortcuts, turned-off count and score availability.
+
+        Pass all_apps=True for the whole catalog. app_id=None without all_apps is not
+        treated as every application, because the tab uses that value for the active app.
+        """
+        if all_apps:
+            rows = list(self.shortcuts)
+        elif app_id is None:
+            rows = []
+        else:
+            rows = [s for s in self.shortcuts if s.app_id == app_id]
+        unavailable = self.needs_practice_error
+        listed = []
+        trainable = []
+        turned_off = 0
+        for shortcut in rows:
+            status = self.needs_practice_status(shortcut)
+            if status == UNAVAILABLE:
+                unavailable = True
+            if status != NEEDS_PRACTICE:
+                continue
+            if favorites_only and not shortcut.favorite:
+                continue
+            listed.append(shortcut)
+            if Trainer.practice_candidate(shortcut, favorites_only):
+                if categories is None or shortcut.category.casefold() in categories:
+                    trainable.append(shortcut)
+            elif not shortcut.enabled or shortcut.muted:
+                turned_off += 1
+        return {
+            "listed": listed,
+            "trainable": trainable,
+            "turned_off": turned_off,
+            "unavailable": unavailable,
+            "apps": {shortcut.app_id for shortcut in trainable},
+        }
+
     def needs_practice_sets(self, app_id=None, matches=None):
         rows = self.needs_practice_scope_ids(app_id)
         practice = [s for s in rows if not s.reference_only]
@@ -2184,8 +2184,6 @@ class MainWindow(finder.SearchWindow):
     def update_needs_practice_tabs(self):
         settings = self.needs_practice
         tooltip = tab_tooltip(settings)
-        recent = recent_label(settings["needs_practice_recent_n"])
-        self._sync_window_controls(self.needs_practice_controls, recent)
         main_scope = None if self.grouped else self.active_app
         main_sets = self.needs_practice_sets(main_scope, self.catalog_matches)
         self._set_needs_practice_tab(self.tabs.button(NEEDS_PRACTICE_TAB), main_sets, tooltip,
@@ -2196,8 +2194,6 @@ class MainWindow(finder.SearchWindow):
             sets = self.needs_practice_sets(app_id, self.catalog_matches)
             self._set_needs_practice_tab(section.tabs.button(NEEDS_PRACTICE_TAB), sets, tooltip,
                                          self.apps[app_id].name)
-            if section.window_controls is not None:
-                self._sync_window_controls(section.window_controls, recent)
 
     def _set_needs_practice_tab(self, button, sets, tooltip, scope_name):
         label = tab_label(len(sets["qualifying"]), sets["unavailable"])
@@ -2205,42 +2201,6 @@ class MainWindow(finder.SearchWindow):
         button.setToolTip(tooltip)
         button.setAccessibleName(f"{label} for {scope_name}")
         button.updateGeometry()
-
-    def _sync_window_controls(self, controls, recent):
-        controls.recent.setText(recent)
-        lifetime = self.needs_practice["needs_practice_window"] == "lifetime"
-        controls.group.blockSignals(True)
-        controls.lifetime.setChecked(lifetime)
-        controls.recent.setChecked(not lifetime)
-        controls.group.blockSignals(False)
-
-    def sync_needs_practice_controls(self):
-        folded = self.active_app in self.folded_apps and not self.grouped
-        show = (not folded) and self.tabs.checkedId() == NEEDS_PRACTICE_TAB
-        self.needs_practice_controls.setVisible(show)
-        for section in self.sections.values():
-            if section.window_controls is None:
-                continue
-            section_folded = section.app_id in self.folded_apps
-            section.window_controls.setVisible(
-                not section_folded and section.tabs.checkedId() == NEEDS_PRACTICE_TAB)
-
-    def choose_needs_practice_window(self, choice):
-        window = "lifetime" if choice == 0 else "recent"
-        if window == self.needs_practice["needs_practice_window"]:
-            self.sync_needs_practice_controls()
-            return
-        latest = self.store.get_settings()
-        candidate = {**latest, "needs_practice_window": window}
-        try:
-            self.store.save_settings(candidate)
-        except sqlite3.Error as error:
-            self.sync_needs_practice_controls()
-            self.show_warning(f"Could not save Needs Practice settings. {error}")
-            return
-        self.practice_settings = candidate
-        self.needs_practice = needs_practice_settings(candidate)
-        self.apply_filter(self.catalog_matches)
 
     def retry_needs_practice(self):
         self.needs_practice_stats = {}
@@ -3308,7 +3268,7 @@ class MainWindow(finder.SearchWindow):
             self.stop_capture(); self.error.clear()
             return
         if self.training_app and self.trainer.pending and observed_at >= self.trainer.pending.deadline:
-            self.finish_training("Time is up")
+            self.handle_training_timeout(foreground)
             return
         attempted_prompt=self.trainer.pending
         sid=self.trainer.key_pressed(keys,foreground,observed_at)
@@ -3321,6 +3281,7 @@ class MainWindow(finder.SearchWindow):
                 self.observer.skip_prompt=None
                 self.training_score += 1
                 self.training_last = sid
+                self.training_timeout_start=None
                 self.status.setText(f"Training · {self.training_score} successful shortcuts")
                 if not (self.score_session and self.score_session["recorded"]):
                     self.record_score_outcome("success")
@@ -3684,6 +3645,9 @@ class MainWindow(finder.SearchWindow):
             self.training_app=None
             self.training_last=None
             self.training_category=None
+            self.training_ids=None
+            self.training_timeout_start=None
+            self.training_hard=self.training_hard_default
             self.observer.training=False
             self.train_button.setText("Train now")
         elif self.trainer.pending and self.trainer.pending.shortcut.app_id in removed:
@@ -4252,9 +4216,15 @@ class MainWindow(finder.SearchWindow):
         layout.addSpacing(8)
         layout.addWidget(line())
         needs_heading=QLabel("Needs Practice"); needs_heading.setObjectName("heading"); layout.addWidget(needs_heading)
-        needs_note=QLabel("These settings control the Needs Practice list. They do not change which shortcuts are prompted.")
+        needs_note=QLabel("These settings control the Needs Practice list, including the shortcuts used by Needs Practice only in Train. They do not affect Passive training.")
         needs_note.setWordWrap(True); needs_note.setObjectName("mutedText"); needs_note.setStyleSheet("font-size:10px;"); layout.addWidget(needs_note)
         current_needs = needs_practice_settings(self.practice_settings)
+        needs_window = QComboBox(dialog)
+        needs_window.setAccessibleName("Score window")
+        needs_window.addItem("Lifetime", "lifetime")
+        needs_window.addItem("Recent", "recent")
+        needs_window.setCurrentIndex(max(0, needs_window.findData(current_needs["needs_practice_window"])))
+        needs_window.setToolTip("Lifetime uses every scored attempt. Recent uses the recent attempt window.")
         needs_min = PracticeNumberEdit(current_needs["needs_practice_min_attempts"], 1, 1000, 0, 1)
         needs_threshold = PracticeNumberEdit(current_needs["needs_practice_threshold_percent"], 1, 100, 0, 1)
         needs_recent = PracticeNumberEdit(current_needs["needs_practice_recent_n"], 1, 1000, 0, 1)
@@ -4266,6 +4236,7 @@ class MainWindow(finder.SearchWindow):
         needs_fields.setColumnStretch(0, 1)
         needs_fields.setColumnStretch(1, 1)
         for index, (text, field) in enumerate((
+            ("Score window", needs_window),
             ("Minimum lifetime attempts", needs_min),
             ("Success threshold (%)", needs_threshold),
             ("Recent attempt window", needs_recent),
@@ -4378,6 +4349,7 @@ class MainWindow(finder.SearchWindow):
             valid = valid and selection_mode.currentData() in (1, 2, 3)
             valid = valid and accuracy_window.currentData() in ("lifetime", "recent")
             valid = valid and all(field.hasAcceptableInput() for field in visible_selection_fields())
+            valid = valid and needs_window.currentData() in ("lifetime", "recent")
             valid = valid and all(field.hasAcceptableInput() for field in (needs_min, needs_threshold, needs_recent))
             if valid and selection_mode.currentData() == 2:
                 valid = shares_add_to_one(mode2_priority.value(), mode2_performance.value())
@@ -4392,7 +4364,7 @@ class MainWindow(finder.SearchWindow):
             selection_mode, accuracy_window, recent_n, cooldown,
             mode1_alpha, mode1_k, mode2_priority, mode2_performance,
             mode3_priority, mode3_performance, mode3_random, mode3_alpha,
-            needs_min, needs_threshold, needs_recent,
+            needs_window, needs_min, needs_threshold, needs_recent,
             reload_button, clear_usage, save, cancel)
 
         for field in (chance, interval, seconds, recent_n, cooldown, mode1_alpha, mode1_k,
@@ -4406,6 +4378,7 @@ class MainWindow(finder.SearchWindow):
         selection_mode.currentIndexChanged.connect(validate_fields)
         accuracy_window.currentIndexChanged.connect(refresh_selection_visibility)
         accuracy_window.currentIndexChanged.connect(validate_fields)
+        needs_window.currentIndexChanged.connect(validate_fields)
         validate_fields()
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); outer.addWidget(buttons)
         dialog.adjustSize()
@@ -4423,7 +4396,7 @@ class MainWindow(finder.SearchWindow):
                     "needs_practice_min_attempts": needs_min.value(),
                     "needs_practice_threshold_percent": needs_threshold.value(),
                     "needs_practice_recent_n": needs_recent.value(),
-                    "needs_practice_window": needs_practice_settings(latest)["needs_practice_window"]}
+                    "needs_practice_window": needs_window.currentData()}
         if settings == latest:
             self.status.setText("Settings saved")
             return
@@ -4453,10 +4426,15 @@ class MainWindow(finder.SearchWindow):
         self.schedule_needs_practice_refresh()
         self.status.setText("Settings saved")
 
-    def training_candidates(self, app_id, category=None, favorites_only=False):
+    def training_candidates(self, app_id, category=None, favorites_only=False, ids=None):
         return [s for s in self.shortcuts if (app_id == SYSTEM or s.app_id == app_id)
                 and Trainer.practice_candidate(s, favorites_only)
-                and (category is None or s.category.casefold() in category)]
+                and (category is None or s.category.casefold() in category)
+                and (ids is None or s.id in ids)]
+
+    def np_dialog_shortcuts(self, app_id=None, *, all_apps=False, categories=None):
+        return self.needs_practice_training_scope(
+            app_id, all_apps=all_apps, categories=categories)["trainable"]
 
     def choose_training(self):
         if self.training_app:
@@ -4467,18 +4445,39 @@ class MainWindow(finder.SearchWindow):
         if not available:
             QMessageBox.information(self,"Train", "Enable at least one unmuted shortcut to start training.")
             return
+        self.refresh_needs_practice_stats()
+        catalog_scope = self.needs_practice_training_scope(all_apps=True)
         dialog=QDialog(self); dialog.setWindowTitle("Train"); dialog.setMinimumWidth(420)
         dialog.setObjectName("trainingDialog")
         layout=QVBoxLayout(dialog)
         title=QLabel("Choose how to train"); title.setObjectName("heading"); layout.addWidget(title)
-        favorites=QCheckBox("Favorites only")
         favorite_apps={s.app_id for s in available if s.favorite}
+        scope_row=QHBoxLayout(); scope_row.setSpacing(10)
+        favorites=ModeButton("Favorites only")
+        needs=ModeButton("Needs Practice only")
+        all_activated=ModeButton("All activated")
+        scope_group=QButtonGroup(dialog); scope_group.setExclusive(True)
+        for button in (favorites, needs, all_activated):
+            button.setCheckable(True)
+            scope_group.addButton(button); scope_row.addWidget(button)
         favorites.setEnabled(bool(favorite_apps))
-        layout.addWidget(favorites)
+        needs.setEnabled(bool(catalog_scope["trainable"]) and not catalog_scope["unavailable"])
+        all_activated.setChecked(True)
+        layout.addLayout(scope_row)
         if not favorite_apps:
             note=QLabel("Check Favorite on an enabled shortcut to train with favorites.")
             note.setWordWrap(True)
             layout.addWidget(note)
+        needs_note=QLabel()
+        needs_note.setWordWrap(True)
+        if catalog_scope["unavailable"]:
+            needs_note.setText("Practice scores are not available.")
+        elif not catalog_scope["listed"]:
+            needs_note.setText("No shortcuts are on the Needs Practice list.")
+        elif not catalog_scope["trainable"]:
+            needs_note.setText("Every shortcut on the Needs Practice list is turned off.")
+        if not needs.isEnabled():
+            layout.addWidget(needs_note)
         layout.addWidget(QLabel("Choose an application, then switch to it to begin."))
         mode_buttons=QHBoxLayout(); mode_buttons.setSpacing(10)
         random_button=ModeButton("Random app"); choose_button=ModeButton("Choose app")
@@ -4497,21 +4496,35 @@ class MainWindow(finder.SearchWindow):
         layout.addWidget(categories)
         all_categories=QCheckBox("Select all categories"); all_categories.setChecked(True)
         layout.addWidget(all_categories)
+        summary=QLabel(); summary.setWordWrap(True); summary.hide(); layout.addWidget(summary)
+        def checked_categories():
+            return {categories.item(i).data(Qt.UserRole) for i in range(categories.count())
+                    if categories.item(i).checkState()==Qt.Checked}
         def select_all_categories(checked):
             categories.blockSignals(True)
             for i in range(categories.count()):
                 categories.item(i).setCheckState(Qt.Checked if checked else Qt.Unchecked)
             categories.blockSignals(False)
+            update_needs_summary()
         def update_all_categories(item):
             all_categories.blockSignals(True)
             all_categories.setChecked(all(categories.item(i).checkState()==Qt.Checked for i in range(categories.count())))
             all_categories.blockSignals(False)
+            update_needs_summary()
         all_categories.toggled.connect(select_all_categories)
         categories.itemChanged.connect(update_all_categories)
+        def dialog_candidates(selected_app, favorites_only):
+            if needs.isChecked():
+                if random_button.isChecked():
+                    return self.np_dialog_shortcuts(all_apps=True)
+                if selected_app is None:
+                    return []
+                return self.np_dialog_shortcuts(selected_app)
+            return self.training_candidates(selected_app, favorites_only=favorites_only)
         def refresh_categories():
-            app_id=SYSTEM if random_button.isChecked() else applications.currentData()
+            selected=SYSTEM if random_button.isChecked() else applications.currentData()
             names={}
-            for shortcut in self.training_candidates(app_id,favorites_only=favorites.isChecked()):
+            for shortcut in dialog_candidates(selected, favorites.isChecked()):
                 names.setdefault(shortcut.category.casefold(), shortcut.category)
             categories.blockSignals(True)
             categories.clear()
@@ -4523,28 +4536,97 @@ class MainWindow(finder.SearchWindow):
                 categories.addItem(item)
             categories.blockSignals(False)
             all_categories.blockSignals(True); all_categories.setChecked(True); all_categories.blockSignals(False)
+            update_needs_summary()
         applications.currentIndexChanged.connect(refresh_categories)
         eligible_ids={s.app_id for s in available} | {SYSTEM}
         def refresh_training_apps():
             previous=applications.currentData()
-            ids=favorite_apps if favorites.isChecked() else eligible_ids
+            if needs.isChecked():
+                ids=self.needs_practice_training_scope(all_apps=True)["apps"]
+            else:
+                ids=favorite_apps if favorites.isChecked() else eligible_ids
             applications.blockSignals(True)
             applications.clear()
             for app in sorted(self.apps.values(),key=lambda a:a.name.casefold()):
                 if app.id in ids:
                     applications.addItem(self.app_icon(app.id),app.name,app.id)
-            applications.setCurrentIndex(max(0,applications.findData(previous)))
+            index=applications.findData(previous)
+            applications.setCurrentIndex(index if index >= 0 else (0 if applications.count() else -1))
             applications.blockSignals(False)
             refresh_categories()
-        favorites.toggled.connect(refresh_training_apps)
+        def one_app_summary(selected, category):
+            trained=self.needs_practice_training_scope(selected, categories=category)
+            turned=self.needs_practice_training_scope(selected)["turned_off"]
+            count=len(trained["trainable"])
+            if count == 0:
+                return "No shortcuts match these choices.", False
+            noun="shortcut" if count == 1 else "shortcuts"
+            text=f"Trains {count} {noun}."
+            if turned == 1:
+                text += " 1 more is turned off and will be skipped."
+            elif turned > 1:
+                text += f" {turned} more are turned off and will be skipped."
+            return text, True
+        def update_needs_summary():
+            hard_note.setVisible(needs.isChecked() and not hard_mode.isChecked())
+            if not needs.isChecked():
+                summary.hide()
+                start.setEnabled(True)
+                dialog.adjustSize()
+                return
+            summary.show()
+            category=checked_categories()
+            if random_button.isChecked():
+                matching=self.needs_practice_training_scope(
+                    all_apps=True, categories=category)["apps"]
+                if not matching:
+                    summary.setText("No shortcuts match these choices.")
+                    start.setEnabled(False)
+                elif len(matching) == 1:
+                    text, enabled=one_app_summary(next(iter(matching)), category)
+                    summary.setText(text)
+                    start.setEnabled(enabled)
+                else:
+                    summary.setText(f"Picks one of {len(matching)} applications with shortcuts to train.")
+                    start.setEnabled(True)
+            else:
+                selected=applications.currentData()
+                if selected is None:
+                    summary.setText("No shortcuts match these choices.")
+                    start.setEnabled(False)
+                else:
+                    text, enabled=one_app_summary(selected, category)
+                    summary.setText(text)
+                    start.setEnabled(enabled)
+            dialog.adjustSize()
         def mode_changed(checked):
             applications.setVisible(choose_button.isChecked())
             refresh_categories()
             dialog.adjustSize()
         choose_button.toggled.connect(mode_changed)
-        refresh_training_apps()
+        hard_before_needs=[self.training_hard_default]
+        hard_saved_for_needs=[False]
+        def scope_changed(_checked=False):
+            if needs.isChecked():
+                if not hard_saved_for_needs[0]:
+                    hard_before_needs[0]=hard_mode.isChecked()
+                    hard_saved_for_needs[0]=True
+                hard_mode.setChecked(True)
+            elif hard_saved_for_needs[0]:
+                hard_mode.setChecked(hard_before_needs[0])
+                hard_saved_for_needs[0]=False
+            refresh_training_apps()
+        favorites.toggled.connect(scope_changed)
+        needs.toggled.connect(scope_changed)
+        all_activated.toggled.connect(scope_changed)
         hard_mode=QCheckBox("Hard mode · hide the shortcut keys")
-        hard_mode.setChecked(self.training_hard); layout.addWidget(hard_mode)
+        hard_mode.setChecked(self.training_hard_default)
+        layout.addWidget(hard_mode)
+        hard_note=QLabel("Practice with the keys showing is not scored, so your Needs Practice list will not change.")
+        hard_note.setWordWrap(True)
+        hard_note.hide()
+        layout.addWidget(hard_note)
+        hard_mode.toggled.connect(lambda _: update_needs_summary())
         time_row=QHBoxLayout()
         time_label=QLabel("Time per shortcut (seconds)")
         time_row.addWidget(time_label)
@@ -4561,7 +4643,8 @@ class MainWindow(finder.SearchWindow):
         seconds.setFixedHeight(start.sizeHint().height())
         buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject)
         time_row.addWidget(buttons); layout.addLayout(time_row)
-        configure_dialog_keyboard(dialog, favorites, random_button, choose_button, applications,
+        refresh_training_apps()
+        configure_dialog_keyboard(dialog, favorites, needs, all_activated, random_button, choose_button, applications,
                                   categories, all_categories, hard_mode, seconds, start,
                                   buttons.button(QDialogButtonBox.Cancel))
         if dialog.exec() != QDialog.Accepted:
@@ -4569,31 +4652,71 @@ class MainWindow(finder.SearchWindow):
         category={categories.item(i).data(Qt.UserRole) for i in range(categories.count())
                   if categories.item(i).checkState()==Qt.Checked}
         favorites_only=favorites.isChecked()
+        needs_only=needs.isChecked()
+        session_ids=None
+        if needs_only:
+            self.refresh_needs_practice_stats()
+            if self.needs_practice_error:
+                QMessageBox.information(self,"Train", "Could not load practice scores. Training did not start.")
+                return
         if random_button.isChecked():
-            matching_ids={s.app_id for s in self.training_candidates(SYSTEM,category,favorites_only)}
-            if matching_ids and not favorites_only:
-                matching_ids.add(SYSTEM)
+            if needs_only:
+                matching_ids=self.needs_practice_training_scope(
+                    all_apps=True, categories=category)["apps"]
+            else:
+                matching_ids={s.app_id for s in self.training_candidates(SYSTEM,category,favorites_only)}
+                if matching_ids and not favorites_only:
+                    matching_ids.add(SYSTEM)
             matching_apps=[app for app in self.apps.values() if app.id in matching_ids]
         else:
             selected=applications.currentData()
-            matching_apps=[self.apps[selected]] if self.training_candidates(selected,category,favorites_only) else []
+            if needs_only:
+                matching_apps=([self.apps[selected]] if selected in self.apps and
+                               self.np_dialog_shortcuts(selected, categories=category)
+                               else [])
+            else:
+                matching_apps=[self.apps[selected]] if selected in self.apps and self.training_candidates(selected,category,favorites_only) else []
         if not matching_apps:
-            QMessageBox.information(self,"Train", "Select at least one category with enabled, unmuted shortcuts.")
+            QMessageBox.information(
+                self,"Train",
+                "No shortcuts match these choices." if needs_only
+                else "Select at least one category with enabled, unmuted shortcuts.")
             return
-        app_id = random.choice(matching_apps).id if random_button.isChecked() else matching_apps[0].id
+        chosen = random.choice(matching_apps).id if random_button.isChecked() else matching_apps[0].id
+        if needs_only:
+            session_ids=frozenset(
+                s.id for s in self.np_dialog_shortcuts(chosen, categories=category))
+            if not session_ids:
+                QMessageBox.information(self,"Train", "No shortcuts match these choices.")
+                return
         self.settle_passive_prompt("interrupt", use_five_second_rule=True)
         self.cancel_prompt()
         self.stop_capture()
         self.observer.training=True
         self.trainer.paused=False
-        self.training_app=app_id; self.training_score=0; self.training_last=None
+        self.training_app=chosen; self.training_score=0; self.training_last=None
         self.training_category=category
         self.training_favorites_only=favorites_only
+        self.training_ids=session_ids
+        self.training_missed=0
+        self.training_timeout_start=None
         self.training_hard=hard_mode.isChecked(); self.training_seconds=int(seconds.value())
+        if not needs_only:
+            self.training_hard_default=self.training_hard
         self.train_button.setText("Stop Training")
         self.layout_footer()
-        self.status.setText(f"Training ready · switch to {self.apps[app_id].name} to begin")
-        QMessageBox.information(self,"Training ready",f"Switch to {self.apps[app_id].name} to begin. You have {self.training_seconds} seconds for each shortcut.\n\nClick Less blocks the requested shortcut. Other shortcuts still work in the active app.")
+        self.status.setText(f"Training ready · switch to {self.apps[chosen].name} to begin")
+        if needs_only:
+            count=len(session_ids)
+            noun="shortcut" if count == 1 else "shortcuts"
+            QMessageBox.information(
+                self,"Training ready",
+                f"Switch to {self.apps[chosen].name} to begin. This session has {count} Needs Practice {noun}, "
+                f"with {self.training_seconds} seconds for each.\n\n"
+                "If you miss one, training continues with another. To finish, return to Click Less and choose Stop Training.\n\n"
+                "Click Less blocks the requested shortcut. Other shortcuts still work in the active app.")
+        else:
+            QMessageBox.information(self,"Training ready",f"Switch to {self.apps[chosen].name} to begin. You have {self.training_seconds} seconds for each shortcut.\n\nClick Less blocks the requested shortcut. Other shortcuts still work in the active app.")
 
     def arm_prompt(self, prompt):
         training=bool(self.training_app)
@@ -4609,17 +4732,52 @@ class MainWindow(finder.SearchWindow):
         self.reminder.hide()
         self.score_session=None
 
+    def training_heading(self):
+        parts=["Training"]
+        if self.training_ids is not None:
+            parts.append("Needs Practice")
+        if self.training_hard:
+            parts.append("Hard mode")
+        parts.append(f"{self.training_score} successful")
+        return " · ".join(parts)
+
+    def handle_training_timeout(self, foreground):
+        prompt=self.trainer.pending
+        if not self.training_app or not prompt:
+            return
+        if self.training_ids is None:
+            self.finish_training("Time is up")
+            return
+        started=prompt.started
+        missed_id=prompt.shortcut.id
+        self.settle_train_prompt("fail")
+        self.training_missed += 1
+        self.training_last=missed_id
+        self.training_skipped=True
+        self.cancel_prompt()
+        now=time.monotonic()
+        if self.training_timeout_start is None:
+            self.training_timeout_start=started
+        elif foreground and foreground.idle_seconds >= now - self.training_timeout_start:
+            self.finish_training("Training stopped because there was no keyboard or mouse input.")
+            return
+        else:
+            self.training_timeout_start=started
+        self.training_tick(foreground)
+
     def skip_training(self):
         prompt=self.trainer.pending
         if not self.training_app or not prompt:
             return
         if time.monotonic()>=prompt.deadline:
-            self.settle_train_prompt("fail")
-            self.finish_training("Time is up")
+            self.handle_training_timeout(self.observer.foreground())
             return
         self.training_last=prompt.shortcut.id
         self.training_skipped=True
+        self.training_timeout_start=None
         self.settle_train_prompt("skip")
+        if self.training_ids is not None:
+            self.training_missed += 1
         self.cancel_prompt()
         self.training_tick(self.observer.foreground())
 
@@ -4628,32 +4786,48 @@ class MainWindow(finder.SearchWindow):
             return
         app_name=self.apps[self.training_app].name
         score=self.training_score
+        needs_practice_session=self.training_ids is not None
+        open_prompt=self.trainer.pending is not None
         if reason=="Time is up":
             self.settle_train_prompt("fail")
         elif self.trainer.pending and self.score_session and not self.score_session["recorded"]:
             self.settle_train_prompt("fail")
+        if needs_practice_session and open_prompt:
+            self.training_missed += 1
+        missed=self.training_missed
         self.cancel_prompt()
         self.training_app=None; self.training_last=None; self.training_category=None
+        self.training_ids=None
+        self.training_timeout_start=None
+        self.training_hard=self.training_hard_default
         self.observer.training=False
         self.trainer.configure(self.practice_settings)
         self.reminder.skip_button.hide()
         self.train_button.setText("Train now")
         self.layout_footer()
         self.status.setText(f"Training ended · {score} successful shortcuts")
-        QMessageBox.information(self,"Training complete",f"{reason}\n\n{app_name}: {score} successful shortcut{'s' if score != 1 else ''}.")
+        success=f"{score} successful shortcut{'s' if score != 1 else ''}"
+        if needs_practice_session:
+            QMessageBox.information(self,"Training complete",f"{reason}\n\n{app_name}: {success}, {missed} missed.")
+        else:
+            QMessageBox.information(self,"Training complete",f"{reason}\n\n{app_name}: {success}.")
 
     def training_tick(self, foreground):
         pending=self.trainer.pending
         if pending:
             if time.monotonic() >= pending.deadline:
-                self.finish_training("Time is up")
+                self.handle_training_timeout(foreground)
             else:
                 self.reminder.countdown()
             return
-        candidates=self.training_candidates(self.training_app,self.training_category,self.training_favorites_only)
+        candidates=self.training_candidates(
+            self.training_app,self.training_category,self.training_favorites_only,ids=self.training_ids)
         if not candidates:
-            self.finish_training("No eligible favorites remain in the selected categories" if self.training_favorites_only
-                                 else "No enabled, unmuted shortcuts remain in the selected categories")
+            if self.training_ids is not None:
+                self.finish_training("None of this session's shortcuts are available any more.")
+            else:
+                self.finish_training("No eligible favorites remain in the selected categories" if self.training_favorites_only
+                                     else "No enabled, unmuted shortcuts remain in the selected categories")
             return
         if not foreground or foreground.pid == os.getpid() or not foreground.executable:
             return
@@ -4676,7 +4850,7 @@ class MainWindow(finder.SearchWindow):
         self.reminder.skip_button.show()
         self.reminder.present(prompt,target.name,hard_mode=self.training_hard)
         self.begin_score_prompt(prompt, "train", "hide", self.training_seconds)
-        self.reminder.heading.set_full_text(f"Training{' · Hard mode' if self.training_hard else ''} · {self.training_score} successful")
+        self.reminder.heading.set_full_text(self.training_heading())
 
     def tick(self):
         foreground=self.observer.foreground()

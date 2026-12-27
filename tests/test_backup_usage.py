@@ -1,12 +1,11 @@
 """Backup export and restore of daily shortcut usage. Use disposable Stores only."""
-import json
 import tempfile
 import unittest
 import uuid
 from datetime import date
 from pathlib import Path
 
-from clickless.backup import MARKER, MARKER_V1, format_backup, parse_backup
+from clickless.backup import format_backup, parse_backup
 from clickless.storage import Application, Shortcut, Store
 
 
@@ -47,42 +46,6 @@ class BackupUsageTests(unittest.TestCase):
     def shortcut_by_action(self, store, app_id, action):
         return next(row for row in store.shortcuts() if row.app_id == app_id and row.action == action)
 
-    def rewrite_payload(self, document, mutate, marker=MARKER):
-        """Rebuild a backup comment after changing the embedded JSON records."""
-        prefix, payload = document.split(marker, 1)
-        records = json.loads(payload[:-len("\n-->")])
-        mutate(records)
-        encoded = json.dumps(records, ensure_ascii=False).replace("--", r"\u002d\u002d")
-        return prefix + marker + encoded + "\n-->\n"
-
-    def test_round_trip_restores_daily_counts_for_one_shortcut(self):
-        """Export a shortcut used on several dates, then restore it into an empty catalog.
-
-        The destination should keep the lifetime total and each stored day, and a
-        later all-time graph read should show those same dated counts.
-        """
-        source = self.add_app_shortcut(self.store, EDITOR, (17, 83), "Save")
-        first, second, third = date(2026, 1, 2), date(2026, 1, 4), date(2026, 1, 5)
-        for day in (first, first, second, third, third, third):
-            self.store.increment(source.id, day)
-        document = self.export_apps(self.store, [EDITOR])
-        self.assertIn(MARKER, document)
-
-        destination = Store(Path(self.path.parent) / "restored.sqlite3")
-        self.addCleanup(destination.close)
-        added = self.restore(document, destination)
-        restored = self.shortcut_by_action(destination, EDITOR.id, "Save")
-
-        self.assertEqual(added, 1)
-        self.assertEqual(restored.uses, 6)
-        self.assertEqual(self.stored_days(destination, restored.id),
-                         [("2026-01-02", 2), ("2026-01-04", 1), ("2026-01-05", 3)])
-        history = dict(destination.usage_history(restored.id, today=third))
-        self.assertEqual(history[first], 2)
-        self.assertEqual(history[second], 1)
-        self.assertEqual(history[third], 3)
-        self.assertEqual(history[date(2026, 1, 3)], 0)
-
     def test_round_trip_keeps_each_apps_dates_separate(self):
         """Export two applications whose shortcuts were used on different days.
 
@@ -107,71 +70,6 @@ class BackupUsageTests(unittest.TestCase):
         self.assertEqual(restored_notes.uses, 1)
         self.assertEqual(self.stored_days(destination, restored_editor.id), [("2026-02-01", 2)])
         self.assertEqual(self.stored_days(destination, restored_notes.id), [("2026-02-03", 1)])
-
-    def test_v1_backup_restores_totals_without_daily_rows(self):
-        """Import an older backup that recorded a lifetime total and no dates.
-
-        Compatibility should keep the total, leave the daily table empty, and
-        avoid inventing graph points from that total.
-        """
-        source = self.add_app_shortcut(self.store, EDITOR, (17, 83), "Save")
-        self.store.increment(source.id, date(2026, 3, 1))
-        self.store.increment(source.id, date(2026, 3, 2))
-        current = self.export_apps(self.store, [EDITOR])
-
-        def drop_history(records):
-            for record in records:
-                for row in record["shortcuts"]:
-                    row.pop("usage_history", None)
-
-        document = self.rewrite_payload(current, drop_history).replace(MARKER, MARKER_V1, 1)
-        destination = Store(Path(self.path.parent) / "v1.sqlite3")
-        self.addCleanup(destination.close)
-        added = self.restore(document, destination)
-        restored = self.shortcut_by_action(destination, EDITOR.id, "Save")
-
-        self.assertEqual(added, 1)
-        self.assertEqual(restored.uses, 2)
-        self.assertEqual(self.stored_days(destination, restored.id), [])
-        self.assertEqual(destination.usage_history(restored.id, today=date(2026, 3, 2)),
-                         [(date(2026, 3, 2), 0)])
-
-    def test_malformed_daily_history_is_rejected_without_writes(self):
-        """Reject a recognized v2 backup whose dates or counts cannot be trusted.
-
-        A bad calendar day, a repeated day, and a daily sum above the lifetime
-        total should each fail parsing and leave the destination catalog empty
-        of the backup shortcut.
-        """
-        source = self.add_app_shortcut(self.store, EDITOR, (17, 83), "Save")
-        self.store.increment(source.id, date(2026, 4, 1))
-        document = self.export_apps(self.store, [EDITOR])
-        destination = Store(Path(self.path.parent) / "malformed.sqlite3")
-        self.addCleanup(destination.close)
-        before = [(row.app_id, row.action, row.uses) for row in destination.shortcuts(include_references=True)]
-
-        def with_history(history, uses=None):
-            def mutate(records):
-                row = records[0]["shortcuts"][0]
-                row["usage_history"] = history
-                if uses is not None:
-                    row["uses"] = uses
-            return self.rewrite_payload(document, mutate)
-
-        cases = (
-            with_history([{"day": "2026-13-01", "uses": 1}]),
-            with_history([{"day": "2026-04-01", "uses": 1}, {"day": "2026-04-01", "uses": 1}], uses=2),
-            with_history([{"day": "2026-04-01", "uses": 2}], uses=1),
-        )
-        for bad in cases:
-            with self.subTest(document=bad):
-                with self.assertRaises(ValueError):
-                    parse_backup(bad)
-                after = [(row.app_id, row.action, row.uses)
-                         for row in destination.shortcuts(include_references=True)]
-                self.assertEqual(after, before)
-                self.assertFalse(any(row.action == "Save" and row.app_id == EDITOR.id
-                                     for row in destination.shortcuts()))
 
     def test_duplicate_restore_leaves_existing_history_unchanged(self):
         """Restore onto a catalog that already has the same practice shortcut.

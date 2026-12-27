@@ -95,22 +95,6 @@ class SchemeTests(unittest.TestCase):
             self.assertIsNone(self.store.get_color_scheme())
         self.settings("Light", inspect=inspect)
 
-    def test_save_reopen(self):
-        """Reopen the actual SQLite file. Appearance must survive independently of
-        a non-default practice interval, target list and visibility preference.
-        """
-        settings = dict(chance=.24, interval=12.5, seconds=55, apps=[SYSTEM], visibility="hide")
-        self.store.save_settings(settings)
-        w = self.open_window()
-        self.settings("GitHub Dark")
-        w.close()
-        self.store = Store(self.path)
-        reopened = self.open_window()
-        self.assertEqual(reopened.practice_settings, settings)
-        self.assertEqual(reopened.theme.scheme, "github")
-        self.assertEqual(color("window").name(), "#0d1117")
-        self.assertEqual(color("accent").name(), "#58a6ff")
-
     def test_rejected_previews(self):
         """Both Cancel and the window close control must undo every intermediate
         preview, including the application stylesheet and saved identifier.

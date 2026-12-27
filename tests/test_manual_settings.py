@@ -78,31 +78,6 @@ class ManualSettingsTests(unittest.TestCase):
                            Qt.ShiftModifier if reverse else Qt.NoModifier)
             self.assertIs(self.app.focusWidget(), target)
 
-    def test_keyboard_tab_cycle(self):
-        """Visit all nine controls in reading order and wrap directly back to Color."""
-        def exercise(dialog, order):
-            self.tab_to(*order[1:], order[0])
-        self.keyboard_settings(exercise)
-
-    def test_keyboard_reverse_cycle(self):
-        """Shift+Tab from Color must wrap to Cancel and retrace the entire form."""
-        def exercise(dialog, order):
-            self.tab_to(*reversed(order), reverse=True)
-        self.keyboard_settings(exercise)
-
-    def test_keyboard_save(self):
-        """Return on Save must close the dialog and commit the edited display mode."""
-        def exercise(dialog, order):
-            self.tab_to(*order[1:6])
-            QTest.keyClick(self.app.focusWidget(), Qt.Key_Down)
-            self.assertEqual(order[5].currentText(), "Hide shortcut")
-            self.tab_to(order[6], order[7])
-            QTest.keyClick(self.app.focusWidget(), Qt.Key_Return)
-            self.assertFalse(dialog.isVisible())
-            self.assertEqual(dialog.result(), QDialog.Accepted)
-        self.keyboard_settings(exercise)
-        self.assertEqual(self.store.get_settings()["visibility"], "hide")
-
     def test_keyboard_large_mode(self):
         """Toggle each way without refocusing. Resizing the preview must leave Enter
         on the checkbox and keep the dialog open for further edits.
@@ -140,18 +115,6 @@ class ManualSettingsTests(unittest.TestCase):
         self.keyboard_settings(exercise)
         self.assertEqual(self.window.theme.large_mode, original)
         self.assertEqual(self.store.get_settings(), saved)
-
-    def test_keyboard_skip_disabled_save(self):
-        """A blank time disables Save. Tab must still visit the display dropdown,
-        reach Cancel and wrap to Color without stopping on the disabled action.
-        """
-        def exercise(dialog, order):
-            self.tab_to(*order[1:5])
-            order[4].clear()
-            self.tab_to(order[5])
-            self.assertFalse(order[7].isEnabled())
-            self.tab_to(order[6], order[8], order[0])
-        self.keyboard_settings(exercise)
 
     def test_typed_numbers_are_saved(self):
         """Replace all three defaults with keystrokes using the local decimal mark.

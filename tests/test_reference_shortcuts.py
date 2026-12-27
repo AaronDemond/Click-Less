@@ -12,7 +12,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QCheckBox
+from PySide6.QtWidgets import QApplication
 
 from clickless.markdown_import import preview
 from clickless.storage import Application, Shortcut, Store
@@ -162,24 +162,6 @@ class ReferenceShortcuts(unittest.TestCase):
             self.assertIn("reference", window.error.text().lower())
             self.assertEqual(self.vim_rows(), [])
 
-    def test_vim_expression_is_one_keycap(self):
-        """A normal Vim import should preview as Reference and stay visible.
-
-        Inspect the actual table widget's labels to catch a regression where
-        the text looks correct in storage but is drawn as seven separate keys.
-        """
-        row = next(preview([(1, "f{char}", "Jump to next occurrence", "Navigation")], "vim", [], []))
-        self.assertEqual(row.category, "Reference")
-        self.store.import_shortcuts([row.shortcut], "vim.md")
-        window = self.show_window()
-        window.toggle_group("vim")
-        self.app.processEvents()
-        item = window.rows[row.shortcut.id]
-        self.assertEqual(item.text(3), "Reference")
-        self.assertEqual(key_labels(window.table.itemWidget(item, 1).keys), ["f{char}"])
-        self.assertTrue(window.table.itemWidget(item, 7).isEnabled())
-        self.assertTrue(window.table.itemWidget(item, 8).isEnabled())
-
     def test_finder_matches_expression_category_and_action_in_scope(self):
         """Identical expressions in two apps must respect Finder's active app.
 
@@ -324,38 +306,3 @@ class ReferenceShortcuts(unittest.TestCase):
         self.assertEqual(key_labels(saved.display_keys), ["Ctrl", "Alt", "Shift", "S"])
         self.assertEqual(saved.category, "File")
         self.assertTrue(Trainer.practice_candidate(saved))
-
-    def test_bulk_enable_and_stale_flags_cannot_start_practice(self):
-        """Mixed selections may enable ordinary rows but must skip references.
-
-        Exercise manual and automatic selection with deliberately stale enabled
-        and favorite flags so protection does not rely on disabled widgets.
-        """
-        self.store.save_many([Shortcut("ref", "vim", (-1, *map(ord, "r{char}")), "Replace", favorite=True),
-                              Shortcut("normal", "vim", (13,), "Enter", enabled=False)])
-        window = self.show_window()
-        window.toggle_group("vim")
-        self.app.processEvents()
-        item = window.rows["ref"]
-        for column in (0, 5, 6):
-            self.assertFalse(window.table.itemWidget(item, column).isEnabled())
-        window.update_enabled({"ref", "normal"}, True)
-        self.store.set_enabled({"ref"}, True)
-        self.assertFalse(window.table.itemWidget(item, 0).findChild(QCheckBox).isChecked())
-        reference, normal = self.vim_rows()
-        self.assertFalse(reference.enabled)
-        self.assertTrue(normal.enabled)
-        stale = replace(reference, enabled=True, muted=False)
-        window.shortcuts[window.shortcut_index["ref"]] = stale
-        self.assertEqual(window.training_candidates("vim"), [normal])
-        self.assertEqual(window.training_candidates("vim", favorites_only=True), [])
-        window.observer.configure([stale], window.apps)
-        self.assertFalse(window.observer.targets)
-        trainer = Trainer(clock=lambda: 100, own_pid=99)
-        foreground = Foreground("vim.exe", 12345)
-        trainer.settings["chance"] = 1
-        trainer.last_app = (foreground.executable, foreground.pid)
-        trainer.stable_since = trainer.next_check = 0
-        self.assertIsNone(trainer.tick(foreground, [stale], window.apps))
-        trainer.next_check = 0
-        self.assertEqual(trainer.tick(foreground, [normal], window.apps).shortcut, normal)

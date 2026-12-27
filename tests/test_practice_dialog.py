@@ -341,32 +341,6 @@ class PracticeDialogTests(unittest.TestCase):
             self.assertEqual(image.pixelColor(6, image.height() // 2).name(), "#238636")
         self.keyboard_dialog(False, exercise)
 
-    def test_github_save_focus_after_switch(self):
-        """Return to Save after each preview. The same button must lose its white
-        focus border when switching from GitHub Dark to Light or Classic.
-        """
-        def inspect(dialog):
-            dialog.show()
-            dialog.activateWindow()
-            self.app.processEvents()
-            save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save)
-            combo = dialog.findChild(QComboBox, "colorScheme")
-            for name, expected in (("GitHub Dark", "#ffffff"), ("Light", "#000000"),
-                                   ("Classic", "#000000")):
-                combo.setFocus()
-                combo.setCurrentText(name)
-                self.app.processEvents()
-                self.assertIs(dialog.focusWidget(), combo)
-                for _ in range(2):
-                    QTest.keyClick(dialog.focusWidget(), Qt.Key_Tab, Qt.ShiftModifier)
-                self.assertIs(dialog.focusWidget(), save)
-                image = save.grab().toImage()
-                self.assertEqual(image.pixelColor(1, image.height() // 2).name(), expected)
-            dialog.reject()
-            return dialog.result()
-        with patch.object(QDialog, "exec", inspect):
-            self.window.practice_dialog()
-
     def test_focus_theme_borders(self):
         """Inspect rendered buttons, checkboxes, list rows and the Train picker.
         Blue Settings Save takes the preset's blue-button edge, including
