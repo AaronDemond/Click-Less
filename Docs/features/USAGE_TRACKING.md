@@ -6,7 +6,8 @@ Times Used measures matching ordinary keyboard input while Click Less runs. It i
 
 | Responsibility | Source and symbols | State |
 | --- | --- | --- |
-| Observe and exclude modes | [windows.py](../../clickless/windows.py): `observe_usage` | Observer flags and interception result |
+| Observe and exclude modes | [windows.py](../../clickless/windows.py): `observe_usage`, `text_input_focused` | Observer flags, interception result, Win32 caret/class check and UI Automation focused-element check |
+| Classify text-field typing | [usage.py](../../clickless/usage.py): `text_field_typing` | Key set and translated character for the current press |
 | Match saved keys | [usage.py](../../clickless/usage.py): `UsageMatcher` | Chord maps, sequence tries and current prefix nodes |
 | Persist and repaint | [ui.py](../../clickless/ui.py): `record_usage`; [storage.py](../../clickless/storage.py): `increment` | Total and daily counts in one transaction |
 | Display history | [usage_dialog.py](../../clickless/usage_dialog.py): `UsageDialog`, `DailyChart` | Per-dialog shortcut ID and selected range |
@@ -19,7 +20,9 @@ A same-ID discovery refresh can update the stored executable spelling used for t
 
 The matcher rejects missing foreground/executable and Click Less's own process. Sequence progress resets on executable/PID change. Prefix nodes support overlapping saved sequences without keeping a general text log. Blocked practice input, training and recording reset matching state. Global Finder and performed-search capture also reset ordinary matching in their hook paths.
 
-The hook ignores injected keystrokes. OS hook behavior, keyboard layouts and protected/elevated applications remain platform constraints.
+When `text_input_focused` reports a text field, `observe_usage` ignores ordinary field typing and resets matching state. That detector always runs `win32_text_input_focused` and `uia_text_input_focused`. Either hit is enough. Win32 treats a known edit class or a live caret as text entry. UI Automation treats a focused Edit, a class containing `textbox` or `urlbar-input`, or a writable ComboBox or Document as text entry. A read-only page Document is not a text field. `text_field_typing` treats a press as field typing when it produces a printable character, including Shift-typed letters and symbols, or when it is Space, Enter, Tab, Backspace, Delete, an arrow, Home or End. Shift+Arrow is field typing. Ctrl, Alt and Win combinations still match, except AltGr text. Typed sequences typed into a detected field do not count, and those ignored characters cannot finish a later sequence. If both detectors are unsure, matching continues as before. See [0006](../decisions/0006-ignore-text-field-typing-in-times-used.md).
+
+The hook ignores injected keystrokes. OS hook behavior, keyboard layouts and protected/elevated applications remain platform constraints. Custom editors that expose neither a Win32 text-field signal nor a UI Automation text-input element can still count typed keys; that detection limit is recorded in [gaps and disagreements](../KNOWN_ISSUES.md#text-field-usage-detection).
 
 ## Persistence and graph behavior
 
@@ -39,6 +42,6 @@ Two metadata markers distinguish legacy practice-inflated counts from later dail
 
 ## Evidence and repeatable check
 
-[UsageGraphTests](../../tests/test_usage_graph.py) asserts migration/restart accumulation, chronological dates, all empty ranges, leap-day/idle gaps and isolation between two open-graph event sources. [BackupUsageTests](../../tests/test_backup_usage.py) asserts that a v2 backup round-trip restores stored days for later `usage_history` reads, while a v1 backup leaves the daily table empty. [TrainerTests.test_usage_sequences_stay_in_one_app_and_support_aliases](../../tests/test_core.py) asserts sequence scope changes and aliases. [UiTests.test_usage_is_saved_and_refreshed](../../tests/test_ui.py) covers mode exclusions and disabled-row counts.
+[UsageGraphTests](../../tests/test_usage_graph.py) asserts migration/restart accumulation, chronological dates, all empty ranges, leap-day/idle gaps and isolation between two open-graph event sources. [BackupUsageTests](../../tests/test_backup_usage.py) asserts that a v2 backup round-trip restores stored days for later `usage_history` reads, while a v1 backup leaves the daily table empty. [TrainerTests.test_usage_sequences_stay_in_one_app_and_support_aliases](../../tests/test_core.py) asserts sequence scope changes and aliases. [UiTests.test_usage_is_saved_and_refreshed](../../tests/test_ui.py) covers mode exclusions and disabled-row counts. [TextFieldUsageTests](../../tests/test_text_field_usage.py) asserts that detected text-field typing does not increment Times Used, combination shortcuts still count, unsure detection keeps counting, ignored sequence characters do not carry over, and a prompt for a typeable character still leaves Times Used unchanged. The same file also asserts that a Firefox-style `urlbar-input` ComboBox is enough when Win32 misses, that a Win32 hit still ignores typing when UI Automation misses, that both detectors always run, that a UI Automation Edit counts as text input, that a read-only Document does not, and that a UI Automation failure falls back to the Win32 result.
 
 A repeatable isolated check can increment two saved rows on explicit synthetic dates, open one graph, and emit usage for both IDs. Confirm only the matching graph changes and totals survive reopening. Native observation requires a separately approved Windows check; the direct signal test does not install a keyboard hook.

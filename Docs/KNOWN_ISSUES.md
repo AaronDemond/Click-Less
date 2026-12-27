@@ -81,6 +81,12 @@ Existing tests establish selected focus, naming, layout, wrapping and palette be
 
 Offscreen UI fixtures disable monitoring/discovery. Direct matcher/interception assertions do not prove the full Windows hook's behavior for every modifier/layout or elevated target. See [accessibility](ui/ACCESSIBILITY.md) and [event handling](patterns/EVENT_HANDLING.md).
 
+## Text-field usage detection
+
+**Open limitation, native verification pending.** Win32 `GetGUIThreadInfo` missed Firefox's URL bar because that field is `MozillaWindowClass` with no Win32 caret. [WindowsObserver.text_input_focused](../clickless/windows.py) now always also asks UI Automation for the focused element. A live sample during that change saw the URL bar as a writable `urlbar-input` ComboBox. If both detectors are unsure, Times Used keeps ordinary matching. Custom editors that expose neither a Win32 text-field signal nor a UI Automation text-input element can still increment Times Used for typeable shortcuts.
+
+[TextFieldUsageTests](../tests/test_text_field_usage.py) stubs the counting rules and mocks Win32/UI Automation results for the dual-detector cases. Those assertions do not prove that every live Notepad, browser or Electron field is detected. See [usage tracking](features/USAGE_TRACKING.md) and [0006](decisions/0006-ignore-text-field-typing-in-times-used.md).
+
 ## Score V1 recall scoring
 
 These findings come from a read-only review of commit `7e1f684`. They are recorded for later handling. No fix or live Windows verification is claimed here.

@@ -22,6 +22,7 @@ The current suite uses Python unittest in [tests](../../tests). There is no dedi
 | Finder/ranking | [test_finder.py](../../tests/test_finder.py), [test_search.py](../../tests/test_search.py) | Scope changes, cancellation, keyboard lookup, keyword and actual model matches |
 | Controls/themes | [test_controls.py](../../tests/test_controls.py), [test_color_schemes.py](../../tests/test_color_schemes.py) | Layout/control state and preview/persistence/contrast cases |
 | Usage graph | [test_usage_graph.py](../../tests/test_usage_graph.py) | Daily persistence, dates, empty graphs, gaps and per-ID refresh |
+| Text-field usage | [test_text_field_usage.py](../../tests/test_text_field_usage.py) | Detected field typing is ignored, combinations still count, unsure detection keeps counting, prompt answers leave Times Used unchanged, and Win32 plus UI Automation both participate in detection |
 | Backup usage restore | [test_backup_usage.py](../../tests/test_backup_usage.py) | v2 daily-history round-trip, v1 totals-only import, malformed history rejection, duplicate skip, undated remainder and undo cascade |
 | Backup export headings | [test_backup_export_headings.py](../../tests/test_backup_export_headings.py) | H1 application headings, export-then-import field restore, multi-app restore, escaped application names and rejection of `##` backup headings |
 | Version merging | [test_app_version_merge.py](../../tests/test_app_version_merge.py) | Combined history, metadata preservation, rollback, retries, undo ownership and action-before-keys recipient selection. |

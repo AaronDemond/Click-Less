@@ -11,7 +11,7 @@
 | Automatic-practice running/favorites mode | MainWindow / Trainer | Current process/session | Running starts false; favorites scope is not saved with preferences. |
 | Prompt and sequence progress | `Trainer.pending`, `sequence_buffer` | Shared by automatic practice and Train, UI-controlled | Transient; Train takes precedence in `tick`. |
 | Answer reservation | [PracticeInterception](../../clickless/interception.py) | UI arms, completes or clears it. The hook checks it under lock. | Only automatic practice can retain it beyond the prompt for repeat suppression. |
-| Usage matching state | [UsageMatcher](../../clickless/usage.py) | Observer input path; replaced by `configure` | No persistence; resets on app/PID context changes or excluded input. |
+| Usage matching state | [UsageMatcher](../../clickless/usage.py) | Observer input path; replaced by `configure` | No persistence; resets on app/PID context changes, excluded input or ignored text-field typing. |
 | Train score, app, category, last shortcut, hard mode | MainWindow | Current process/training session | Not stored as usage; timer and candidate selection read these fields. |
 | Editor draft | Dialog widgets, `editing_id` and `practice_category` | Until save/reject | Saving creates/replaces Shortcut; cancelled draft is discarded. `practice_category` remembers the practice name while the row is classified as Reference in the editor. |
 | Catalog navigation | `MainWindow.selected_apps`, `active_app`, `app_anchor`, `app_tabs` and `folded_apps` | Window lifetime | The first app leads the stack. Its order is independent of saved sidebar order. Discovery remaps selected IDs and the range anchor. |

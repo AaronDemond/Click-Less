@@ -4,9 +4,40 @@ from collections import defaultdict
 
 from .storage import SYSTEM
 
+# Keys that edit or move through text even when they do not produce a character.
+TEXT_FIELD_VKS = frozenset({
+    8,   # Backspace
+    9,   # Tab
+    13,  # Enter
+    32,  # Space
+    35,  # End
+    36,  # Home
+    37, 38, 39, 40,  # Left, Up, Right, Down
+    46,  # Delete
+})
+
 
 def path_key(path):
     return os.path.normcase(os.path.abspath(path))
+
+
+def text_field_typing(keys, char=""):
+    """Return True when this press is ordinary text-field input, not a shortcut chord.
+
+    Printable characters, including Shift-typed letters and symbols, count as
+    typing. Space, Enter, Tab, Backspace, Delete, arrows, Home and End also
+    count. Ctrl, Alt and Win combinations stay shortcut input, except AltGr
+    text such as a layout-specific symbol.
+    """
+    pressed = frozenset(keys)
+    if 17 in pressed or 91 in pressed:
+        return False
+    produced = char if char and len(char) == 1 else ""
+    if produced and (produced.isprintable() or produced.isspace()):
+        return True
+    if 18 in pressed:
+        return False
+    return bool((pressed - {16}) & TEXT_FIELD_VKS)
 
 
 class UsageMatcher:

@@ -35,7 +35,7 @@ Choose the row closest to your task. Follow related links only as needed. For a 
 | Export or restore selected apps, including shortcut metadata and daily usage | [Backup and restore](features/BACKUP_RESTORE.md) | [Trust boundaries](security/BOUNDARIES.md), [usage tracking](features/USAGE_TRACKING.md) |
 | Schedule prompts while working | [Automatic practice](features/AUTOMATIC_PRACTICE.md) | [Input routing](patterns/EVENT_HANDLING.md) |
 | Run focused scored practice | [Train](features/TRAIN.md) | [Shared state](architecture/STATE_MANAGEMENT.md) |
-| Count real usage or inspect daily history | [Usage tracking](features/USAGE_TRACKING.md) | [Data access](patterns/DATA_ACCESS.md), [backup restore](features/BACKUP_RESTORE.md) |
+| Count real usage or inspect daily history | [Usage tracking](features/USAGE_TRACKING.md) | [Data access](patterns/DATA_ACCESS.md), [backup restore](features/BACKUP_RESTORE.md), [text-field rule](decisions/0006-ignore-text-field-typing-in-times-used.md) |
 | Look up actions or filter the main table | [Finder and search](features/FINDER.md) | [Cancellation](patterns/ASYNC_OPERATIONS.md) |
 | Preview Large mode, save or customize appearance | [Themes](features/THEMES.md) | [Design system](ui/DESIGN_SYSTEM.md), [accessibility](ui/ACCESSIBILITY.md) |
 
@@ -50,6 +50,7 @@ Copy the [decision template](decisions/TEMPLATE.md) to `decisions/NNNN-short-tit
 - [0003 · Include daily usage dates in backups](decisions/0003-backup-daily-usage-history.md) — Accepted; v2 payload stores dated counts, v1 imports remain totals-only. Heading compatibility was later revised by 0005.
 - [0004 · Prefer action matches before key-only matches](decisions/0004-merge-recipient-action-before-keys.md) — Accepted; merge recipients prefer keys and action, then action, then keys.
 - [0005 · Use H1 backup headings and reject H2 backups](decisions/0005-h1-backup-headings.md) — Accepted; current exports write `# AppName`, and recognized backups with `##` headings are rejected.
+- [0006 · Ignore text-field typing in Times Used](decisions/0006-ignore-text-field-typing-in-times-used.md) — Accepted; detected field typing is omitted, combinations still count, Win32 and UI Automation both run, and unsure detection keeps ordinary matching.
 
 ## Gaps
 All potential bugs or bugs that may have been introduced with new changes should have an entry in this file: [[KNOWN_ISSUES]]

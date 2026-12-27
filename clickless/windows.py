@@ -14,7 +14,7 @@ import time
 from .storage import Application, REFERENCE_PREFIX
 from .trainer import Foreground, Trainer, same_executable
 from .interception import PracticeInterception
-from .usage import UsageMatcher
+from .usage import UsageMatcher, text_field_typing
 
 MODIFIERS = {16:16,160:16,161:16,17:17,162:17,163:17,18:18,164:18,165:18,91:91,92:91}
 KEY_NAMES = {8:"Backspace",9:"Tab",13:"Enter",16:"Shift",17:"Ctrl",18:"Alt",19:"Pause",20:"Caps Lock",
@@ -28,6 +28,54 @@ KEY_NAMES.update({44:"Print Screen", 93:"Menu", 144:"Num Lock", 145:"Scroll Lock
                   166:"Browser Back", 167:"Browser Forward", 173:"Volume Mute",
                   174:"Volume Down", 175:"Volume Up", 176:"Next Track",
                   177:"Previous Track", 178:"Media Stop", 179:"Play/Pause"})
+EDIT_CLASS_NAMES = frozenset({
+    "edit", "richedit", "richedit20a", "richedit20w", "richedit50w",
+    "richedit60w", "richeditd2dpt", "scintilla",
+})
+
+
+class GUITHREADINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", W.DWORD),
+        ("flags", W.DWORD),
+        ("hwndActive", W.HWND),
+        ("hwndFocus", W.HWND),
+        ("hwndCapture", W.HWND),
+        ("hwndMenuOwner", W.HWND),
+        ("hwndMoveSize", W.HWND),
+        ("hwndCaret", W.HWND),
+        ("rcCaret", W.RECT),
+    ]
+
+
+def is_text_edit_class(name):
+    folded = (name or "").casefold()
+    return folded in EDIT_CLASS_NAMES or folded.startswith("richedit")
+
+
+UIA_COMBOBOX = 50003
+UIA_EDIT = 50004
+UIA_DOCUMENT = 50030
+UIA_VALUE_PATTERN = 10002
+UIA_CLSID = "{FF48DBA4-60EF-4201-AA87-54103EEF594E}"
+
+
+def is_uia_text_input(control_type, class_name, value_readonly=None):
+    """Return True when a UI Automation element is an editable text control.
+
+    Native edits count immediately. Firefox and similar apps expose the URL bar
+    as a writable ComboBox whose class contains textbox or urlbar-input. A
+    Document counts only when it has a writable ValuePattern, so a read-only
+    web page does not look like a text field.
+    """
+    folded = (class_name or "").casefold()
+    if control_type == UIA_EDIT:
+        return True
+    if "textbox" in folded or "urlbar-input" in folded:
+        return True
+    if control_type in (UIA_COMBOBOX, UIA_DOCUMENT) and value_readonly is False:
+        return True
+    return False
 
 
 def key_labels(keys):
@@ -213,6 +261,8 @@ class WindowsObserver:
         self.thread_id = 0
         self.ready = threading.Event()
         self.stopping = threading.Event()
+        self._uia = None
+        self._uia_mod = None
         if os.name != "nt":
             return
         self.user = ctypes.WinDLL("user32",use_last_error=True)
@@ -234,6 +284,10 @@ class WindowsObserver:
                                          W.LPWSTR, ctypes.c_int, W.UINT, W.HANDLE]
         self.user.ToUnicodeEx.restype = ctypes.c_int
         self.user.PostThreadMessageW.argtypes = [W.DWORD,W.UINT,W.WPARAM,W.LPARAM]
+        self.user.GetGUIThreadInfo.argtypes = [W.DWORD, ctypes.POINTER(GUITHREADINFO)]
+        self.user.GetGUIThreadInfo.restype = W.BOOL
+        self.user.GetClassNameW.argtypes = [W.HWND, W.LPWSTR, ctypes.c_int]
+        self.user.GetClassNameW.restype = ctypes.c_int
 
     def foreground(self):
         if os.name != "nt":
@@ -293,11 +347,100 @@ class WindowsObserver:
         self.usage = UsageMatcher(shortcuts, applications)
         self.targets = frozenset(frozenset(s.keys) for s in shortcuts if Trainer.practice_candidate(s))
 
+    def window_class(self, hwnd):
+        if os.name != "nt" or not hwnd or not hasattr(self, "user"):
+            return ""
+        name = ctypes.create_unicode_buffer(256)
+        if not self.user.GetClassNameW(hwnd, name, len(name)):
+            return ""
+        return name.value
+
+    def win32_text_input_focused(self):
+        """Return True when Win32 reports a known edit class or a live caret."""
+        if os.name != "nt" or not hasattr(self, "user"):
+            return False
+        try:
+            info = GUITHREADINFO()
+            info.cbSize = ctypes.sizeof(GUITHREADINFO)
+            if not self.user.GetGUIThreadInfo(0, ctypes.byref(info)):
+                return False
+            if is_text_edit_class(self.window_class(info.hwndFocus)):
+                return True
+            return bool(info.hwndCaret)
+        except Exception:
+            return False
+
+    def _ensure_uia(self):
+        if self._uia is not None:
+            return self._uia
+        if os.name != "nt":
+            return None
+        try:
+            import comtypes
+            from comtypes.client import CreateObject, GetModule
+            comtypes.CoInitialize()
+            self._uia_mod = GetModule("UIAutomationCore.dll")
+            self._uia = CreateObject(UIA_CLSID, interface=self._uia_mod.IUIAutomation)
+            return self._uia
+        except Exception:
+            self._uia = None
+            self._uia_mod = None
+            return None
+
+    def _uia_value_readonly(self, element):
+        try:
+            pattern = element.GetCurrentPattern(UIA_VALUE_PATTERN)
+            if not pattern:
+                return None
+            value = pattern.QueryInterface(self._uia_mod.IUIAutomationValuePattern)
+            return bool(value.CurrentIsReadOnly)
+        except Exception:
+            return None
+
+    def uia_text_input_focused(self):
+        """Return True when UI Automation says the focused element accepts text."""
+        uia = self._ensure_uia()
+        if not uia:
+            return False
+        try:
+            element = uia.GetFocusedElement()
+            if not element:
+                return False
+            return is_uia_text_input(
+                element.CurrentControlType,
+                element.CurrentClassName,
+                self._uia_value_readonly(element),
+            )
+        except Exception:
+            return False
+
+    def text_input_focused(self):
+        """Best-effort check that the foreground thread is accepting typed text.
+
+        Always run the Win32 caret/class check and the UI Automation check.
+        Either signal is enough to treat the press as text-field input. If both
+        are unsure, return False so Times Used keeps its ordinary matching.
+        """
+        win32 = self.win32_text_input_focused()
+        uia = self.uia_text_input_focused()
+        return win32 or uia
+
     def observe_usage(self, keys, foreground, blocked, read_char):
         if blocked or self.training or self.recording:
             self.usage.reset()
             return
-        for sid in self.usage.match(keys, foreground, read_char):
+        cached = []
+        def typed():
+            if not cached:
+                cached.append(read_char())
+            return cached[0]
+        pressed = frozenset(keys)
+        if 17 not in pressed and 91 not in pressed:
+            if text_field_typing(keys, typed()) and self.text_input_focused():
+                # Drop sequence progress so ignored field typing cannot finish later.
+                self.usage.reset()
+                return
+        for sid in self.usage.match(keys, foreground, typed):
             if self.on_usage:
                 self.on_usage(sid)
 
@@ -405,6 +548,7 @@ class WindowsObserver:
                             return 1
             return self.user.CallNextHookEx(None,code,message,address)
         self.thread_id = self.kernel.GetCurrentThreadId()
+        self._ensure_uia()
         msg = W.MSG()
         self.user.PeekMessageW(ctypes.byref(msg),None,0,0,0)  # Create message queue for shutdown.
         hook = self.user.SetWindowsHookExW(13,callback,self.kernel.GetModuleHandleW(None),0)

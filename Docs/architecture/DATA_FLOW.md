@@ -58,7 +58,7 @@ Undo selects a persisted batch, confirms removal, then deletes remaining member 
 ## Ordinary input → usage graph
 
 1. The Windows hook ignores injected events and processes physical keyboard state.
-2. `WindowsObserver.observe_usage` excludes blocked automatic-practice input, training and recording. Otherwise it calls `UsageMatcher.match`.
+2. `WindowsObserver.observe_usage` excludes blocked automatic-practice input, training and recording. If the press is ordinary text-field typing and `text_input_focused` reports a text field after always running both the Win32 and UI Automation checks, it resets matching and skips the increment. Otherwise it calls `UsageMatcher.match`. See [usage tracking](../features/USAGE_TRACKING.md).
 3. The matcher compares app/System Wide scopes and returns shortcut IDs. It retains sequence-prefix positions, not a general typed-text history.
 4. `Bridge.usage` delivers IDs to `MainWindow.record_usage`, which calls `Store.increment`, replaces the cached Shortcut value and updates the visible count.
 5. An open `UsageDialog` subscribed to the same signal refreshes only for its own ID. The main-window connection is installed before dialog connections.

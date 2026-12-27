@@ -780,6 +780,7 @@ QDialog#shortcutDialog QCheckBox::indicator:focus,
 QCheckBox#largeMode::indicator:focus, QDialog#trainingDialog QCheckBox::indicator:focus { border-color:$dialog_focus; }
 QDialog#shortcutDialog QPushButton:focus,
 QDialog#settingsDialog QDialogButtonBox QPushButton:focus,
+QDialog#changeAppDialog QDialogButtonBox QPushButton:focus,
 QDialog#practiceDialog QPushButton:focus, QDialog#trainingDialog QPushButton:focus {
     border:2px solid $dialog_focus; padding:5px 11px;
 }
@@ -844,12 +845,19 @@ QDialog#settingsDialog QComboBox, QDialog#settingsDialog QDoubleSpinBox,
 QDialog#settingsDialog QLineEdit, QDialog#settingsDialog QDialogButtonBox QPushButton {{
     border-radius:0;
 }}
-QPushButton#settingsSave {{
+QPushButton#settingsSave, QPushButton#trainingStart, QPushButton#practiceBegin:enabled,
+QPushButton#changeAppSave {{
     background:{PALETTES["light"]["primary"]}; color:$white;
     border:1px solid {PALETTES["light"]["primary_border"]}; font-weight:600;
 }}
-QPushButton#settingsSave:hover {{background:{PALETTES["light"]["primary_hover"]};}}
-QDialog#settingsDialog QPushButton#settingsSave:focus {{border-color:$blue_button_focus;}}
+QPushButton#settingsSave:hover, QPushButton#trainingStart:hover,
+QPushButton#practiceBegin:enabled:hover, QPushButton#changeAppSave:hover {{
+    background:{PALETTES["light"]["primary_hover"]};
+}}
+QDialog#settingsDialog QPushButton#settingsSave:focus,
+QDialog#trainingDialog QPushButton#trainingStart:focus,
+QDialog#practiceDialog QPushButton#practiceBegin:enabled:focus,
+QDialog#changeAppDialog QPushButton#changeAppSave:focus {{border-color:$blue_button_focus;}}
 QComboBox::down-arrow {{ image:url({_assets}/down$arrow_suffix.svg); width:14px; height:9px; }}
 QDoubleSpinBox::up-button {{ subcontrol-origin:border; subcontrol-position:top right; width:27px; border:none; margin-top:8px; margin-right:38px; }}
 QDoubleSpinBox::down-button {{ subcontrol-origin:border; subcontrol-position:bottom right; width:27px; border:none; margin-bottom:8px; margin-right:38px; }}
@@ -915,8 +923,7 @@ QFrame#catalog QPushButton#clearSelection, QFrame#catalog QPushButton#selectAll 
 QFrame#catalog QPushButton#trainNow {background:$primary; color:$on_primary; padding:7px 20px;}
 QFrame#catalog QPushButton#trainNow:hover {background:$primary_hover;}
 QFrame#catalog QPushButton[useAddStyle="false"] {background:$passive; color:$white; padding:7px 18px;}
-QPushButton#practiceBegin:enabled {background:$passive; color:$white;}
-QPushButton#practiceBegin:enabled:hover, QFrame#catalog QPushButton[useAddStyle="false"]:hover {background:$passive_hover;}
+QFrame#catalog QPushButton[useAddStyle="false"]:hover {background:$passive_hover;}
 QTreeWidget#catalogTable QCheckBox {spacing:0;}
 QFrame#catalog[compact="true"] QPushButton, QFrame#sidebar[compact="true"] QPushButton,
 QFrame#catalog[compact="true"] QPushButton#catalogTab, QFrame#catalog[compact="true"] QPushButton#addShortcut,
@@ -938,16 +945,14 @@ QTreeWidget#catalogTable QCheckBox::indicator:enabled:unchecked {
 QTreeWidget#catalogTable QCheckBox::indicator:enabled:checked {
     border:none; padding:1px; background:$primary;
 }
-QFrame#catalog QPushButton#addShortcut, QFrame#catalog QPushButton#passive,
-QPushButton#practiceBegin:enabled {
+QFrame#catalog QPushButton#addShortcut, QFrame#catalog QPushButton#passive {
     background:transparent; color:$text; border:1px solid $border;
 }
 QPushButton:enabled:!checked:hover:!pressed {background:$field;}
 QPushButton:enabled:!checked:hover:!focus {border-color:$border;}
 QPushButton:enabled:checked:hover {background:$primary_hover;}
 QFrame#catalog QPushButton:enabled:hover, QFrame#sidebar QPushButton:enabled:hover,
-QFrame#catalog QPushButton#addShortcut:enabled:hover, QFrame#catalog QPushButton#passive:enabled:hover,
-QPushButton#practiceBegin:enabled:hover {
+QFrame#catalog QPushButton#addShortcut:enabled:hover, QFrame#catalog QPushButton#passive:enabled:hover {
     background:rgba(0,0,0,90);
 }
 QFrame#catalog QPushButton#appDisclosure:enabled:hover,

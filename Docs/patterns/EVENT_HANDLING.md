@@ -12,7 +12,7 @@ The observer's callback lifetime follows the main window and its Windows message
 
 | Mode | Target-app input | Ordinary usage | Owner / cleanup |
 | --- | --- | --- | --- |
-| Normal work, practice stopped | Passes through | Matches saved app and System Wide rows, including disabled practice rows | UsageMatcher context resets on app/PID change. |
+| Normal work, practice stopped | Passes through | Matches saved app and System Wide rows, including disabled practice rows, except detected text-field typing | UsageMatcher context resets on app/PID change or ignored field typing. |
 | Automatic prompt/grace | Matching chord or sequence-prefix input consumed | Blocked input excluded | PracticeInterception reservation, completion/deadline and explicit clear. |
 | Train | Consume the current answer and eligible Escape skip | All input excluded while `observer.training` | No grace after completion or expiry. Skip and stop clear the reservation. |
 | Editor recording | Captured own-app keys consumed | Recording excluded | stop_capture, focus loss, editor close or app switch. |
@@ -23,7 +23,7 @@ Canonical code: [WindowsObserver._listen/observe_usage](../../clickless/windows.
 
 ## Precedence and edge cases
 
-The hook ignores injected input. On nonmodifier key-down, Finder handling precedes performed-search capture; training Escape skip precedes ordinary matching/capture. It computes interception before ordinary usage. Recording, sequence-listening and target-chord delivery then determine emitted chord events.
+The hook ignores injected input. On nonmodifier key-down, Finder handling precedes performed-search capture; training Escape skip precedes ordinary matching/capture. It computes interception before ordinary usage. After interception, `observe_usage` can still drop detected text-field typing before `UsageMatcher.match`. That detection always runs the Win32 caret/class check and the UI Automation focused-element check. Recording, sequence-listening and target-chord delivery then determine emitted chord events.
 
 For a chord, `PracticeInterception.intercept` requires the exact key set, including modifiers, and the same executable path as the prompt. For a sequence it keeps the longest suffix that can start the answer. For example, typing `aaab` for `aab` consumes all four characters and completes once. A character that cannot continue or restart the sequence passes through. The hook uses the same foreground and observation time for interception and sequence delivery.
 
